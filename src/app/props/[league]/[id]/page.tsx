@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { ProvenanceBadge } from "@/components/Badges";
+import { FavoritePlayerStar } from "@/components/FavoriteStar";
 import { HitPill } from "@/components/HitPill";
+import { TermLabel } from "@/components/InfoTip";
 import { PropChart } from "@/components/PropChart";
 import { WatchlistButton } from "@/components/WatchlistButton";
 import { api } from "@/lib/client";
@@ -98,6 +100,7 @@ function PropDetailInner() {
               title={`${data.player.name} ${stat} ${line}`}
               href={`/props/${params.league}/${params.id}?name=${encodeURIComponent(data.player.name)}&stat=${encodeURIComponent(stat)}&line=${line}`}
             />
+            <FavoritePlayerStar player={{ league: params.league as LeagueId, id: params.id, name: data.player.name }} />
           </div>
         </div>
         {data.liveProp && (
@@ -134,9 +137,9 @@ function PropDetailInner() {
               key={s}
               type="button"
               onClick={() => setSplit(s)}
-              className={`rounded-full px-3 py-1 text-xs font-semibold uppercase ${split === s ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${split === s ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
             >
-              {s}
+              {s === "h2h" ? "Head-to-Head" : s === "all" ? "All games" : s === "home" ? "Home" : "Away"}
             </button>
           ))}
           {[5, 10, 20, 99].map((n) => (
@@ -146,7 +149,7 @@ function PropDetailInner() {
               onClick={() => setWindowSize(n)}
               className={`rounded-full px-3 py-1 text-xs font-semibold ${windowSize === n ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
             >
-              {n === 99 ? "Season" : `L${n}`}
+              {n === 99 ? "Season" : `Last ${n}`}
             </button>
           ))}
           <button type="button" onClick={() => setSide(side === "over" ? "under" : "over")} className="rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-muted">
@@ -154,7 +157,9 @@ function PropDetailInner() {
           </button>
         </div>
         <div className="mt-4">
-          <label className="text-xs text-muted">Alt-line slider</label>
+          <label className="text-xs text-muted">
+            <TermLabel term="altLine">Try a different line</TermLabel>
+          </label>
           <input
             type="range"
             min={Math.floor(min - 2)}
@@ -169,11 +174,11 @@ function PropDetailInner() {
           </div>
         </div>
         <div className="mt-4 flex flex-wrap gap-3">
-          <HitPill label="L5" window={rates?.l5} />
-          <HitPill label="L10" window={rates?.l10} />
-          <HitPill label="L20" window={rates?.l20} />
+          <HitPill label="Last 5" window={rates?.l5} />
+          <HitPill label="Last 10" window={rates?.l10} />
+          <HitPill label="Last 20" window={rates?.l20} />
           <HitPill label="Season" window={rates?.season} />
-          <HitPill label="H2H" window={rates?.h2h} />
+          <HitPill label="Head-to-Head" window={rates?.h2h} />
           <HitPill label="Home" window={rates?.home} />
           <HitPill label="Away" window={rates?.away} />
         </div>

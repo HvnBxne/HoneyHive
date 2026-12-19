@@ -4,6 +4,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { HoneyLogo } from "./Logo";
+import { AuthModal } from "./AuthModal";
+import { AuthProvider, useAuth } from "./AuthProvider";
+import { CollabBadge, HoneycombBackdrop } from "./HoneycombBackdrop";
 import { api, cls } from "@/lib/client";
 import type { SearchHit } from "@/lib/types";
 
@@ -18,16 +21,64 @@ const NAV = [
 ];
 
 const MOBILE_NAV = [
-  { href: "/insights", label: "Insights" },
-  { href: "/games", label: "Games" },
-  { href: "/props", label: "Props" },
-  { href: "/splits", label: "Splits" },
-  { href: "/picks", label: "Picks" },
-];
+  { href: "/insights", label: "Insights", icon: "insights" },
+  { href: "/games", label: "Games", icon: "games" },
+  { href: "/props", label: "Props", icon: "props" },
+  { href: "/splits", label: "Splits", icon: "splits" },
+  { href: "/picks", label: "Picks", icon: "picks" },
+] as const;
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+function TabIcon({ name }: { name: (typeof MOBILE_NAV)[number]["icon"] }) {
+  const common = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  if (name === "insights") {
+    return (
+      <svg {...common} aria-hidden="true">
+        <path d="M4 19h16" />
+        <path d="M7 16V9" />
+        <path d="M12 16V5" />
+        <path d="M17 16v-6" />
+      </svg>
+    );
+  }
+  if (name === "games") {
+    return (
+      <svg {...common} aria-hidden="true">
+        <circle cx="12" cy="12" r="8" />
+        <path d="M12 8v8" />
+        <path d="M8 12h8" />
+      </svg>
+    );
+  }
+  if (name === "props") {
+    return (
+      <svg {...common} aria-hidden="true">
+        <path d="M6 19V5" />
+        <path d="M6 7h8a3 3 0 0 1 0 6H6" />
+      </svg>
+    );
+  }
+  if (name === "splits") {
+    return (
+      <svg {...common} aria-hidden="true">
+        <path d="M4 18V6" />
+        <path d="M4 14h9" />
+        <path d="M4 10h6" />
+        <path d="M16 18V8" />
+        <path d="M16 12h4" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common} aria-hidden="true">
+      <path d="M12 3l2.2 4.6L19 8.3l-3.5 3.4.8 4.8L12 14.2 7.7 16.5l.8-4.8L5 8.3l4.8-.7L12 3z" />
+    </svg>
+  );
+}
+
+function ShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { user, openAuth, logout } = useAuth();
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [open, setOpen] = useState(false);
@@ -46,17 +97,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [q]);
 
   const visibleHits = q.trim().length < 2 ? [] : hits;
-
   const active = useMemo(() => pathname, [pathname]);
 
   return (
-    <div className="min-h-screen bg-bg text-text">
-      <header className="sticky top-0 z-40 border-b border-white/5 bg-bg/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center gap-3 px-3 py-3 sm:px-6">
+    <div className="relative min-h-screen text-text">
+      <HoneycombBackdrop />
+      <header className="sticky top-0 z-40 border-b border-white/5 bg-bg/90 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-3 py-3 sm:flex-nowrap sm:gap-3 sm:px-6">
           <Link href="/insights" className="shrink-0">
             <HoneyLogo />
           </Link>
-          <div className="relative min-w-0 flex-1">
+          <div className="relative order-3 w-full sm:order-none sm:min-w-0 sm:flex-1">
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
@@ -86,16 +137,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             )}
           </div>
+          {user ? (
+            <div className="ml-auto flex shrink-0 items-center gap-1 sm:ml-0">
+              <Link href="/account" className="rounded-full bg-gold px-3 py-2 text-xs font-bold text-bg">
+                {user.displayName.split(" ")[0]}
+              </Link>
+              <button type="button" onClick={logout} className="hidden rounded-full bg-surface-2 px-3 py-2 text-xs font-semibold text-text sm:inline">
+                Log Out
+              </button>
+            </div>
+          ) : (
+            <button type="button" onClick={() => openAuth("login")} className="ml-auto shrink-0 rounded-full bg-gold px-3 py-2 text-xs font-bold text-bg sm:ml-0">
+              Sign In
+            </button>
+          )}
         </div>
-        <div className="mx-auto flex max-w-7xl gap-2 px-3 pb-2 md:hidden">
-          <Link href="/edge" className={cls("rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/edge") ? "bg-gold text-bg" : "bg-surface-2 text-muted")}>
+        <div className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-3 pb-2 md:hidden">
+          <Link href="/edge" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/edge") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
             Edge
           </Link>
-          <Link href="/calculators" className={cls("rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/calculators") ? "bg-gold text-bg" : "bg-surface-2 text-muted")}>
+          <Link href="/calculators" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/calculators") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
             Calc
           </Link>
+          <Link href="/guide" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/guide") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
+            Guide
+          </Link>
+          <Link href="/account" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/account") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
+            Account
+          </Link>
         </div>
-        <nav className="mx-auto hidden max-w-7xl gap-1 px-6 pb-3 md:flex">
+        <div className="px-3 pb-2 md:hidden">
+          <CollabBadge />
+        </div>
+        <nav className="mx-auto hidden max-w-7xl flex-wrap gap-1 px-6 pb-3 md:flex">
           {NAV.map((item) => (
             <Link
               key={item.href}
@@ -108,14 +182,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {item.label}
             </Link>
           ))}
+          <Link
+            href="/guide"
+            className={cls(
+              "rounded-full px-3 py-1.5 text-sm font-medium",
+              active.startsWith("/guide") ? "bg-gold text-bg" : "text-muted hover:text-text",
+            )}
+          >
+            Terms Guide
+          </Link>
+          <CollabBadge className="ml-auto" />
         </nav>
       </header>
-      <main className="mx-auto w-full max-w-7xl px-3 py-4 pb-24 sm:px-6 md:pb-10">{children}</main>
-      <footer className="mx-auto max-w-7xl px-3 pb-24 text-xs text-muted sm:px-6 md:pb-8">
-        For research and entertainment only. Not betting advice. 21+. HoneyHive does not offer wagering, deposits, or sportsbook checkout.
-        Data tagged LIVE, MODEL, or USER. Hit rates and splits describe history and market behavior, not guarantees.
+      <main className="relative z-10 mx-auto w-full max-w-7xl px-3 py-4 pb-28 sm:px-6 md:pb-10">{children}</main>
+      <footer className="relative z-10 mx-auto max-w-7xl px-3 pb-28 text-xs text-muted sm:px-6 md:pb-8">
+        <div className="rounded-2xl border border-white/5 bg-bg/85 p-3 backdrop-blur">
+          <div className="mb-2">
+            <CollabBadge />
+          </div>
+          For research and entertainment only. Not betting advice. 21+. HoneyHive does not offer wagering, deposits, or sportsbook checkout.
+          LIVE means a live public source. MODEL means HoneyHive math. USER means you entered it. Hit rates and public splits describe history and market behavior, not guarantees.{" "}
+          <Link href="/guide" className="text-gold">
+            Open the Terms Guide
+          </Link>
+          .
+        </div>
       </footer>
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-surface/95 backdrop-blur md:hidden">
+      <nav
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/15 bg-[#14161b]/98 backdrop-blur md:hidden"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      >
         <div className="grid grid-cols-5">
           {MOBILE_NAV.map((item) => {
             const isActive = active === item.href || active.startsWith(`${item.href}/`);
@@ -123,18 +219,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={cls(
-                  "border-t-2 px-1 py-3 text-center text-[11px] font-semibold",
-                  isActive ? "border-gold" : "border-transparent",
-                )}
-                style={{ color: isActive ? "#F5B301" : "#A7A39A" }}
+                className="flex min-h-16 flex-col items-center justify-center gap-1 px-1 py-2"
+                style={{ minHeight: 64 }}
               >
-                {item.label}
+                <span
+                  className={cls(
+                    "flex h-8 w-full max-w-[4.5rem] items-center justify-center rounded-full",
+                    isActive ? "bg-gold text-bg" : "text-[#F4F1EA]",
+                  )}
+                >
+                  <TabIcon name={item.icon} />
+                </span>
+                <span
+                  className="whitespace-nowrap text-[13px] font-bold leading-none"
+                  style={{ color: isActive ? "#F5B301" : "#F4F1EA" }}
+                >
+                  {item.label}
+                </span>
               </Link>
             );
           })}
         </div>
       </nav>
+      <AuthModal />
     </div>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <AuthProvider>
+      <ShellInner>{children}</ShellInner>
+    </AuthProvider>
   );
 }

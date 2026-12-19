@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
+import { TermLabel } from "@/components/InfoTip";
 import { api } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
 import { useLoad } from "@/lib/use-load";
@@ -16,9 +17,11 @@ export default function EdgePage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Fair-Value Edge Finder</h1>
+        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">
+          <TermLabel term="valueEdge">Value Edge Finder</TermLabel>
+        </h1>
         <p className="mt-1 text-sm text-muted">
-          No-vig fair probabilities from the two-way DraftKings moneyline, compared with implied prices. MODEL math only — no bet placement.
+          True Fair Odds come from the DraftKings moneyline after the sportsbook fee is removed. Value Edge is how much better the listed price is than those true fair odds. MODEL math only — no bet placement.
         </p>
       </div>
       <LeaguePills value={league} onChange={setLeague} />
@@ -27,17 +30,24 @@ export default function EdgePage() {
           MLB live moneylines are paused for the offseason. Switch leagues or research last-season logs from Props.
         </div>
       )}
-      {loading && <div className="text-sm text-muted">Computing fair values…</div>}
+      {loading && <div className="text-sm text-muted">Computing true fair odds…</div>}
+      <p className="text-xs text-muted md:hidden">Swipe the table sideways to see implied chance, true fair chance, and value edge.</p>
       <div className="overflow-x-auto rounded-2xl border border-white/5">
         <table className="min-w-full text-left text-sm">
-          <thead className="bg-surface-2 text-xs uppercase tracking-wide text-muted">
+          <thead className="bg-surface-2 text-xs tracking-wide text-muted">
             <tr>
               <th className="px-3 py-2">Game</th>
               <th className="px-3 py-2">Side</th>
               <th className="px-3 py-2">Price</th>
-              <th className="px-3 py-2">Implied</th>
-              <th className="px-3 py-2">Fair</th>
-              <th className="px-3 py-2">Edge</th>
+              <th className="px-3 py-2">
+                <TermLabel term="implied">Implied chance</TermLabel>
+              </th>
+              <th className="px-3 py-2">
+                <TermLabel term="trueFairOdds">True fair chance</TermLabel>
+              </th>
+              <th className="px-3 py-2">
+                <TermLabel term="valueEdge">Value Edge</TermLabel>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -61,6 +71,9 @@ export default function EdgePage() {
           </tbody>
         </table>
       </div>
+      {!loading && !rows.length && league !== "mlb" && (
+        <div className="rounded-2xl bg-surface p-6 text-sm text-muted">No moneylines are posted for this league right now.</div>
+      )}
     </div>
   );
 }

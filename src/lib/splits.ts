@@ -294,8 +294,8 @@ export function deriveSignals(game: Game, split?: SplitGame): SplitSignal[] {
     signals.push({
       type: "LOW_SAMPLE",
       market: "spread",
-      label: "Low sample",
-      detail: `Only ${split.numBets} tracked bets on this game.`,
+      label: "Few bets so far",
+      detail: `Only ${split.numBets} tracked bets on this game, so the percentages can swing a lot.`,
     });
   }
   for (const market of split.markets) {
@@ -307,8 +307,11 @@ export function deriveSignals(game: Game, split?: SplitGame): SplitSignal[] {
           type: "SHARP_DIVERGENCE",
           market: market.market,
           side: side.label,
-          label: "Sharp divergence",
-          detail: `${side.label} ${market.market}: ${side.moneyPct}% money vs ${side.betsPct}% tickets (${divergence > 0 ? "+" : ""}${divergence}).`,
+          label: "Big Money vs. Crowd",
+          detail:
+            divergence > 0
+              ? `More of the dollar volume is on ${side.label} than the number of bets — a sign of larger bettors backing this side. ${side.label} ${market.market}: ${side.moneyPct}% of money vs ${side.betsPct}% of bets.`
+              : `More people picked ${side.label} than the share of dollars on that side. Larger bettors are leaning the other way. ${side.label} ${market.market}: ${side.moneyPct}% of money vs ${side.betsPct}% of bets.`,
         });
       }
     }
@@ -328,8 +331,8 @@ export function deriveSignals(game: Game, split?: SplitGame): SplitSignal[] {
         signals.push({
           type: "REVERSE_LINE_MOVE",
           market: "spread",
-          label: "Reverse line move",
-          detail: `Spread opened ${spread.spreadAway.openLine} and sits at ${spread.spreadAway.line} while tickets are ${awayTickets}% on ${game.away.abbr}.`,
+          label: "Line Moved Against Crowd",
+          detail: `The line shifted toward the less-popular side. Spread opened ${spread.spreadAway.openLine} and sits at ${spread.spreadAway.line} while ${awayTickets}% of bets are on ${game.away.abbr}.`,
         });
       }
       void movedTowardHome;
@@ -338,8 +341,8 @@ export function deriveSignals(game: Game, split?: SplitGame): SplitSignal[] {
       signals.push({
         type: "STEAM",
         market: "spread",
-        label: "Steam",
-        detail: `Spread moved from ${spread.spreadAway.openLine} to ${spread.spreadAway.line}.`,
+        label: "Fast Line Move",
+        detail: `The line shifted quickly across sportsbooks. Spread moved from ${spread.spreadAway.openLine} to ${spread.spreadAway.line}.`,
       });
     }
   }
@@ -353,8 +356,8 @@ export function deriveSignals(game: Game, split?: SplitGame): SplitSignal[] {
         signals.push({
           type: "REVERSE_LINE_MOVE",
           market: "total",
-          label: "Reverse line move",
-          detail: `Total opened ${openTotal} and sits at ${spread.total} while ${overTickets}% of tickets are on the Over.`,
+          label: "Line Moved Against Crowd",
+          detail: `The line shifted toward the less-popular side. Total opened ${openTotal} and sits at ${spread.total} while ${overTickets}% of bets are on the Over.`,
         });
       }
     }
@@ -362,8 +365,8 @@ export function deriveSignals(game: Game, split?: SplitGame): SplitSignal[] {
       signals.push({
         type: "STEAM",
         market: "total",
-        label: "Steam",
-        detail: `Total moved from ${openTotal} to ${spread.total}.`,
+        label: "Fast Line Move",
+        detail: `The line shifted quickly across sportsbooks. Total moved from ${openTotal} to ${spread.total}.`,
       });
     }
   }

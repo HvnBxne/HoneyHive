@@ -205,6 +205,26 @@ export type InsightCard = {
   href: string;
   tags: string[];
   provenance: Provenance;
+  reason?: string;
+};
+
+export type FavoriteTeam = {
+  league: LeagueId;
+  id: string;
+  name: string;
+  abbr: string;
+};
+
+export type FavoritePlayer = {
+  league: LeagueId;
+  id: string;
+  name: string;
+};
+
+export type Favorites = {
+  sports: LeagueId[];
+  teams: FavoriteTeam[];
+  players: FavoritePlayer[];
 };
 
 export type EdgeRow = {

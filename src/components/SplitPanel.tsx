@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import type { SplitGame, SplitMarket, SplitSignal } from "@/lib/types";
-import { ProvenanceBadge, SignalBadge } from "./Badges";
+import { ProvenanceBadge, SignalBadgeTip } from "./Badges";
+import { InfoTip, TermLabel } from "./InfoTip";
 import { uniqueSignals } from "@/lib/signal-utils";
 import { cls } from "@/lib/client";
+import type { TermId } from "@/lib/glossary";
 
 function Bar({
   left,
@@ -21,11 +23,11 @@ function Bar({
   const r = right ?? Math.max(0, 100 - l);
   return (
     <div>
-      <div className="mb-1 flex justify-between text-[11px] text-muted">
-        <span className="truncate pr-2">
+      <div className="mb-1 flex justify-between gap-2 text-[11px] text-muted">
+        <span className="min-w-0 truncate">
           {leftLabel} {left ?? "—"}%
         </span>
-        <span className="truncate pl-2 text-right">
+        <span className="min-w-0 truncate text-right">
           {rightLabel} {right ?? "—"}%
         </span>
       </div>
@@ -40,11 +42,20 @@ function Bar({
 function MarketBlock({ market }: { market: SplitMarket }) {
   const left = market.sides.find((s) => s.side === "away" || s.side === "over") ?? market.sides[0];
   const right = market.sides.find((s) => s.side === "home" || s.side === "under") ?? market.sides[1];
+  const marketTerm: TermId = market.market === "total" ? "total" : market.market === "moneyline" ? "moneyline" : "spread";
   return (
     <div className="space-y-3 rounded-xl bg-surface-2 p-3">
-      <div className="text-xs font-semibold uppercase tracking-wide text-muted">{market.market}</div>
-      <Bar left={left?.betsPct} right={right?.betsPct} leftLabel={`${left?.label ?? "Away"} tickets`} rightLabel={`${right?.label ?? "Home"} tickets`} />
-      <Bar left={left?.moneyPct} right={right?.moneyPct} leftLabel={`${left?.label ?? "Away"} money`} rightLabel={`${right?.label ?? "Home"} money`} />
+      <div className="text-xs font-semibold uppercase tracking-wide text-muted">
+        <TermLabel term={marketTerm}>{market.market}</TermLabel>
+      </div>
+      <div className="text-[11px] text-muted">
+        <TermLabel term="betsPct">% of Bets</TermLabel>
+      </div>
+      <Bar left={left?.betsPct} right={right?.betsPct} leftLabel={`${left?.label ?? "Away"} Bets %`} rightLabel={`${right?.label ?? "Home"} Bets %`} />
+      <div className="text-[11px] text-muted">
+        <TermLabel term="moneyPct">% of Money</TermLabel>
+      </div>
+      <Bar left={left?.moneyPct} right={right?.moneyPct} leftLabel={`${left?.label ?? "Away"} Money %`} rightLabel={`${right?.label ?? "Home"} Money %`} />
       <div className="flex flex-wrap gap-2">
         {[left, right].map((side) => {
           if (!side || side.moneyPct == null || side.betsPct == null) return null;
@@ -53,7 +64,7 @@ function MarketBlock({ market }: { market: SplitMarket }) {
           return (
             <span key={side.side} className="rounded-full bg-gold/10 px-2 py-0.5 text-[11px] text-honey">
               {side.label}: {div > 0 ? "+" : ""}
-              {div} money vs bets
+              {div} Money % vs Bets %
             </span>
           );
         })}
@@ -75,7 +86,7 @@ export function SplitPanel({
   if (!split) {
     return (
       <div className="rounded-xl border border-white/5 bg-surface p-3 text-sm text-muted">
-        Live splits unavailable for this game.
+        Public betting numbers are unavailable for this game.
       </div>
     );
   }
@@ -84,35 +95,43 @@ export function SplitPanel({
     <div className={cls("rounded-2xl border border-white/5 bg-surface p-4", compact && "p-3")}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="text-sm font-semibold">Public money / splits</div>
+          <div className="text-sm font-semibold">
+            <TermLabel term="splits">Who the public is backing</TermLabel>
+          </div>
           <div className="text-[11px] text-muted">
-            Tickets = number of picks. Money = dollars. A gap can flag larger bettors.
+            Bets % = how many people picked this side. Money % = share of total dollars placed on this side.
           </div>
         </div>
         <ProvenanceBadge provenance={{ kind: "LIVE", source: split.source, fetchedAt: split.fetchedAt }} />
       </div>
-      <div className="mb-3 flex gap-2">
-          {(["spread", "total", "moneyline"] as const).map((m) => (
+      <div className="mb-3 flex flex-wrap gap-2">
+        {(
+          [
+            ["spread", "Spread", "spread"],
+            ["total", "Total", "total"],
+            ["moneyline", "Moneyline", "moneyline"],
+          ] as const
+        ).map(([id, label, term]) => (
+          <span key={id} className="inline-flex items-center gap-1">
             <button
-              key={m}
               type="button"
-              onClick={() => setTab(m)}
+              onClick={() => setTab(id)}
               className={cls(
-                "rounded-full px-3 py-1 text-xs font-semibold capitalize",
-                tab === m ? "bg-gold text-bg" : "bg-surface-2 text-muted",
+                "rounded-full px-3 py-1 text-xs font-semibold",
+                tab === id ? "bg-gold text-bg" : "bg-surface-2 text-muted",
               )}
             >
-              {m}
+              {label}
             </button>
-          ))}
+            <InfoTip term={term} />
+          </span>
+        ))}
       </div>
-      {market ? <MarketBlock market={market} /> : <div className="text-sm text-muted">No market splits.</div>}
+      {market ? <MarketBlock market={market} /> : <div className="text-sm text-muted">No public numbers for this market.</div>}
       {!!signals?.length && (
         <div className="mt-3 flex flex-wrap gap-2">
           {uniqueSignals(signals).map((s) => (
-            <span key={`${s.type}-${s.market}`} title={s.detail}>
-              <SignalBadge label={s.label} />
-            </span>
+            <SignalBadgeTip key={`${s.type}-${s.market}`} signal={s} />
           ))}
         </div>
       )}
@@ -120,7 +139,7 @@ export function SplitPanel({
         Source: {split.source}
         {split.numBets ? ` · ${split.numBets.toLocaleString()} bets` : ""}
         {split.fetchedAt ? ` · updated ${new Date(split.fetchedAt).toLocaleTimeString()}` : ""}
-        . Splits are context, not predictions.
+        . These splits are context, not predictions.
       </div>
     </div>
   );

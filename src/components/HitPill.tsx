@@ -16,8 +16,8 @@ export function HitPill({ label, window }: { label: string; window?: HitWindow |
   const pct = window?.pct ?? null;
   const tone = hitRateTone(pct);
   return (
-    <div className="min-w-[52px] text-center">
-      <div className="text-[10px] uppercase tracking-wide text-muted">{label}</div>
+    <div className="min-w-[64px] text-center">
+      <div className="text-[10px] tracking-wide text-muted">{label}</div>
       <div className={cls("mt-1 rounded-md px-1.5 py-1 text-xs font-semibold", TONE[tone])}>
         {pct == null ? "—" : `${Math.round(pct)}%`}
       </div>

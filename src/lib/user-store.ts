@@ -1,7 +1,13 @@
+import { storageScope } from "./auth";
 import type { LeagueId, UserPick, WatchItem } from "./types";
 
-const PICKS_KEY = "honeyhive-picks";
-const WATCH_KEY = "honeyhive-watchlist";
+function picksKey(scope = storageScope()) {
+  return `honeyhive-picks:${scope}`;
+}
+
+function watchKey(scope = storageScope()) {
+  return `honeyhive-watchlist:${scope}`;
+}
 
 function readJson<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -23,22 +29,45 @@ function writeJson(key: string, value: unknown) {
   }
 }
 
+function migrateLegacy(scope: string) {
+  if (typeof window === "undefined") return;
+  if (!window.localStorage.getItem(picksKey(scope)) && window.localStorage.getItem("honeyhive-picks")) {
+    window.localStorage.setItem(picksKey(scope), window.localStorage.getItem("honeyhive-picks") ?? "[]");
+  }
+  if (!window.localStorage.getItem(watchKey(scope)) && window.localStorage.getItem("honeyhive-watchlist")) {
+    window.localStorage.setItem(watchKey(scope), window.localStorage.getItem("honeyhive-watchlist") ?? "[]");
+  }
+}
+
 export function loadLocalPicks(): UserPick[] {
-  const picks = readJson<UserPick[]>(PICKS_KEY, []);
+  migrateLegacy(storageScope());
+  const picks = readJson<UserPick[]>(picksKey(), []);
   return Array.isArray(picks) ? picks : [];
 }
 
 export function saveLocalPicks(picks: UserPick[]) {
-  writeJson(PICKS_KEY, picks);
+  writeJson(picksKey(), picks);
 }
 
 export function loadLocalWatchlist(): WatchItem[] {
-  const items = readJson<WatchItem[]>(WATCH_KEY, []);
+  migrateLegacy(storageScope());
+  const items = readJson<WatchItem[]>(watchKey(), []);
   return Array.isArray(items) ? items : [];
 }
 
 export function saveLocalWatchlist(items: WatchItem[]) {
-  writeJson(WATCH_KEY, items);
+  writeJson(watchKey(), items);
+}
+
+export function migrateGuestTracker(userId: string) {
+  if (typeof window === "undefined") return;
+  migrateLegacy("guest");
+  const guestPicks = readJson<UserPick[]>(picksKey("guest"), []);
+  const guestWatch = readJson<WatchItem[]>(watchKey("guest"), []);
+  const userPicks = readJson<UserPick[]>(picksKey(userId), []);
+  const userWatch = readJson<WatchItem[]>(watchKey(userId), []);
+  if (!userPicks.length && guestPicks.length) writeJson(picksKey(userId), guestPicks);
+  if (!userWatch.length && guestWatch.length) writeJson(watchKey(userId), guestWatch);
 }
 
 export function createLocalPick(input: Partial<UserPick> & Pick<UserPick, "league" | "matchup" | "selection">): UserPick {

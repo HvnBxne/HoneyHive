@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
-import { LeaguePills, ProvenanceBadge, SignalBadge } from "@/components/Badges";
+import { LeaguePills, ProvenanceBadge, SignalBadgeTip } from "@/components/Badges";
+import { FavoriteTeamStar } from "@/components/FavoriteStar";
+import { TermLabel } from "@/components/InfoTip";
 import { SplitPanel } from "@/components/SplitPanel";
 import { api, formatWhen } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
@@ -44,7 +46,10 @@ function GamesInner() {
     <div className="space-y-4">
       <div>
         <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Games</h1>
-        <p className="mt-1 text-sm text-muted">Live scoreboards, DraftKings lines, and public money splits.</p>
+        <p className="mt-1 text-sm text-muted">Live scoreboards, posted lines, and public betting splits. Star a team to add it to your favorites.</p>
+        <p className="mt-2 text-xs text-muted">
+          <TermLabel term="spread" /> · <TermLabel term="total" /> · <TermLabel term="moneyline" />
+        </p>
       </div>
       <LeaguePills value={league} onChange={setLeague} />
       <input
@@ -83,7 +88,7 @@ function GamesInner() {
                   {game.completed || game.statusState !== "pre" ? `${game.away.score ?? "—"} – ${game.home.score ?? "—"}` : game.odds?.details ?? "—"}
                 </div>
                 <div className="text-xs text-muted">
-                  O/U {game.odds?.total ?? "—"} · ML {formatOdds(game.odds?.mlAway?.odds)} / {formatOdds(game.odds?.mlHome?.odds)}
+                  Total {game.odds?.total ?? "—"} · Moneyline {formatOdds(game.odds?.mlAway?.odds)} / {formatOdds(game.odds?.mlHome?.odds)}
                 </div>
                 <div className="mt-1">
                   <ProvenanceBadge provenance={game.provenance} />
@@ -97,10 +102,14 @@ function GamesInner() {
                 {game.odds.spreadAway.line} · Total open {game.odds.over?.openLine ?? "—"} → {game.odds.total ?? "—"}
               </div>
             )}
+            <div className="mt-2 flex flex-wrap gap-2">
+              <FavoriteTeamStar team={{ league: game.league, id: game.away.id, name: game.away.name, abbr: game.away.abbr }} />
+              <FavoriteTeamStar team={{ league: game.league, id: game.home.id, name: game.home.name, abbr: game.home.abbr }} />
+            </div>
             {!!game.signals?.length && (
               <div className="mt-2 flex flex-wrap gap-2">
                 {uniqueSignals(game.signals).map((s) => (
-                  <SignalBadge key={`${s.type}-${s.market}`} label={s.label} />
+                  <SignalBadgeTip key={`${s.type}-${s.market}`} signal={s} />
                 ))}
               </div>
             )}
@@ -112,7 +121,7 @@ function GamesInner() {
           </div>
         ))}
       </div>
-      {!loading && !filtered.length && <div className="rounded-2xl bg-surface p-6 text-sm text-muted">No games match this filter.</div>}
+      {!loading && !filtered.length && <div className="rounded-2xl bg-surface p-6 text-sm text-muted">No games match this filter. Try another team or league.</div>}
     </div>
   );
 }

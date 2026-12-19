@@ -5,10 +5,11 @@ Free sports pick research and analytics for **NCAAF, NBA, MLB, and NFL**. HoneyH
 ## What it does
 
 - Live games, DraftKings lines, and open-to-current movement from ESPN
-- Public betting splits (% of tickets vs % of money) from Action Network, DraftKings Network, and ScoresAndOdds
-- Player prop finder with L5 / L10 / L20 / Season / H2H hit rates from ESPN game logs
-- Fair-value / no-vig edge board and research calculators
+- Public betting splits (% of Bets vs % of Money) from Action Network, DraftKings Network, and ScoresAndOdds
+- Player prop finder with Last 5 / Last 10 / Last 20 / Season / Head-to-Head hit rates from ESPN game logs
+- True Fair Odds value board and research calculators
 - Personal pick tracker with win rate, units, and ROI
+- Browser accounts, favorite teams and players, and a For You insights feed
 - Global search by game, league, team, and player
 
 Every number is tagged **LIVE**, **MODEL**, or **USER**.

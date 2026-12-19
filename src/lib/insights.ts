@@ -130,7 +130,7 @@ export async function buildEdges(league?: LeagueId): Promise<EdgeRow[]> {
           fair: fair.fairA * 100,
           edge: awayEdge,
           href: `/games/${lg}/${game.id}`,
-          provenance: { kind: "MODEL", source: "HoneyHive no-vig", fetchedAt: nowIso(), note: "Fair probability from DraftKings two-way moneyline" },
+          provenance: { kind: "MODEL", source: "HoneyHive true fair odds", fetchedAt: nowIso(), note: "True fair chance from the DraftKings moneyline after removing the sportsbook fee" },
         });
         rows.push({
           id: `${game.id}-ml-home`,
@@ -143,7 +143,7 @@ export async function buildEdges(league?: LeagueId): Promise<EdgeRow[]> {
           fair: fair.fairB * 100,
           edge: homeEdge,
           href: `/games/${lg}/${game.id}`,
-          provenance: { kind: "MODEL", source: "HoneyHive no-vig", fetchedAt: nowIso() },
+          provenance: { kind: "MODEL", source: "HoneyHive true fair odds", fetchedAt: nowIso() },
         });
       }
       return rows;

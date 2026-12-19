@@ -1,5 +1,13 @@
-import type { Provenance } from "@/lib/types";
+import type { Provenance, SplitSignal } from "@/lib/types";
 import { cls } from "@/lib/client";
+import { signalTermId, type TermId } from "@/lib/glossary";
+import { InfoTip } from "./InfoTip";
+
+function provenanceTerm(kind: Provenance["kind"]): TermId {
+  if (kind === "LIVE") return "live";
+  if (kind === "MODEL") return "model";
+  return "user";
+}
 
 export function ProvenanceBadge({ provenance }: { provenance?: Provenance | null }) {
   if (!provenance) return null;
@@ -10,20 +18,33 @@ export function ProvenanceBadge({ provenance }: { provenance?: Provenance | null
         ? "border-dashed border-amber text-amber"
         : "border-muted text-muted";
   return (
-    <span
-      title={provenance.note || `${provenance.kind} · ${provenance.source}`}
-      className={cls("inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide", styles)}
-    >
-      {provenance.kind}
-      <span className="ml-1 font-normal opacity-80">{provenance.source}</span>
+    <span className="inline-flex max-w-full items-center gap-1">
+      <span
+        title={provenance.note || `${provenance.kind} · ${provenance.source}`}
+        className={cls("inline-flex max-w-full items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide", styles)}
+      >
+        {provenance.kind}
+        <span className="ml-1 truncate font-normal opacity-80">{provenance.source}</span>
+      </span>
+      <InfoTip term={provenanceTerm(provenance.kind)} />
     </span>
   );
 }
 
 export function SignalBadge({ label }: { label: string }) {
   return (
-    <span className="inline-flex rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-honey">
+    <span className="inline-flex max-w-full rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-honey">
       {label}
+    </span>
+  );
+}
+
+export function SignalBadgeTip({ signal }: { signal: SplitSignal }) {
+  const term = signalTermId(signal.type);
+  return (
+    <span className="inline-flex max-w-full items-center gap-1">
+      <SignalBadge label={signal.label} />
+      {term ? <InfoTip term={term} text={signal.detail} label={signal.label} /> : null}
     </span>
   );
 }

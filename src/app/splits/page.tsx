@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
+import { TermLabel } from "@/components/InfoTip";
 import { SplitPanel } from "@/components/SplitPanel";
 import { api } from "@/lib/client";
 import { useLoad } from "@/lib/use-load";
@@ -28,9 +29,11 @@ export default function SplitsPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Public Money / Splits</h1>
+        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">
+          <TermLabel term="splits">Public Betting Splits</TermLabel>
+        </h1>
         <p className="mt-1 text-sm text-muted">
-          Ticket % versus handle % on spread, total, and moneyline. Sources measure different pools, so HoneyHive never averages them.
+          % of Bets versus % of Money on the spread, total, and moneyline. Bets % = how many people picked this side. Money % = share of total dollars placed on this side. Sources measure different groups of bets, so HoneyHive never averages them.
         </p>
       </div>
       <LeaguePills value={league} onChange={setLeague} />
@@ -59,7 +62,7 @@ export default function SplitsPage() {
       {meta.source && (
         <ProvenanceBadge provenance={{ kind: "LIVE", source: meta.source }} />
       )}
-      {loading && <div className="text-sm text-muted">Loading splits…</div>}
+      {loading && <div className="text-sm text-muted">Loading public splits…</div>}
       {meta.error && <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">{meta.error}</div>}
       <div className="grid gap-3">
         {rows.map((row) => (
@@ -81,6 +84,9 @@ export default function SplitsPage() {
           </div>
         ))}
       </div>
+      {!loading && !rows.length && !meta.error && (
+        <div className="rounded-2xl bg-surface p-6 text-sm text-muted">No public splits are posted for this league right now.</div>
+      )}
     </div>
   );
 }

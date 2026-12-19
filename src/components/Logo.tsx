@@ -17,7 +17,7 @@ export function HoneyLogo() {
         <div className="font-[family-name:var(--font-space)] text-lg font-semibold tracking-tight text-gold">
           HoneyHive
         </div>
-        <div className="hidden text-[11px] text-muted sm:block">Sweet research. Sharper picks.</div>
+        <div className="text-[10px] text-honey sm:text-[11px]">HvnBxne X WicksPicks</div>
       </div>
     </div>
   );

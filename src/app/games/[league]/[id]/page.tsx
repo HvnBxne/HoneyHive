@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ProvenanceBadge, SignalBadge } from "@/components/Badges";
+import { ProvenanceBadge, SignalBadgeTip } from "@/components/Badges";
 import { uniqueSignals } from "@/lib/signal-utils";
 import { SplitPanel } from "@/components/SplitPanel";
+import { FavoriteTeamStar } from "@/components/FavoriteStar";
+import { TermLabel } from "@/components/InfoTip";
 import { WatchlistButton } from "@/components/WatchlistButton";
 import { api, formatWhen } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
@@ -65,11 +67,17 @@ export default function GameDetailPage() {
               title={`${game.away.abbr} @ ${game.home.abbr}`}
               href={`/games/${game.league}/${game.id}`}
             />
+            <div className="flex flex-wrap justify-end gap-2">
+              <FavoriteTeamStar team={{ league: game.league, id: game.away.id, name: game.away.name, abbr: game.away.abbr }} />
+              <FavoriteTeamStar team={{ league: game.league, id: game.home.id, name: game.home.name, abbr: game.home.abbr }} />
+            </div>
           </div>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl bg-surface-2 p-3">
-            <div className="text-xs text-muted">Spread</div>
+            <div className="text-xs text-muted">
+              <TermLabel term="spread">Spread</TermLabel>
+            </div>
             <div className="text-lg font-semibold">{game.odds?.details ?? "—"}</div>
             <div className="text-xs text-muted">
               Open {game.odds?.spreadAway?.openLine != null ? `${game.odds.spreadAway.openLine > 0 ? "+" : ""}${game.odds.spreadAway.openLine}` : "—"} → {game.odds?.spreadAway?.line != null ? `${game.odds.spreadAway.line > 0 ? "+" : ""}${game.odds.spreadAway.line}` : "—"}
@@ -79,14 +87,18 @@ export default function GameDetailPage() {
             </div>
           </div>
           <div className="rounded-xl bg-surface-2 p-3">
-            <div className="text-xs text-muted">Total</div>
+            <div className="text-xs text-muted">
+              <TermLabel term="total">Total</TermLabel>
+            </div>
             <div className="text-lg font-semibold">{game.odds?.total ?? "—"}</div>
             <div className="text-xs text-muted">
               Open {game.odds?.over?.openLine ?? "—"} → {game.odds?.total ?? "—"}
             </div>
           </div>
           <div className="rounded-xl bg-surface-2 p-3">
-            <div className="text-xs text-muted">Moneyline</div>
+            <div className="text-xs text-muted">
+              <TermLabel term="moneyline">Moneyline</TermLabel>
+            </div>
             <div className="text-lg font-semibold">
               {formatOdds(game.odds?.mlAway?.odds)} / {formatOdds(game.odds?.mlHome?.odds)}
             </div>
@@ -96,9 +108,7 @@ export default function GameDetailPage() {
         {!!data.signals.length && (
           <div className="mt-3 flex flex-wrap gap-2">
             {uniqueSignals(data.signals).map((s) => (
-              <span key={`${s.type}-${s.market}`} title={s.detail}>
-                <SignalBadge label={s.label} />
-              </span>
+              <SignalBadgeTip key={`${s.type}-${s.market}`} signal={s} />
             ))}
           </div>
         )}
@@ -106,7 +116,7 @@ export default function GameDetailPage() {
 
       <div className="flex gap-2">
         <button type="button" onClick={() => setSource("primary")} className={`rounded-full px-3 py-1 text-xs font-semibold ${source === "primary" ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}>
-          {data.splitsSource ?? "Primary splits"}
+          {data.splitsSource ?? "Main public numbers"}
         </button>
         <button type="button" onClick={() => setSource("dk")} className={`rounded-full px-3 py-1 text-xs font-semibold ${source === "dk" ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}>
           DraftKings Network

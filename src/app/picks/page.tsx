@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
+import { TermLabel } from "@/components/InfoTip";
+import { useAuth } from "@/components/AuthProvider";
 import { useLoad } from "@/lib/use-load";
 import {
   createLocalPick,
@@ -29,10 +31,11 @@ const emptyForm = {
 };
 
 export default function PicksPage() {
+  const { user } = useAuth();
   const [form, setForm] = useState(emptyForm);
   const [leagueFilter, setLeagueFilter] = useState("nfl");
   const [tick, setTick] = useState(0);
-  const loaded = useLoad(`picks:${tick}`, async () => {
+  const loaded = useLoad(`picks:${user?.id ?? "guest"}:${tick}`, async () => {
     return { picks: loadLocalPicks(), watchlist: loadLocalWatchlist() };
   });
   const picks = useMemo(() => loaded.data?.picks ?? [], [loaded.data]);
@@ -99,22 +102,25 @@ export default function PicksPage() {
     <div className="space-y-4">
       <div>
         <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">My Picks</h1>
-        <p className="mt-1 text-sm text-muted">Personal research tracker. Units are for accuracy math only — HoneyHive does not place wagers. Picks stay in this browser.</p>
+        <p className="mt-1 text-sm text-muted">
+          Personal research tracker. Units are for accuracy math only — HoneyHive does not place wagers. Picks stay in this browser
+          {user ? ` with ${user.displayName}'s account` : ""}.
+        </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-4">
         <Stat label="Record" value={`${stats.wins}-${stats.losses}`} />
         <Stat label="Win rate" value={stats.winRate == null ? "—" : `${stats.winRate}%`} />
-        <Stat label="Net units" value={stats.units.toFixed(2)} />
-        <Stat label="ROI" value={`${stats.roi.toFixed(1)}%`} />
+        <Stat label="Net units" value={stats.units.toFixed(2)} tip="units" />
+        <Stat label="ROI" value={`${stats.roi.toFixed(1)}%`} tip="roi" />
       </div>
       <div className="rounded-2xl bg-surface p-4 text-sm text-muted">
-        Average CLV:{" "}
+        <TermLabel term="beatClosingLine">Average Beat Closing Line</TermLabel>:{" "}
         {(() => {
           const rows = picks.filter((p) => p.odds != null && p.closingOdds != null);
-          if (!rows.length) return "Add a closing price when you grade a pick to track closing-line value.";
+          if (!rows.length) return "Add the closing odds when you grade a pick to see whether you beat the closing line.";
           const avg =
             rows.reduce((acc, p) => acc + ((p.closingOdds ?? 0) - (p.odds ?? 0)), 0) / rows.length;
-          return `${avg.toFixed(1)} cents vs close across ${rows.length} picks.`;
+          return `${avg.toFixed(1)} cents vs the close across ${rows.length} picks.`;
         })()}
       </div>
       <div className="grid gap-2 sm:grid-cols-4">
@@ -136,18 +142,18 @@ export default function PicksPage() {
           <option value="nfl">NFL</option>
         </select>
         <select value={form.market} onChange={(e) => setForm({ ...form, market: e.target.value as UserPick["market"] })} className="rounded-xl bg-surface-2 px-3 py-2">
-          <option value="spread">Spread</option>
-          <option value="total">Total</option>
-          <option value="moneyline">Moneyline</option>
-          <option value="prop">Prop</option>
+          <option value="spread">Spread (win by more / lose by less)</option>
+          <option value="total">Total (combined score)</option>
+          <option value="moneyline">Moneyline (who wins)</option>
+          <option value="prop">Player prop</option>
         </select>
         <input required placeholder="Matchup" value={form.matchup} onChange={(e) => setForm({ ...form, matchup: e.target.value })} className="rounded-xl bg-surface-2 px-3 py-2" />
         <input placeholder="Player (props)" value={form.playerName} onChange={(e) => setForm({ ...form, playerName: e.target.value })} className="rounded-xl bg-surface-2 px-3 py-2" />
         <input required placeholder="Selection" value={form.selection} onChange={(e) => setForm({ ...form, selection: e.target.value })} className="rounded-xl bg-surface-2 px-3 py-2" />
         <input placeholder="Line" value={form.line} onChange={(e) => setForm({ ...form, line: e.target.value })} className="rounded-xl bg-surface-2 px-3 py-2" />
         <input placeholder="Odds" value={form.odds} onChange={(e) => setForm({ ...form, odds: e.target.value })} className="rounded-xl bg-surface-2 px-3 py-2" />
-        <input placeholder="Closing odds (CLV)" value={form.closingOdds} onChange={(e) => setForm({ ...form, closingOdds: e.target.value })} className="rounded-xl bg-surface-2 px-3 py-2" />
-        <input placeholder="Units" value={form.units} onChange={(e) => setForm({ ...form, units: e.target.value })} className="rounded-xl bg-surface-2 px-3 py-2" />
+        <input placeholder="Closing odds (Beat Closing Line)" value={form.closingOdds} onChange={(e) => setForm({ ...form, closingOdds: e.target.value })} className="rounded-xl bg-surface-2 px-3 py-2" />
+        <input placeholder="Units (pick size)" value={form.units} onChange={(e) => setForm({ ...form, units: e.target.value })} className="rounded-xl bg-surface-2 px-3 py-2" />
         <input placeholder="Confidence 1-5" value={form.confidence} onChange={(e) => setForm({ ...form, confidence: e.target.value })} className="rounded-xl bg-surface-2 px-3 py-2" />
         <textarea placeholder="Research notes" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="rounded-xl bg-surface-2 px-3 py-2 md:col-span-2" />
         <button type="submit" className="rounded-full bg-gold px-4 py-2 font-semibold text-bg md:col-span-2">
@@ -235,10 +241,12 @@ export default function PicksPage() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, tip }: { label: string; value: string; tip?: "units" | "roi" }) {
   return (
     <div className="rounded-2xl bg-surface p-4">
-      <div className="text-xs uppercase tracking-wide text-muted">{label}</div>
+      <div className="text-xs uppercase tracking-wide text-muted">
+        {tip ? <TermLabel term={tip}>{label}</TermLabel> : label}
+      </div>
       <div className="text-2xl font-semibold tabular">{value}</div>
     </div>
   );

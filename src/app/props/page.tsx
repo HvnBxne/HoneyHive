@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
+import { FavoritePlayerStar } from "@/components/FavoriteStar";
 import { HitPill } from "@/components/HitPill";
+import { TermLabel } from "@/components/InfoTip";
 import { api } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
 import { useLoad } from "@/lib/use-load";
@@ -67,8 +69,12 @@ function PropsInner() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Prop Finder</h1>
-        <p className="mt-1 text-sm text-muted">Live prop lines with L5 / L10 / L20 / Season / H2H hit rates from ESPN game logs.</p>
+        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">
+          <TermLabel term="prop">Player Props</TermLabel>
+        </h1>
+        <p className="mt-1 text-sm text-muted">
+          Live player lines with hit rates from recent games: Last 5, Last 10, Last 20, Season, and Head-to-Head. Star a player to add them to your favorites.
+        </p>
       </div>
       <LeaguePills
         value={league}
@@ -112,19 +118,31 @@ function PropsInner() {
       )}
       {loading && <div className="text-sm text-muted">Loading props and hit rates…</div>}
       {unavailable && <div className="rounded-xl bg-surface p-3 text-sm text-muted">{unavailable}</div>}
-      <p className="text-xs text-muted md:hidden">Swipe the table sideways to see L10, L20, Season, and H2H.</p>
+      <p className="text-xs text-muted md:hidden">Swipe the table sideways to see Last 10, Last 20, Season, and Head-to-Head.</p>
       <div className="overflow-x-auto rounded-2xl border border-white/5">
         <table className="min-w-full text-left text-sm">
-          <thead className="bg-surface-2 text-xs uppercase tracking-wide text-muted">
+          <thead className="bg-surface-2 text-xs tracking-wide text-muted">
             <tr>
               <th className="px-3 py-2">Player</th>
               <th className="px-3 py-2">Line</th>
-              <th className="px-3 py-2">Best O / U</th>
-              <th className="px-3 py-2">L5</th>
-              <th className="px-3 py-2">L10</th>
-              <th className="px-3 py-2">L20</th>
-              <th className="px-3 py-2">Season</th>
-              <th className="px-3 py-2">H2H</th>
+              <th className="px-3 py-2">
+                <TermLabel term="overUnder">Best Over / Under</TermLabel>
+              </th>
+              <th className="px-3 py-2">
+                <TermLabel term="last5">Last 5</TermLabel>
+              </th>
+              <th className="px-3 py-2">
+                <TermLabel term="last10">Last 10</TermLabel>
+              </th>
+              <th className="px-3 py-2">
+                <TermLabel term="last20">Last 20</TermLabel>
+              </th>
+              <th className="px-3 py-2">
+                <TermLabel term="season">Season</TermLabel>
+              </th>
+              <th className="px-3 py-2">
+                <TermLabel term="h2h">Head-to-Head</TermLabel>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -141,7 +159,16 @@ function PropsInner() {
                     <div className="text-xs text-muted">
                       {row.matchup} · {row.market}
                     </div>
-                    <ProvenanceBadge provenance={row.provenance} />
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <ProvenanceBadge provenance={row.provenance} />
+                      <FavoritePlayerStar
+                        player={{
+                          league: row.league,
+                          id: row.espnPlayerId ?? `name:${row.playerName.toLowerCase()}`,
+                          name: row.playerName,
+                        }}
+                      />
+                    </div>
                   </td>
                   <td className="px-3 py-3 tabular">
                     o{row.over.line ?? "—"} / u{row.under.line ?? "—"}
