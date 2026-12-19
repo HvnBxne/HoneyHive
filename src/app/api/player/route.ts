@@ -1,9 +1,14 @@
 import { NextRequest } from "next/server";
+import { jsonError, jsonOk } from "@/lib/api-response";
 import { getPlayerGameLog, getScoreboard } from "@/lib/espn";
 import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
 import { LEAGUE_MAP, MARKET_STAT, parseLeague } from "@/lib/leagues";
 import { getProps } from "@/lib/props";
 import { median } from "@/lib/http";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 export async function GET(request: NextRequest) {
   const league = parseLeague(request.nextUrl.searchParams.get("league"));
@@ -12,7 +17,7 @@ export async function GET(request: NextRequest) {
   const statParam = request.nextUrl.searchParams.get("stat");
   const lineParam = request.nextUrl.searchParams.get("line");
   const season = request.nextUrl.searchParams.get("season") ?? undefined;
-  if (!id) return Response.json({ error: "Missing player id" }, { status: 400 });
+  if (!id) return jsonError({ error: "Missing player id" }, 400);
   try {
     const log = await getPlayerGameLog(league, id, season);
     const defaultStat = statParam || LEAGUE_MAP[league].propMarkets[0].stat;
@@ -35,28 +40,32 @@ export async function GET(request: NextRequest) {
     const opponentAbbr = request.nextUrl.searchParams.get("opp") ?? undefined;
     const hitRates = line != null ? computeHitRates(log.games, defaultStat, line, "over", opponentAbbr) : null;
     const board = await getScoreboard(league).catch(() => null);
-    return Response.json({
-      player: { ...log.player, name: name || log.player.name },
-      games: log.games,
-      labels: log.labels,
-      names: log.names,
-      season: log.season,
-      stat: defaultStat,
-      line,
-      lineProvenance: liveLine != null
-        ? { kind: "LIVE", source: "ScoresAndOdds" }
-        : { kind: "MODEL", source: "HoneyHive recent median", note: "No live prop line found; showing recent median as a reference line." },
-      liveProp,
-      hitRates,
-      stats: seriesStats(values),
-      marketStatMap: MARKET_STAT,
-      gamesToday: board?.games ?? [],
-      provenance: { kind: "LIVE", source: "ESPN", fetchedAt: new Date().toISOString() },
-    });
-  } catch (err) {
-    return Response.json(
-      { error: "Live data unavailable", detail: err instanceof Error ? err.message : String(err) },
-      { status: 502 },
+    return jsonOk(
+      {
+        player: { ...log.player, name: name || log.player.name },
+        games: log.games,
+        labels: log.labels,
+        names: log.names,
+        season: log.season,
+        stat: defaultStat,
+        line,
+        lineProvenance:
+          liveLine != null
+            ? { kind: "LIVE", source: "ScoresAndOdds" }
+            : { kind: "MODEL", source: "HoneyHive recent median", note: "No live prop line found; showing recent median as a reference line." },
+        liveProp,
+        hitRates,
+        stats: seriesStats(values),
+        marketStatMap: MARKET_STAT,
+        gamesToday: board?.games ?? [],
+        provenance: { kind: "LIVE", source: "ESPN", fetchedAt: new Date().toISOString() },
+      },
+      120,
     );
+  } catch (err) {
+    return jsonError({
+      error: "Live data unavailable",
+      detail: err instanceof Error ? err.message : String(err),
+    });
   }
 }

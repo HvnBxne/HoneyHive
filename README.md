@@ -29,7 +29,18 @@ npm run build
 npm start
 ```
 
-Live data is proxied through Next.js route handlers so browser CORS is not required. Responses are cached briefly on the server.
+Live data is proxied through Next.js route handlers so browser CORS is not required. Responses are cached briefly on the server and with `Cache-Control` headers.
+
+## Deploy on Vercel
+
+HoneyHive is a standard Next.js app and can be imported from GitHub into Vercel with the default settings:
+
+- Framework: Next.js
+- Build command: `npm run build`
+- Output: Next.js default
+- Node.js 20+
+
+My Picks and the watchlist persist in the browser with `localStorage`, so they keep working on Vercel’s read-only filesystem. Optional server copies use in-memory storage and `/tmp` only. Live ESPN, Action Network, DraftKings Network, and ScoresAndOdds requests go out from Vercel’s Node.js serverless functions; they do not depend on localhost.
 
 ## Data sources
 

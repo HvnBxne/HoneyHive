@@ -1,9 +1,14 @@
 import { NextRequest } from "next/server";
+import { jsonError, jsonOk } from "@/lib/api-response";
 import { findPlayerId, getPlayerGameLog } from "@/lib/espn";
 import { computeHitRates } from "@/lib/hit-rates";
 import { LEAGUE_MAP, MARKET_STAT, parseLeague } from "@/lib/leagues";
 import { getProps } from "@/lib/props";
 import type { HitRates, PropRow } from "@/lib/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 async function mapPool<T, R>(items: T[], size: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];
@@ -55,18 +60,22 @@ export async function GET(request: NextRequest) {
       });
       enriched.push(...mapped, ...tail);
     }
-    return Response.json({
-      league,
-      market,
-      fetchedAt: payload.fetchedAt,
-      unavailable: payload.unavailable ?? null,
-      rows: enrich ? enriched : rows,
-      provenance: { kind: "LIVE", source: "ScoresAndOdds", fetchedAt: payload.fetchedAt },
-    });
-  } catch (err) {
-    return Response.json(
-      { error: "Live data unavailable", detail: err instanceof Error ? err.message : String(err), rows: [] },
-      { status: 502 },
+    return jsonOk(
+      {
+        league,
+        market,
+        fetchedAt: payload.fetchedAt,
+        unavailable: payload.unavailable ?? null,
+        rows: enrich ? enriched : rows,
+        provenance: { kind: "LIVE", source: "ScoresAndOdds", fetchedAt: payload.fetchedAt },
+      },
+      120,
     );
+  } catch (err) {
+    return jsonError({
+      error: "Live data unavailable",
+      detail: err instanceof Error ? err.message : String(err),
+      rows: [],
+    });
   }
 }

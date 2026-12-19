@@ -1,7 +1,12 @@
 import { NextRequest } from "next/server";
+import { jsonError, jsonOk } from "@/lib/api-response";
 import { getMlbResearchSlate, getScoreboard } from "@/lib/espn";
 import { parseLeague } from "@/lib/leagues";
 import { deriveSignals, getSplits, matchSplitToGame } from "@/lib/splits";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 export async function GET(request: NextRequest) {
   const league = parseLeague(request.nextUrl.searchParams.get("league"));
@@ -34,7 +39,7 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    return Response.json({
+    return jsonOk({
       league,
       offseason: board.offseason,
       seasonLabel: board.seasonLabel,
@@ -48,9 +53,9 @@ export async function GET(request: NextRequest) {
       provenance: { kind: "LIVE", source: "ESPN", fetchedAt: board.fetchedAt },
     });
   } catch (err) {
-    return Response.json(
-      { error: "Live data unavailable", detail: err instanceof Error ? err.message : String(err) },
-      { status: 502 },
-    );
+    return jsonError({
+      error: "Live data unavailable",
+      detail: err instanceof Error ? err.message : String(err),
+    });
   }
 }

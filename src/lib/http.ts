@@ -54,6 +54,7 @@ export async function fetchText(
       },
       signal: controller.signal,
       cache: "no-store",
+      redirect: "follow",
     });
     const text = await res.text();
     return { ok: res.ok, status: res.status, text };

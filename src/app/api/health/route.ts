@@ -1,6 +1,11 @@
+import { jsonPrivate } from "@/lib/api-response";
 import { getScoreboard } from "@/lib/espn";
 import { getProps } from "@/lib/props";
 import { getSplits } from "@/lib/splits";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 export async function GET() {
   const checks = await Promise.allSettled([
@@ -13,7 +18,7 @@ export async function GET() {
     getProps("nba", "points"),
   ]);
   const names = ["espn-nfl", "espn-nba", "espn-ncaaf", "espn-mlb", "splits-nfl", "props-nfl", "props-nba"];
-  return Response.json({
+  return jsonPrivate({
     ok: checks.every((c) => c.status === "fulfilled"),
     checks: checks.map((c, i) => ({
       name: names[i],

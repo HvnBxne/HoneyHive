@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { ProvenanceBadge, SignalBadge } from "@/components/Badges";
 import { uniqueSignals } from "@/lib/signal-utils";
 import { SplitPanel } from "@/components/SplitPanel";
+import { WatchlistButton } from "@/components/WatchlistButton";
 import { api, formatWhen } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
 import type { Game, SplitGame, SplitSignal } from "@/lib/types";
@@ -58,24 +59,12 @@ export default function GameDetailPage() {
           </div>
           <div className="flex flex-col items-end gap-2">
             <ProvenanceBadge provenance={game.provenance} />
-            <button
-              type="button"
-              className="rounded-full bg-surface-2 px-3 py-1 text-xs text-gold"
-              onClick={async () => {
-                await api("/api/watchlist", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    league: game.league,
-                    kind: "game",
-                    title: `${game.away.abbr} @ ${game.home.abbr}`,
-                    href: `/games/${game.league}/${game.id}`,
-                  }),
-                });
-              }}
-            >
-              Save to watchlist
-            </button>
+            <WatchlistButton
+              league={game.league}
+              kind="game"
+              title={`${game.away.abbr} @ ${game.home.abbr}`}
+              href={`/games/${game.league}/${game.id}`}
+            />
           </div>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">

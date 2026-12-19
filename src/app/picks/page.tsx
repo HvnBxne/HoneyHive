@@ -2,8 +2,16 @@
 
 import { useMemo, useState } from "react";
 import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
-import { api } from "@/lib/client";
 import { useLoad } from "@/lib/use-load";
+import {
+  createLocalPick,
+  deleteLocalPick,
+  deleteLocalWatch,
+  loadLocalPicks,
+  loadLocalWatchlist,
+  patchLocalPick,
+  syncServerStore,
+} from "@/lib/user-store";
 import type { LeagueId, UserPick, WatchItem } from "@/lib/types";
 
 const emptyForm = {
@@ -25,11 +33,7 @@ export default function PicksPage() {
   const [leagueFilter, setLeagueFilter] = useState("nfl");
   const [tick, setTick] = useState(0);
   const loaded = useLoad(`picks:${tick}`, async () => {
-    const [p, w] = await Promise.all([
-      api<{ picks: UserPick[] }>("/api/picks"),
-      api<{ watchlist: WatchItem[] }>("/api/watchlist"),
-    ]);
-    return { picks: p.picks, watchlist: w.watchlist };
+    return { picks: loadLocalPicks(), watchlist: loadLocalWatchlist() };
   });
   const picks = useMemo(() => loaded.data?.picks ?? [], [loaded.data]);
   const watch = loaded.data?.watchlist ?? [];
@@ -68,18 +72,24 @@ export default function PicksPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    await api("/api/picks", {
+    const pick = createLocalPick({
+      league: form.league,
+      market: form.market,
+      matchup: form.matchup,
+      playerName: form.playerName || undefined,
+      selection: form.selection,
+      line: form.line ? Number(form.line) : null,
+      odds: form.odds ? Number(form.odds) : null,
+      closingOdds: form.closingOdds ? Number(form.closingOdds) : null,
+      units: Number(form.units),
+      confidence: Number(form.confidence),
+      notes: form.notes,
+      source: "USER",
+    });
+    void syncServerStore("/api/picks", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...form,
-        line: form.line ? Number(form.line) : null,
-        odds: form.odds ? Number(form.odds) : null,
-        closingOdds: form.closingOdds ? Number(form.closingOdds) : null,
-        units: Number(form.units),
-        confidence: Number(form.confidence),
-        source: "USER",
-      }),
+      body: JSON.stringify(pick),
     });
     setForm(emptyForm);
     await refresh();
@@ -89,7 +99,7 @@ export default function PicksPage() {
     <div className="space-y-4">
       <div>
         <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">My Picks</h1>
-        <p className="mt-1 text-sm text-muted">Personal research tracker. Units are for accuracy math only — HoneyHive does not place wagers.</p>
+        <p className="mt-1 text-sm text-muted">Personal research tracker. Units are for accuracy math only — HoneyHive does not place wagers. Picks stay in this browser.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-4">
         <Stat label="Record" value={`${stats.wins}-${stats.losses}`} />
@@ -170,7 +180,8 @@ export default function PicksPage() {
                     key={result}
                     type="button"
                     onClick={async () => {
-                      await api("/api/picks", {
+                      patchLocalPick(pick.id, { result });
+                      void syncServerStore("/api/picks", {
                         method: "PATCH",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ id: pick.id, result }),
@@ -186,7 +197,8 @@ export default function PicksPage() {
                   type="button"
                   className="rounded-full px-3 py-1 text-xs text-miss"
                   onClick={async () => {
-                    await api(`/api/picks?id=${pick.id}`, { method: "DELETE" });
+                    deleteLocalPick(pick.id);
+                    void syncServerStore(`/api/picks?id=${pick.id}`, { method: "DELETE" });
                     await refresh();
                   }}
                 >
@@ -200,7 +212,7 @@ export default function PicksPage() {
       <div className="rounded-2xl border border-white/5 bg-surface p-4">
         <h2 className="mb-2 font-semibold">Watchlist</h2>
         {!watch.length && <p className="text-sm text-muted">Save games or props from research pages later. You can also add a note here.</p>}
-        {watch.map((item) => (
+        {watch.map((item: WatchItem) => (
           <div key={item.id} className="flex items-center justify-between border-b border-white/5 py-2 text-sm">
             <a href={item.href} className="text-gold">
               {item.title}
@@ -209,7 +221,8 @@ export default function PicksPage() {
               type="button"
               className="text-xs text-miss"
               onClick={async () => {
-                await api(`/api/watchlist?id=${item.id}`, { method: "DELETE" });
+                deleteLocalWatch(item.id);
+                void syncServerStore(`/api/watchlist?id=${item.id}`, { method: "DELETE" });
                 await refresh();
               }}
             >

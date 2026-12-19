@@ -10,73 +10,72 @@ import type { EdgeRow, InsightCard, LeagueId } from "./types";
 
 const ACTIVE: LeagueId[] = ["nfl", "nba", "ncaaf", "mlb"];
 
-export async function buildInsights(league?: LeagueId): Promise<InsightCard[]> {
-  const leagues = league ? [league] : ACTIVE;
+async function insightsForLeague(lg: LeagueId): Promise<InsightCard[]> {
   const cards: InsightCard[] = [];
-  for (const lg of leagues) {
-    if (lg === "mlb") {
-      const current = await getScoreboard("mlb");
-      if (current.offseason) {
-        cards.push({
-          id: "mlb-offseason",
-          league: "mlb",
-          title: "MLB is in the offseason",
-          body: "Live MLB games, props, and public splits are paused. You can still research 2026 player game logs, last-season results, and saved picks.",
-          href: "/games?league=mlb",
-          tags: ["offseason"],
-          provenance: { kind: "LIVE", source: "ESPN", fetchedAt: current.fetchedAt },
-        });
-        continue;
-      }
+  if (lg === "mlb") {
+    const current = await getScoreboard("mlb");
+    if (current.offseason) {
+      cards.push({
+        id: "mlb-offseason",
+        league: "mlb",
+        title: "MLB is in the offseason",
+        body: "Live MLB games, props, and public splits are paused. You can still research 2026 player game logs, last-season results, and saved picks.",
+        href: "/games?league=mlb",
+        tags: ["offseason"],
+        provenance: { kind: "LIVE", source: "ESPN", fetchedAt: current.fetchedAt },
+      });
+      return cards;
     }
-    const [board, splits] = await Promise.all([getScoreboard(lg), getSplits(lg)]);
-    for (const game of board.games.slice(0, 12)) {
-      const split = matchSplitToGame(game, splits.games);
-      const signals = deriveSignals(game, split);
-      const featured = signals.find((s) => s.type === "SHARP_DIVERGENCE") ?? signals.find((s) => s.type === "REVERSE_LINE_MOVE") ?? signals[0];
-      if (featured) {
+  }
+  const [board, splits] = await Promise.all([getScoreboard(lg), getSplits(lg)]);
+  for (const game of board.games.slice(0, 12)) {
+    const split = matchSplitToGame(game, splits.games);
+    const signals = deriveSignals(game, split);
+    const featured = signals.find((s) => s.type === "SHARP_DIVERGENCE") ?? signals.find((s) => s.type === "REVERSE_LINE_MOVE") ?? signals[0];
+    if (featured) {
+      cards.push({
+        id: `${game.id}-${featured.type}-${featured.market}`,
+        league: lg,
+        title: `${featured.label}: ${game.away.abbr} @ ${game.home.abbr}`,
+        body: featured.detail,
+        href: `/games/${lg}/${game.id}`,
+        tags: [featured.type, "splits"],
+        provenance: { kind: "MODEL", source: "HoneyHive", fetchedAt: nowIso(), note: "Derived from live splits and ESPN lines" },
+      });
+    }
+    if (game.odds?.spreadAway?.openLine != null && game.odds.spreadAway.line != null) {
+      const move = game.odds.spreadAway.line - game.odds.spreadAway.openLine;
+      if (Math.abs(move) >= 1) {
+        const open = game.odds.spreadAway.openLine;
+        const close = game.odds.spreadAway.line;
         cards.push({
-          id: `${game.id}-${featured.type}-${featured.market}`,
+          id: `${game.id}-move`,
           league: lg,
-          title: `${featured.label}: ${game.away.abbr} @ ${game.home.abbr}`,
-          body: featured.detail,
+          title: `Line move: ${game.away.abbr} spread`,
+          body: `${game.away.abbr} opened ${open > 0 ? "+" : ""}${open} and is now ${close > 0 ? "+" : ""}${close} (${game.odds.provider}).`,
           href: `/games/${lg}/${game.id}`,
-          tags: [featured.type, "splits"],
-          provenance: { kind: "MODEL", source: "HoneyHive", fetchedAt: nowIso(), note: "Derived from live splits and ESPN lines" },
+          tags: ["line-move"],
+          provenance: { kind: "LIVE", source: "ESPN / DraftKings", fetchedAt: board.fetchedAt },
         });
       }
-      if (game.odds?.spreadAway?.openLine != null && game.odds.spreadAway.line != null) {
-        const move = game.odds.spreadAway.line - game.odds.spreadAway.openLine;
-        if (Math.abs(move) >= 1) {
-          const open = game.odds.spreadAway.openLine;
-          const close = game.odds.spreadAway.line;
-          cards.push({
-            id: `${game.id}-move`,
-            league: lg,
-            title: `Line move: ${game.away.abbr} spread`,
-            body: `${game.away.abbr} opened ${open > 0 ? "+" : ""}${open} and is now ${close > 0 ? "+" : ""}${close} (${game.odds.provider}).`,
-            href: `/games/${lg}/${game.id}`,
-            tags: ["line-move"],
-            provenance: { kind: "LIVE", source: "ESPN / DraftKings", fetchedAt: board.fetchedAt },
-          });
-        }
-      }
     }
+  }
 
-    const market = LEAGUE_MAP[lg].propMarkets[0];
-    try {
-      const props = await getProps(lg, market.key);
-      const sample = props.rows.slice(0, 8);
-      for (const prop of sample) {
+  const market = LEAGUE_MAP[lg].propMarkets[0];
+  try {
+    const props = await getProps(lg, market.key);
+    const sample = props.rows.slice(0, 8);
+    const propCards = await Promise.all(
+      sample.map(async (prop) => {
         const line = prop.over.line ?? prop.under.line;
-        if (line == null) continue;
+        if (line == null) return null;
         const playerId = await findPlayerId(lg, prop.playerName);
-        if (!playerId) continue;
+        if (!playerId) return null;
         const log = await getPlayerGameLog(lg, playerId);
         const stat = MARKET_STAT[prop.market] ?? MARKET_STAT[market.key] ?? market.stat;
         const rates = computeHitRates(log.games, stat, line, "over");
         if ((rates.l10.pct ?? 0) >= 80 && rates.l10.total >= 8) {
-          cards.push({
+          const card: InsightCard = {
             id: `${prop.id}-l10`,
             league: lg,
             title: `${prop.playerName} ${prop.market} Over ${line}`,
@@ -84,57 +83,71 @@ export async function buildInsights(league?: LeagueId): Promise<InsightCard[]> {
             href: `/props/${lg}/${playerId}?stat=${encodeURIComponent(stat)}&line=${line}&name=${encodeURIComponent(prop.playerName)}`,
             tags: ["hit-rate", "prop"],
             provenance: { kind: "MODEL", source: "HoneyHive + ESPN gamelog", fetchedAt: nowIso() },
-          });
+          };
+          return card;
         }
-      }
-    } catch {
-      // props optional for insights
+        return null;
+      }),
+    );
+    for (const card of propCards) {
+      if (card) cards.push(card);
     }
+  } catch {
+    // props optional for insights
   }
-  return cards.slice(0, 40);
+  return cards;
+}
+
+export async function buildInsights(league?: LeagueId): Promise<InsightCard[]> {
+  const leagues = league ? [league] : ACTIVE;
+  const groups = await Promise.all(leagues.map((lg) => insightsForLeague(lg).catch(() => [] as InsightCard[])));
+  return groups.flat().slice(0, 40);
 }
 
 export async function buildEdges(league?: LeagueId): Promise<EdgeRow[]> {
   const leagues = league ? [league] : (["nfl", "nba", "ncaaf"] as LeagueId[]);
-  const rows: EdgeRow[] = [];
-  for (const lg of leagues) {
-    const board = lg === "mlb" ? await getMlbResearchSlate() : await getScoreboard(lg);
-    for (const game of board.games) {
-      const mlHome = game.odds?.mlHome?.odds;
-      const mlAway = game.odds?.mlAway?.odds;
-      if (mlHome == null || mlAway == null) continue;
-      const fair = noVigPair(mlAway, mlHome);
-      const awayImplied = americanToImplied(mlAway);
-      const homeImplied = americanToImplied(mlHome);
-      const awayEdge = (fair.fairA - awayImplied) * 100;
-      const homeEdge = (fair.fairB - homeImplied) * 100;
-      rows.push({
-        id: `${game.id}-ml-away`,
-        league: lg,
-        label: `${game.away.abbr} @ ${game.home.abbr}`,
-        market: "Moneyline",
-        side: game.away.abbr,
-        price: mlAway,
-        implied: awayImplied * 100,
-        fair: fair.fairA * 100,
-        edge: awayEdge,
-        href: `/games/${lg}/${game.id}`,
-        provenance: { kind: "MODEL", source: "HoneyHive no-vig", fetchedAt: nowIso(), note: "Fair probability from DraftKings two-way moneyline" },
-      });
-      rows.push({
-        id: `${game.id}-ml-home`,
-        league: lg,
-        label: `${game.away.abbr} @ ${game.home.abbr}`,
-        market: "Moneyline",
-        side: game.home.abbr,
-        price: mlHome,
-        implied: homeImplied * 100,
-        fair: fair.fairB * 100,
-        edge: homeEdge,
-        href: `/games/${lg}/${game.id}`,
-        provenance: { kind: "MODEL", source: "HoneyHive no-vig", fetchedAt: nowIso() },
-      });
-    }
-  }
-  return rows.sort((a, b) => b.edge - a.edge).slice(0, 40);
+  const groups = await Promise.all(
+    leagues.map(async (lg) => {
+      const rows: EdgeRow[] = [];
+      const board = lg === "mlb" ? await getMlbResearchSlate() : await getScoreboard(lg);
+      for (const game of board.games) {
+        const mlHome = game.odds?.mlHome?.odds;
+        const mlAway = game.odds?.mlAway?.odds;
+        if (mlHome == null || mlAway == null) continue;
+        const fair = noVigPair(mlAway, mlHome);
+        const awayImplied = americanToImplied(mlAway);
+        const homeImplied = americanToImplied(mlHome);
+        const awayEdge = (fair.fairA - awayImplied) * 100;
+        const homeEdge = (fair.fairB - homeImplied) * 100;
+        rows.push({
+          id: `${game.id}-ml-away`,
+          league: lg,
+          label: `${game.away.abbr} @ ${game.home.abbr}`,
+          market: "Moneyline",
+          side: game.away.abbr,
+          price: mlAway,
+          implied: awayImplied * 100,
+          fair: fair.fairA * 100,
+          edge: awayEdge,
+          href: `/games/${lg}/${game.id}`,
+          provenance: { kind: "MODEL", source: "HoneyHive no-vig", fetchedAt: nowIso(), note: "Fair probability from DraftKings two-way moneyline" },
+        });
+        rows.push({
+          id: `${game.id}-ml-home`,
+          league: lg,
+          label: `${game.away.abbr} @ ${game.home.abbr}`,
+          market: "Moneyline",
+          side: game.home.abbr,
+          price: mlHome,
+          implied: homeImplied * 100,
+          fair: fair.fairB * 100,
+          edge: homeEdge,
+          href: `/games/${lg}/${game.id}`,
+          provenance: { kind: "MODEL", source: "HoneyHive no-vig", fetchedAt: nowIso() },
+        });
+      }
+      return rows;
+    }),
+  );
+  return groups.flat().sort((a, b) => b.edge - a.edge).slice(0, 40);
 }

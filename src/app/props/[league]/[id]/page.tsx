@@ -6,9 +6,10 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { ProvenanceBadge } from "@/components/Badges";
 import { HitPill } from "@/components/HitPill";
 import { PropChart } from "@/components/PropChart";
+import { WatchlistButton } from "@/components/WatchlistButton";
 import { api } from "@/lib/client";
 import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
-import type { Game, GameLogEntry, PlayerProfile, PropRow } from "@/lib/types";
+import type { Game, GameLogEntry, LeagueId, PlayerProfile, PropRow } from "@/lib/types";
 
 type Payload = {
   player: PlayerProfile;
@@ -91,24 +92,12 @@ function PropDetailInner() {
           </div>
           <div className="flex flex-col items-end gap-2">
             <ProvenanceBadge provenance={data.lineProvenance} />
-            <button
-              type="button"
-              className="rounded-full bg-surface-2 px-3 py-1 text-xs text-gold"
-              onClick={async () => {
-                await api("/api/watchlist", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    league: params.league,
-                    kind: "prop",
-                    title: `${data.player.name} ${stat} ${line}`,
-                    href: `/props/${params.league}/${params.id}?name=${encodeURIComponent(data.player.name)}&stat=${encodeURIComponent(stat)}&line=${line}`,
-                  }),
-                });
-              }}
-            >
-              Save to watchlist
-            </button>
+            <WatchlistButton
+              league={params.league as LeagueId}
+              kind="prop"
+              title={`${data.player.name} ${stat} ${line}`}
+              href={`/props/${params.league}/${params.id}?name=${encodeURIComponent(data.player.name)}&stat=${encodeURIComponent(stat)}&line=${line}`}
+            />
           </div>
         </div>
         {data.liveProp && (
