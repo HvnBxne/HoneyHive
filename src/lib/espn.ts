@@ -1,0 +1,392 @@
+import { LEAGUE_MAP } from "./leagues";
+import {
+  cached,
+  fetchJson,
+  normalizeName,
+  nowIso,
+  parseAmerican,
+  parseLine,
+} from "./http";
+import type {
+  Game,
+  GameLogEntry,
+  GameOdds,
+  LeagueId,
+  MarketLine,
+  PlayerProfile,
+  TeamRef,
+} from "./types";
+
+const ESPN_TTL = 90_000;
+const TEAM_TTL = 6 * 60 * 60_000;
+const LOG_TTL = 10 * 60_000;
+
+type EspnTeam = {
+  id?: string;
+  abbreviation?: string;
+  displayName?: string;
+  shortDisplayName?: string;
+  name?: string;
+  location?: string;
+  nickname?: string;
+  logo?: string;
+  color?: string;
+};
+
+function mapTeam(raw: EspnTeam | undefined, extras?: Partial<TeamRef>): TeamRef {
+  return {
+    id: String(raw?.id ?? ""),
+    abbr: raw?.abbreviation ?? "",
+    name: raw?.displayName ?? raw?.name ?? "",
+    shortName: raw?.shortDisplayName ?? raw?.name ?? "",
+    location: raw?.location,
+    nickname: raw?.nickname ?? raw?.name,
+    logo: raw?.logo,
+    color: raw?.color,
+    ...extras,
+  };
+}
+
+function sideLine(node: unknown): MarketLine | undefined {
+  if (!node || typeof node !== "object") return undefined;
+  const obj = node as { close?: { line?: string; odds?: string }; open?: { line?: string; odds?: string }; line?: string; odds?: string };
+  const close = obj.close ?? obj;
+  const open = obj.open;
+  return {
+    line: parseLine(close.line),
+    odds: parseAmerican(close.odds),
+    openLine: parseLine(open?.line),
+    openOdds: parseAmerican(open?.odds),
+  };
+}
+
+function mapOdds(raw: Record<string, unknown> | undefined): GameOdds | null {
+  if (!raw) return null;
+  const moneyline = raw.moneyline as Record<string, unknown> | undefined;
+  const pointSpread = raw.pointSpread as Record<string, unknown> | undefined;
+  const total = raw.total as Record<string, unknown> | undefined;
+  const provider = (raw.provider as { name?: string } | undefined)?.name ?? "DraftKings";
+  return {
+    provider,
+    details: typeof raw.details === "string" ? raw.details : undefined,
+    spreadHome: sideLine(pointSpread?.home),
+    spreadAway: sideLine(pointSpread?.away),
+    total: typeof raw.overUnder === "number" ? raw.overUnder : parseLine(raw.overUnder as string),
+    over: sideLine(total?.over),
+    under: sideLine(total?.under),
+    mlHome: sideLine(moneyline?.home),
+    mlAway: sideLine(moneyline?.away),
+  };
+}
+
+function mapEvent(league: LeagueId, event: Record<string, unknown>): Game | null {
+  const competitions = event.competitions as Record<string, unknown>[] | undefined;
+  const comp = competitions?.[0];
+  if (!comp) return null;
+  const competitors = (comp.competitors as Record<string, unknown>[]) ?? [];
+  const homeC = competitors.find((c) => c.homeAway === "home") ?? competitors[0];
+  const awayC = competitors.find((c) => c.homeAway === "away") ?? competitors[1];
+  const status = (event.status as { type?: Record<string, unknown> } | undefined)?.type ?? {};
+  const notes = (comp.notes as { headline?: string }[] | undefined) ?? [];
+  const venue = (comp.venue as { fullName?: string } | undefined)?.fullName;
+  const oddsArr = (comp.odds as Record<string, unknown>[] | undefined) ?? [];
+  const recordsHome = ((homeC?.records as { summary?: string }[]) ?? [])[0]?.summary;
+  const recordsAway = ((awayC?.records as { summary?: string }[]) ?? [])[0]?.summary;
+  return {
+    id: String(event.id),
+    league,
+    name: String(event.name ?? ""),
+    shortName: String(event.shortName ?? ""),
+    startUtc: String(event.date ?? ""),
+    status: String(status.name ?? ""),
+    statusState: String(status.state ?? "pre"),
+    statusDetail: String(status.shortDetail ?? status.detail ?? ""),
+    completed: Boolean(status.completed),
+    venue,
+    headline: notes[0]?.headline,
+    home: mapTeam(homeC?.team as EspnTeam, {
+      score: homeC?.score !== undefined ? String(homeC.score) : undefined,
+      record: recordsHome,
+    }),
+    away: mapTeam(awayC?.team as EspnTeam, {
+      score: awayC?.score !== undefined ? String(awayC.score) : undefined,
+      record: recordsAway,
+    }),
+    odds: mapOdds(oddsArr[0]),
+    provenance: { kind: "LIVE", source: "ESPN", fetchedAt: nowIso() },
+  };
+}
+
+function scoreboardUrl(league: LeagueId, dates?: string) {
+  const meta = LEAGUE_MAP[league];
+  const params = new URLSearchParams();
+  if (meta.scoreboardQuery) {
+    for (const part of meta.scoreboardQuery.split("&")) {
+      const [k, v] = part.split("=");
+      params.set(k, v);
+    }
+  }
+  if (dates) params.set("dates", dates);
+  const qs = params.toString();
+  return `https://site.api.espn.com/apis/site/v2/sports/${meta.espnSport}/${meta.espnLeague}/scoreboard${qs ? `?${qs}` : ""}`;
+}
+
+export async function getScoreboard(league: LeagueId, dates?: string): Promise<{
+  games: Game[];
+  seasonLabel?: string;
+  week?: number;
+  offseason: boolean;
+  fetchedAt: string;
+}> {
+  const key = `espn:scoreboard:${league}:${dates ?? "current"}`;
+  return cached(key, ESPN_TTL, async () => {
+    const data = await fetchJson<{
+      events?: Record<string, unknown>[];
+      season?: { year?: number; type?: number };
+      week?: { number?: number };
+      leagues?: { season?: { displayName?: string; type?: { name?: string } } }[];
+    }>(scoreboardUrl(league, dates));
+    const games = (data.events ?? []).map((e) => mapEvent(league, e)).filter(Boolean) as Game[];
+    const seasonType = data.leagues?.[0]?.season?.type?.name ?? "";
+    const farFuture =
+      league === "mlb" &&
+      games.length > 0 &&
+      games.every((g) => new Date(g.startUtc).getTime() - Date.now() > 20 * 24 * 3600_000);
+    const offseason = league === "mlb" && (farFuture || /off/i.test(seasonType) || games.every((g) => !g.odds));
+    return {
+      games,
+      seasonLabel: data.leagues?.[0]?.season?.displayName,
+      week: data.week?.number,
+      offseason,
+      fetchedAt: nowIso(),
+    };
+  });
+}
+
+export async function getMlbResearchSlate() {
+  const dates = ["20261101", "20261031", "20261028", "20261015", "20260928", "20260927"];
+  const games: Game[] = [];
+  const seen = new Set<string>();
+  let researchDate: string | undefined;
+  for (const date of dates) {
+    try {
+      const board = await getScoreboard("mlb", date);
+      if (board.games.length && !researchDate) researchDate = date;
+      for (const game of board.games) {
+        if (seen.has(game.id)) continue;
+        seen.add(game.id);
+        games.push(game);
+      }
+    } catch {
+      // try next date
+    }
+  }
+  games.sort((a, b) => new Date(b.startUtc).getTime() - new Date(a.startUtc).getTime());
+  return { games, offseason: true, fetchedAt: nowIso(), researchDate };
+}
+
+export async function getGameSummary(league: LeagueId, eventId: string) {
+  const meta = LEAGUE_MAP[league];
+  const key = `espn:summary:${league}:${eventId}`;
+  return cached(key, ESPN_TTL, async () => {
+    const data = await fetchJson<Record<string, unknown>>(
+      `https://site.api.espn.com/apis/site/v2/sports/${meta.espnSport}/${meta.espnLeague}/summary?event=${eventId}`,
+    );
+    const header = data.header as { competitions?: Record<string, unknown>[] } | undefined;
+    const injuries = ((data.injuries as Record<string, unknown>[]) ?? []).map((teamBlock) => {
+      const team = teamBlock.team as EspnTeam | undefined;
+      const items = ((teamBlock.injuries as Record<string, unknown>[]) ?? []).map((inj) => ({
+        name: String((inj.athlete as { displayName?: string } | undefined)?.displayName ?? inj.athlete ?? ""),
+        status: String(inj.status ?? ""),
+        detail: String((inj.details as { type?: string } | undefined)?.type ?? inj.type ?? ""),
+      }));
+      return { team: team?.displayName ?? "", items };
+    });
+    const lastFive = ((data.lastFiveGames as Record<string, unknown>[]) ?? []).map((block) => ({
+      team: String((block.team as EspnTeam | undefined)?.displayName ?? ""),
+      games: ((block.events as Record<string, unknown>[]) ?? []).slice(0, 5).map((g) => ({
+        opponent: String((g.opponent as { displayName?: string } | undefined)?.displayName ?? ""),
+        result: String(g.gameResult ?? ""),
+        score: String(g.score ?? ""),
+        atVs: String(g.atVs ?? ""),
+      })),
+    }));
+    const predictor = data.predictor as
+      | { homeTeam?: { gameProjection?: string }; awayTeam?: { gameProjection?: string } }
+      | undefined;
+    return {
+      injuries,
+      lastFive,
+      predictor: predictor
+        ? {
+            home: predictor.homeTeam?.gameProjection,
+            away: predictor.awayTeam?.gameProjection,
+          }
+        : null,
+      headerName: String((header?.competitions?.[0] as { competitors?: unknown } | undefined) ? "" : ""),
+      fetchedAt: nowIso(),
+    };
+  });
+}
+
+export async function getTeams(league: LeagueId): Promise<TeamRef[]> {
+  const meta = LEAGUE_MAP[league];
+  return cached(`espn:teams:${league}`, TEAM_TTL, async () => {
+    const data = await fetchJson<{
+      sports?: { leagues?: { teams?: { team?: EspnTeam }[] }[] }[];
+    }>(`https://site.api.espn.com/apis/site/v2/sports/${meta.espnSport}/${meta.espnLeague}/teams?limit=400`);
+    const teams = data.sports?.[0]?.leagues?.[0]?.teams ?? [];
+    return teams.map((t) => mapTeam(t.team)).filter((t) => t.id);
+  });
+}
+
+export async function searchPlayers(query: string, league?: LeagueId): Promise<PlayerProfile[]> {
+  const q = query.trim();
+  if (q.length < 2) return [];
+  const key = `espn:search:${league ?? "all"}:${normalizeName(q)}`;
+  return cached(key, 10 * 60_000, async () => {
+    const data = await fetchJson<{
+      items?: {
+        id?: string;
+        displayName?: string;
+        league?: string;
+        sport?: string;
+      }[];
+    }>(`https://site.web.api.espn.com/apis/common/v3/search?query=${encodeURIComponent(q)}&type=player&limit=20`);
+    const leagueAlias: Record<string, LeagueId> = {
+      nfl: "nfl",
+      nba: "nba",
+      mlb: "mlb",
+      "college-football": "ncaaf",
+    };
+    return (data.items ?? [])
+      .map((item) => {
+        const mapped = leagueAlias[item.league ?? ""];
+        if (!mapped) return null;
+        if (league && mapped !== league) return null;
+        return {
+          id: String(item.id),
+          league: mapped,
+          name: item.displayName ?? "",
+        } satisfies PlayerProfile;
+      })
+      .filter(Boolean) as PlayerProfile[];
+  });
+}
+
+function parseStatValue(raw: string | undefined): number | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  if (raw.includes("-") && /^\d+-/.test(raw)) {
+    const made = Number(raw.split("-")[0]);
+    return Number.isFinite(made) ? made : null;
+  }
+  const n = Number(String(raw).replace(/[^0-9.+-]/g, ""));
+  return Number.isFinite(n) ? n : null;
+}
+
+export async function getPlayerGameLog(
+  league: LeagueId,
+  athleteId: string,
+  season?: string,
+): Promise<{ player: PlayerProfile; games: GameLogEntry[]; labels: string[]; names: string[]; season?: string }> {
+  const meta = LEAGUE_MAP[league];
+  const seasonQs = season ? `?season=${season}` : league === "mlb" ? "?season=2026" : "";
+  const key = `espn:gamelog:${league}:${athleteId}:${season ?? "current"}`;
+  return cached(key, LOG_TTL, async () => {
+    const data = await fetchJson<{
+      labels?: string[];
+      names?: string[];
+      events?: Record<
+        string,
+        {
+          gameDate?: string;
+          atVs?: string;
+          opponent?: { displayName?: string; abbreviation?: string };
+          gameResult?: string;
+          score?: string;
+          team?: { abbreviation?: string; displayName?: string };
+        }
+      >;
+      seasonTypes?: {
+        displayName?: string;
+        categories?: { events?: { eventId?: string; stats?: string[] }[] }[];
+      }[];
+      athlete?: { displayName?: string };
+    }>(
+      `https://site.web.api.espn.com/apis/common/v3/sports/${meta.espnSport}/${meta.espnLeague}/athletes/${athleteId}/gamelog${seasonQs}`,
+    );
+    const names = data.names ?? [];
+    const games: GameLogEntry[] = [];
+    const regular =
+      data.seasonTypes?.find((s) => /regular/i.test(s.displayName ?? "")) ?? data.seasonTypes?.[0];
+    for (const cat of regular?.categories ?? []) {
+      for (const ev of cat.events ?? []) {
+        const eventId = String(ev.eventId ?? "");
+        const metaEv = data.events?.[eventId];
+        if (!metaEv) continue;
+        const stats: Record<string, number> = {};
+        names.forEach((name, idx) => {
+          const value = parseStatValue(ev.stats?.[idx]);
+          if (value !== null) stats[name] = value;
+        });
+        games.push({
+          eventId,
+          date: metaEv.gameDate ?? "",
+          opponent: metaEv.opponent?.displayName ?? "",
+          opponentAbbr: metaEv.opponent?.abbreviation ?? "",
+          atVs: metaEv.atVs ?? "",
+          home: metaEv.atVs === "vs",
+          result: metaEv.gameResult,
+          score: metaEv.score,
+          stats,
+        });
+      }
+    }
+    games.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    const team = Object.values(data.events ?? {})[0]?.team;
+    return {
+      player: {
+        id: athleteId,
+        league,
+        name: data.athlete?.displayName ?? team?.displayName ?? athleteId,
+        team: team?.abbreviation,
+      },
+      games,
+      labels: data.labels ?? [],
+      names,
+      season: regular?.displayName,
+    };
+  });
+}
+
+export async function findPlayerId(league: LeagueId, name: string): Promise<string | null> {
+  const hits = await searchPlayers(name, league);
+  const target = normalizeName(name);
+  const exact = hits.find((h) => normalizeName(h.name) === target);
+  return exact?.id ?? hits[0]?.id ?? null;
+}
+
+export function gameSearchBlob(game: Game) {
+  return normalizeName(
+    [
+      game.name,
+      game.shortName,
+      game.headline,
+      game.home.name,
+      game.home.abbr,
+      game.home.shortName,
+      game.home.location,
+      game.home.nickname,
+      game.away.name,
+      game.away.abbr,
+      game.away.shortName,
+      game.away.location,
+      game.away.nickname,
+      game.league,
+      "vs",
+      "at",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+}

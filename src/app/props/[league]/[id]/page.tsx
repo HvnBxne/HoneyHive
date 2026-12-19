@@ -1,0 +1,218 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { ProvenanceBadge } from "@/components/Badges";
+import { HitPill } from "@/components/HitPill";
+import { PropChart } from "@/components/PropChart";
+import { api } from "@/lib/client";
+import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
+import type { Game, GameLogEntry, PlayerProfile, PropRow } from "@/lib/types";
+
+type Payload = {
+  player: PlayerProfile;
+  games: GameLogEntry[];
+  names: string[];
+  season?: string;
+  stat: string;
+  line: number | null;
+  lineProvenance: { kind: "LIVE" | "MODEL"; source: string; note?: string };
+  liveProp: PropRow | null;
+  gamesToday: Game[];
+};
+
+function PropDetailInner() {
+  const params = useParams<{ league: string; id: string }>();
+  const search = useSearchParams();
+  const [data, setData] = useState<Payload | null>(null);
+  const [error, setError] = useState("");
+  const [stat, setStat] = useState(search.get("stat") || "");
+  const [line, setLine] = useState(Number(search.get("line") || 0));
+  const [side, setSide] = useState<"over" | "under">("over");
+  const [split, setSplit] = useState<"all" | "home" | "away" | "h2h">("all");
+  const [windowSize, setWindowSize] = useState(10);
+
+  useEffect(() => {
+    const qs = new URLSearchParams({
+      league: params.league,
+      id: params.id,
+      name: search.get("name") || "",
+      stat: search.get("stat") || "",
+      line: search.get("line") || "",
+    });
+    api<Payload>(`/api/player?${qs.toString()}`)
+      .then((payload) => {
+        setData(payload);
+        setStat(payload.stat);
+        setLine(payload.line ?? 0);
+        setSide("over");
+      })
+      .catch((err) => setError(err.message));
+  }, [params.league, params.id, search]);
+
+  const filteredGames = useMemo(() => {
+    if (!data) return [];
+    let games = data.games;
+    if (split === "home") games = games.filter((g) => g.home);
+    if (split === "away") games = games.filter((g) => !g.home);
+    if (split === "h2h") {
+      const opp = data.liveProp?.matchup?.split(/@|vs/i).map((s) => s.trim()) ?? [];
+      games = games.filter((g) => opp.some((o) => g.opponentAbbr === o || g.opponent.includes(o)));
+    }
+    return games.slice(0, windowSize === 99 ? games.length : windowSize);
+  }, [data, split, windowSize]);
+
+  const rates = useMemo(() => {
+    if (!data || !line) return null;
+    return computeHitRates(data.games, stat, line, side);
+  }, [data, stat, line, side]);
+
+  const stats = useMemo(() => seriesStats(valuesFor(filteredGames, stat)), [filteredGames, stat]);
+
+  if (error) return <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">Live data unavailable. {error}</div>;
+  if (!data) return <div className="text-sm text-muted">Loading player research…</div>;
+
+  const min = Math.min(...data.games.map((g) => g.stats[stat] ?? 0), line || 0);
+  const max = Math.max(...data.games.map((g) => g.stats[stat] ?? 0), line || 0);
+
+  return (
+    <div className="space-y-4">
+      <Link href={`/props?league=${params.league}`} className="text-sm text-gold">
+        ← Props
+      </Link>
+      <div className="rounded-2xl border border-white/5 bg-surface p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">{data.player.name}</h1>
+            <p className="text-sm text-muted">
+              {params.league.toUpperCase()} · {data.season ?? "Current season"} · {stat}
+            </p>
+          </div>
+          <div className="flex flex-col items-end gap-2">
+            <ProvenanceBadge provenance={data.lineProvenance} />
+            <button
+              type="button"
+              className="rounded-full bg-surface-2 px-3 py-1 text-xs text-gold"
+              onClick={async () => {
+                await api("/api/watchlist", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    league: params.league,
+                    kind: "prop",
+                    title: `${data.player.name} ${stat} ${line}`,
+                    href: `/props/${params.league}/${params.id}?name=${encodeURIComponent(data.player.name)}&stat=${encodeURIComponent(stat)}&line=${line}`,
+                  }),
+                });
+              }}
+            >
+              Save to watchlist
+            </button>
+          </div>
+        </div>
+        {data.liveProp && (
+          <p className="mt-2 text-sm text-muted">
+            Live line o{data.liveProp.over.line} {data.liveProp.over.odds} ({data.liveProp.over.book}) / u{data.liveProp.under.line}{" "}
+            {data.liveProp.under.odds} ({data.liveProp.under.book}) · {data.liveProp.matchup}
+          </p>
+        )}
+        <div className="mt-4 flex flex-wrap gap-2">
+          {data.names.slice(0, 8).map((name) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => {
+                setStat(name);
+                if (name === data.stat && data.line != null) {
+                  setLine(data.line);
+                  return;
+                }
+                const values = data.games.map((g) => g.stats[name]).filter((v): v is number => typeof v === "number");
+                const sorted = [...values].sort((a, b) => a - b);
+                const mid = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+                setLine(Math.round(mid * 2) / 2);
+              }}
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${stat === name ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {(["all", "home", "away", "h2h"] as const).map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setSplit(s)}
+              className={`rounded-full px-3 py-1 text-xs font-semibold uppercase ${split === s ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
+            >
+              {s}
+            </button>
+          ))}
+          {[5, 10, 20, 99].map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => setWindowSize(n)}
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${windowSize === n ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
+            >
+              {n === 99 ? "Season" : `L${n}`}
+            </button>
+          ))}
+          <button type="button" onClick={() => setSide(side === "over" ? "under" : "over")} className="rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-muted">
+            Side: {side}
+          </button>
+        </div>
+        <div className="mt-4">
+          <label className="text-xs text-muted">Alt-line slider</label>
+          <input
+            type="range"
+            min={Math.floor(min - 2)}
+            max={Math.ceil(max + 2)}
+            step={0.5}
+            value={line}
+            onChange={(e) => setLine(Number(e.target.value))}
+            className="mt-2 w-full accent-[#F5B301]"
+          />
+          <div className="text-sm">
+            Line {line} · Avg {stats.average?.toFixed(1) ?? "—"} · Median {stats.median ?? "—"}
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <HitPill label="L5" window={rates?.l5} />
+          <HitPill label="L10" window={rates?.l10} />
+          <HitPill label="L20" window={rates?.l20} />
+          <HitPill label="Season" window={rates?.season} />
+          <HitPill label="H2H" window={rates?.h2h} />
+          <HitPill label="Home" window={rates?.home} />
+          <HitPill label="Away" window={rates?.away} />
+        </div>
+        <div className="mt-4">
+          <PropChart games={filteredGames} stat={stat} line={line} side={side} />
+        </div>
+      </div>
+      <div className="rounded-2xl border border-white/5 bg-surface p-4">
+        <h2 className="mb-2 font-semibold">Game log</h2>
+        <div className="space-y-1 text-sm">
+          {filteredGames.map((g) => (
+            <div key={g.eventId} className="flex justify-between border-b border-white/5 py-1 text-muted">
+              <span>
+                {g.date.slice(0, 10)} {g.atVs} {g.opponentAbbr} {g.result} {g.score}
+              </span>
+              <span className="tabular text-text">{g.stats[stat] ?? "—"}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function PropDetailPage() {
+  return (
+    <Suspense fallback={<div className="text-sm text-muted">Loading player…</div>}>
+      <PropDetailInner />
+    </Suspense>
+  );
+}

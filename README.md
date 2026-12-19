@@ -1,3 +1,41 @@
-# New repo
+# HoneyHive
 
-This repo was created by a Cursor cloud agent.
+Free sports pick research and analytics for **NCAAF, NBA, MLB, and NFL**. HoneyHive is a research tool only: no wagering, deposits, sportsbook checkout, or affiliate bet placement.
+
+## What it does
+
+- Live games, DraftKings lines, and open-to-current movement from ESPN
+- Public betting splits (% of tickets vs % of money) from Action Network, DraftKings Network, and ScoresAndOdds
+- Player prop finder with L5 / L10 / L20 / Season / H2H hit rates from ESPN game logs
+- Fair-value / no-vig edge board and research calculators
+- Personal pick tracker with win rate, units, and ROI
+- Global search by game, league, team, and player
+
+Every number is tagged **LIVE**, **MODEL**, or **USER**.
+
+MLB is handled as an offseason league in December 2026: the tab stays usable for last-season results and 2026 player game logs.
+
+## Run locally
+
+```bash
+npm install
+npm run dev
+```
+
+Production:
+
+```bash
+npm run build
+npm start
+```
+
+Live data is proxied through Next.js route handlers so browser CORS is not required. Responses are cached briefly on the server.
+
+## Data sources
+
+- ESPN public JSON: scoreboards, summaries, player search, game logs
+- ScoresAndOdds: player props and consensus splits
+- Action Network v2 scoreboard: primary public splits
+- DraftKings Network: DK-specific splits and movement history
+
+If a live fetch fails, HoneyHive shows that live data is unavailable. Model numbers are never disguised as sportsbook data.

@@ -1,0 +1,222 @@
+export type LeagueId = "ncaaf" | "nba" | "mlb" | "nfl";
+
+export type ProvenanceKind = "LIVE" | "MODEL" | "USER";
+
+export type Provenance = {
+  kind: ProvenanceKind;
+  source: string;
+  fetchedAt?: string;
+  note?: string;
+};
+
+export type TeamRef = {
+  id: string;
+  abbr: string;
+  name: string;
+  shortName: string;
+  location?: string;
+  nickname?: string;
+  logo?: string;
+  record?: string;
+  score?: string;
+  color?: string;
+};
+
+export type MarketLine = {
+  line?: number | null;
+  odds?: number | null;
+  openLine?: number | null;
+  openOdds?: number | null;
+};
+
+export type GameOdds = {
+  provider: string;
+  details?: string;
+  spreadHome?: MarketLine;
+  spreadAway?: MarketLine;
+  total?: number | null;
+  over?: MarketLine;
+  under?: MarketLine;
+  mlHome?: MarketLine;
+  mlAway?: MarketLine;
+};
+
+export type Game = {
+  id: string;
+  league: LeagueId;
+  name: string;
+  shortName: string;
+  startUtc: string;
+  status: string;
+  statusState: "pre" | "in" | "post" | string;
+  statusDetail: string;
+  completed: boolean;
+  venue?: string;
+  headline?: string;
+  home: TeamRef;
+  away: TeamRef;
+  odds?: GameOdds | null;
+  provenance: Provenance;
+};
+
+export type SplitSide = {
+  side: "home" | "away" | "over" | "under";
+  label: string;
+  line?: number | null;
+  price?: number | null;
+  betsPct?: number | null;
+  moneyPct?: number | null;
+};
+
+export type SplitMarket = {
+  market: "spread" | "total" | "moneyline";
+  sides: SplitSide[];
+};
+
+export type SplitGame = {
+  league: LeagueId;
+  sourceGameId: string;
+  dkEventId?: string;
+  away: string;
+  home: string;
+  awayAbbr?: string;
+  homeAbbr?: string;
+  startUtc?: string;
+  numBets?: number | null;
+  markets: SplitMarket[];
+  source: "ActionNetwork" | "DraftKingsNetwork" | "ScoresAndOdds";
+  fetchedAt: string;
+};
+
+export type SplitSignal = {
+  type: "SHARP_DIVERGENCE" | "REVERSE_LINE_MOVE" | "STEAM" | "LOW_SAMPLE";
+  market: "spread" | "total" | "moneyline";
+  side?: string;
+  label: string;
+  detail: string;
+};
+
+export type PropSide = {
+  line: number | null;
+  odds: number | null;
+  book: string | null;
+};
+
+export type PropRow = {
+  id: string;
+  league: LeagueId;
+  playerName: string;
+  playerSlug?: string;
+  saoPlayerId?: string;
+  espnPlayerId?: string;
+  teamHint?: string;
+  matchup?: string;
+  market: string;
+  marketKey: string;
+  over: PropSide;
+  under: PropSide;
+  provenance: Provenance;
+};
+
+export type GameLogEntry = {
+  eventId: string;
+  date: string;
+  opponent: string;
+  opponentAbbr: string;
+  atVs: string;
+  home: boolean;
+  result?: string;
+  score?: string;
+  stats: Record<string, number>;
+};
+
+export type PlayerProfile = {
+  id: string;
+  league: LeagueId;
+  name: string;
+  team?: string;
+  position?: string;
+  headshot?: string;
+};
+
+export type HitWindow = {
+  hits: number;
+  total: number;
+  pct: number | null;
+};
+
+export type HitRates = {
+  l5: HitWindow;
+  l10: HitWindow;
+  l20: HitWindow;
+  season: HitWindow;
+  h2h: HitWindow;
+  home: HitWindow;
+  away: HitWindow;
+};
+
+export type SearchHit = {
+  type: "game" | "team" | "player" | "prop" | "league";
+  league: LeagueId;
+  id: string;
+  title: string;
+  subtitle: string;
+  href: string;
+};
+
+export type PickResult = "pending" | "win" | "loss" | "push";
+
+export type UserPick = {
+  id: string;
+  createdAt: string;
+  league: LeagueId;
+  market: "spread" | "total" | "moneyline" | "prop";
+  matchup: string;
+  playerName?: string;
+  selection: string;
+  line?: number | null;
+  odds?: number | null;
+  units: number;
+  confidence: number;
+  notes: string;
+  result: PickResult;
+  closingLine?: number | null;
+  closingOdds?: number | null;
+  source?: string;
+  gameId?: string;
+  propStat?: string;
+};
+
+export type WatchItem = {
+  id: string;
+  createdAt: string;
+  league: LeagueId;
+  kind: "game" | "prop";
+  title: string;
+  href: string;
+  notes: string;
+};
+
+export type InsightCard = {
+  id: string;
+  league: LeagueId;
+  title: string;
+  body: string;
+  href: string;
+  tags: string[];
+  provenance: Provenance;
+};
+
+export type EdgeRow = {
+  id: string;
+  league: LeagueId;
+  label: string;
+  market: string;
+  side: string;
+  price: number;
+  implied: number;
+  fair: number;
+  edge: number;
+  href: string;
+  provenance: Provenance;
+};

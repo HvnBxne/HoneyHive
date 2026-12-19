@@ -1,0 +1,61 @@
+import type { Provenance } from "@/lib/types";
+import { cls } from "@/lib/client";
+
+export function ProvenanceBadge({ provenance }: { provenance?: Provenance | null }) {
+  if (!provenance) return null;
+  const styles =
+    provenance.kind === "LIVE"
+      ? "border-gold text-gold"
+      : provenance.kind === "MODEL"
+        ? "border-dashed border-amber text-amber"
+        : "border-muted text-muted";
+  return (
+    <span
+      title={provenance.note || `${provenance.kind} · ${provenance.source}`}
+      className={cls("inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide", styles)}
+    >
+      {provenance.kind}
+      <span className="ml-1 font-normal opacity-80">{provenance.source}</span>
+    </span>
+  );
+}
+
+export function SignalBadge({ label }: { label: string }) {
+  return (
+    <span className="inline-flex rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-honey">
+      {label}
+    </span>
+  );
+}
+
+export function LeaguePills({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (league: string) => void;
+}) {
+  const leagues = [
+    { id: "ncaaf", label: "NCAAF" },
+    { id: "nba", label: "NBA" },
+    { id: "mlb", label: "MLB" },
+    { id: "nfl", label: "NFL" },
+  ];
+  return (
+    <div className="flex flex-wrap gap-2">
+      {leagues.map((league) => (
+        <button
+          key={league.id}
+          type="button"
+          onClick={() => onChange(league.id)}
+          className={cls(
+            "rounded-full px-3 py-1.5 text-sm font-semibold transition",
+            value === league.id ? "bg-gold text-bg" : "bg-surface-2 text-muted hover:text-text",
+          )}
+        >
+          {league.label}
+        </button>
+      ))}
+    </div>
+  );
+}

@@ -1,0 +1,66 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
+import { api } from "@/lib/client";
+import { formatOdds } from "@/lib/http";
+import { useLoad } from "@/lib/use-load";
+import type { EdgeRow } from "@/lib/types";
+
+export default function EdgePage() {
+  const [league, setLeague] = useState("nfl");
+  const { data, loading } = useLoad(`edge:${league}`, () => api<{ rows: EdgeRow[] }>(`/api/edge?league=${league}`));
+  const rows = data?.rows ?? [];
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Fair-Value Edge Finder</h1>
+        <p className="mt-1 text-sm text-muted">
+          No-vig fair probabilities from the two-way DraftKings moneyline, compared with implied prices. MODEL math only — no bet placement.
+        </p>
+      </div>
+      <LeaguePills value={league} onChange={setLeague} />
+      {league === "mlb" && (
+        <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
+          MLB live moneylines are paused for the offseason. Switch leagues or research last-season logs from Props.
+        </div>
+      )}
+      {loading && <div className="text-sm text-muted">Computing fair values…</div>}
+      <div className="overflow-x-auto rounded-2xl border border-white/5">
+        <table className="min-w-full text-left text-sm">
+          <thead className="bg-surface-2 text-xs uppercase tracking-wide text-muted">
+            <tr>
+              <th className="px-3 py-2">Game</th>
+              <th className="px-3 py-2">Side</th>
+              <th className="px-3 py-2">Price</th>
+              <th className="px-3 py-2">Implied</th>
+              <th className="px-3 py-2">Fair</th>
+              <th className="px-3 py-2">Edge</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id} className="border-t border-white/5 bg-surface">
+                <td className="px-3 py-2">
+                  <Link href={row.href} className="hover:text-gold">
+                    {row.label}
+                  </Link>
+                  <div>
+                    <ProvenanceBadge provenance={row.provenance} />
+                  </div>
+                </td>
+                <td className="px-3 py-2">{row.side}</td>
+                <td className="px-3 py-2 tabular">{formatOdds(row.price)}</td>
+                <td className="px-3 py-2 tabular">{row.implied.toFixed(1)}%</td>
+                <td className="px-3 py-2 tabular">{row.fair.toFixed(1)}%</td>
+                <td className={`px-3 py-2 tabular ${row.edge >= 0 ? "text-hit" : "text-miss"}`}>{row.edge.toFixed(2)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

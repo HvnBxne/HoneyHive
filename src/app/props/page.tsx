@@ -1,0 +1,175 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
+import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
+import { HitPill } from "@/components/HitPill";
+import { api } from "@/lib/client";
+import { formatOdds } from "@/lib/http";
+import { useLoad } from "@/lib/use-load";
+import type { HitRates, LeagueId, PropRow } from "@/lib/types";
+
+const MARKETS: Record<LeagueId, { key: string; label: string }[]> = {
+  nfl: [
+    { key: "passing-yards", label: "Pass Yds" },
+    { key: "rushing-yards", label: "Rush Yds" },
+    { key: "receiving-yards", label: "Rec Yds" },
+    { key: "receptions", label: "Receptions" },
+  ],
+  ncaaf: [
+    { key: "passing-yards", label: "Pass Yds" },
+    { key: "rushing-yards", label: "Rush Yds" },
+    { key: "receiving-yards", label: "Rec Yds" },
+  ],
+  nba: [
+    { key: "points", label: "Points" },
+    { key: "rebounds", label: "Rebounds" },
+    { key: "assists", label: "Assists" },
+  ],
+  mlb: [
+    { key: "hits", label: "Hits" },
+    { key: "home-runs", label: "HR" },
+    { key: "strikeouts", label: "Ks" },
+    { key: "rbis", label: "RBIs" },
+  ],
+};
+
+type Row = PropRow & { hitRates?: HitRates | null; espnPlayerId?: string; stat?: string };
+
+function PropsInner() {
+  const params = useSearchParams();
+  const [league, setLeague] = useState<LeagueId>((params.get("league") as LeagueId) || "nfl");
+  const [market, setMarket] = useState(MARKETS[league][0].key);
+  const [q, setQ] = useState(params.get("q") || "");
+  const activeMarket = MARKETS[league].some((m) => m.key === market) ? market : MARKETS[league][0].key;
+  const { data, error, loading } = useLoad(`props:${league}:${activeMarket}:${q}`, () =>
+    api<{ rows: Row[]; unavailable: string | null }>(
+      `/api/props?league=${league}&market=${activeMarket}&q=${encodeURIComponent(q)}`,
+    ),
+  );
+  const rows = data?.rows ?? [];
+  const unavailable = data?.unavailable ?? error ?? null;
+  const mlbSearch = useLoad(
+    league === "mlb" && q.trim().length >= 2 ? `mlb-players:${q}` : "mlb-players:skip",
+    async () => {
+      if (league !== "mlb" || q.trim().length < 2) return { hits: [] as { id: string; name: string; league: LeagueId }[] };
+      const result = await api<{ hits: { type: string; id: string; title: string; league: LeagueId }[] }>(
+        `/api/search?q=${encodeURIComponent(q)}&league=mlb`,
+      );
+      return {
+        hits: result.hits.filter((h) => h.type === "player").map((h) => ({ id: h.id, name: h.title, league: h.league })),
+      };
+    },
+  );
+  const playerHits = mlbSearch.data?.hits ?? [];
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Prop Finder</h1>
+        <p className="mt-1 text-sm text-muted">Live prop lines with L5 / L10 / L20 / Season / H2H hit rates from ESPN game logs.</p>
+      </div>
+      <LeaguePills
+        value={league}
+        onChange={(id) => {
+          const next = id as LeagueId;
+          setLeague(next);
+          setMarket(MARKETS[next][0].key);
+        }}
+      />
+      <div className="flex flex-wrap gap-2">
+        {MARKETS[league].map((m) => (
+          <button
+            key={m.key}
+            type="button"
+            onClick={() => setMarket(m.key)}
+            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${activeMarket === m.key ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <input
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Filter players or matchups"
+        className="w-full rounded-full border border-white/10 bg-surface px-4 py-2 text-sm outline-none"
+      />
+      {league === "mlb" && (
+        <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
+          MLB is in the offseason, so live prop lines are not posted. Search a player to open 2026 game logs and model reference lines.
+          {!!playerHits.length && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {playerHits.map((p) => (
+                <Link key={p.id} href={`/props/mlb/${p.id}?name=${encodeURIComponent(p.name)}`} className="rounded-full bg-surface px-3 py-1 text-gold">
+                  {p.name}
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {loading && <div className="text-sm text-muted">Loading props and hit rates…</div>}
+      {unavailable && <div className="rounded-xl bg-surface p-3 text-sm text-muted">{unavailable}</div>}
+      <p className="text-xs text-muted md:hidden">Swipe the table sideways to see L10, L20, Season, and H2H.</p>
+      <div className="overflow-x-auto rounded-2xl border border-white/5">
+        <table className="min-w-full text-left text-sm">
+          <thead className="bg-surface-2 text-xs uppercase tracking-wide text-muted">
+            <tr>
+              <th className="px-3 py-2">Player</th>
+              <th className="px-3 py-2">Line</th>
+              <th className="px-3 py-2">Best O / U</th>
+              <th className="px-3 py-2">L5</th>
+              <th className="px-3 py-2">L10</th>
+              <th className="px-3 py-2">L20</th>
+              <th className="px-3 py-2">Season</th>
+              <th className="px-3 py-2">H2H</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const href = row.espnPlayerId
+                ? `/props/${row.league}/${row.espnPlayerId}?stat=${encodeURIComponent(row.stat ?? "")}&line=${row.over.line ?? row.under.line ?? ""}&name=${encodeURIComponent(row.playerName)}`
+                : `/props?league=${row.league}&q=${encodeURIComponent(row.playerName)}`;
+              return (
+                <tr key={row.id} className="border-t border-white/5 bg-surface">
+                  <td className="px-3 py-3">
+                    <Link href={href} className="font-medium hover:text-gold">
+                      {row.playerName}
+                    </Link>
+                    <div className="text-xs text-muted">
+                      {row.matchup} · {row.market}
+                    </div>
+                    <ProvenanceBadge provenance={row.provenance} />
+                  </td>
+                  <td className="px-3 py-3 tabular">
+                    o{row.over.line ?? "—"} / u{row.under.line ?? "—"}
+                  </td>
+                  <td className="px-3 py-3 text-xs">
+                    {formatOdds(row.over.odds)} {row.over.book ?? ""}
+                    <br />
+                    {formatOdds(row.under.odds)} {row.under.book ?? ""}
+                  </td>
+                  <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.l5} /></td>
+                  <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.l10} /></td>
+                  <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.l20} /></td>
+                  <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.season} /></td>
+                  <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.h2h} /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export default function PropsPage() {
+  return (
+    <Suspense fallback={<div className="text-sm text-muted">Loading props…</div>}>
+      <PropsInner />
+    </Suspense>
+  );
+}
