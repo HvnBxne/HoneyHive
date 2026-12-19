@@ -210,16 +210,24 @@ function anSplits(league, games) {
     for (const market of ["spread", "total", "moneyline"]) {
       const outcomes = (event[market] ?? []).filter((o) => o.is_live !== true);
       if (!outcomes.length) continue;
+      const sides = outcomes.map((o) => ({
+        side: o.side ?? "home",
+        label: o.side === "home" ? home?.abbr ?? "Home" : o.side === "away" ? away?.abbr ?? "Away" : o.side === "over" ? "Over" : "Under",
+        line: o.value ?? null,
+        price: o.odds ?? null,
+        betsPct: o.bet_info?.tickets?.percent ?? null,
+        moneyPct: o.bet_info?.money?.percent ?? null,
+      }));
+      const best = new Map();
+      for (const side of sides) {
+        const prev = best.get(side.side);
+        const weight = (side.betsPct ?? 0) + (side.moneyPct ?? 0);
+        const prevWeight = prev ? (prev.betsPct ?? 0) + (prev.moneyPct ?? 0) : -1;
+        if (!prev || weight > prevWeight) best.set(side.side, side);
+      }
       markets.push({
         market,
-        sides: outcomes.map((o) => ({
-          side: o.side ?? "home",
-          label: o.side === "home" ? home?.abbr ?? "Home" : o.side === "away" ? away?.abbr ?? "Away" : o.side === "over" ? "Over" : "Under",
-          line: o.value ?? null,
-          price: o.odds ?? null,
-          betsPct: o.bet_info?.tickets?.percent ?? null,
-          moneyPct: o.bet_info?.money?.percent ?? null,
-        })),
+        sides: ["away", "home", "over", "under"].map((side) => best.get(side)).filter(Boolean),
       });
     }
     return {

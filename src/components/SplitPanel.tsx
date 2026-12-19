@@ -40,8 +40,9 @@ function Bar({
 }
 
 function MarketBlock({ market }: { market: SplitMarket }) {
-  const left = market.sides.find((s) => s.side === "away" || s.side === "over") ?? market.sides[0];
-  const right = market.sides.find((s) => s.side === "home" || s.side === "under") ?? market.sides[1];
+  const ranked = [...market.sides].sort((a, b) => ((b.betsPct ?? 0) + (b.moneyPct ?? 0)) - ((a.betsPct ?? 0) + (a.moneyPct ?? 0)));
+  const left = ranked.find((s) => s.side === "away" || s.side === "over") ?? ranked[0];
+  const right = ranked.find((s) => s.side === "home" || s.side === "under") ?? ranked[1];
   const marketTerm: TermId = market.market === "total" ? "total" : market.market === "moneyline" ? "moneyline" : "spread";
   return (
     <div className="space-y-3 rounded-xl bg-surface-2 p-3">

@@ -11,6 +11,28 @@ type AnOutcome = {
   bet_info?: { tickets?: { percent?: number }; money?: { percent?: number } } | null;
 };
 
+function splitWeight(side: SplitSide) {
+  const hasSample = side.betsPct != null || side.moneyPct != null ? 1 : 0;
+  return hasSample * 1000 + (side.betsPct ?? 0) + (side.moneyPct ?? 0);
+}
+
+export function collapseSplitSides(sides: SplitSide[]): SplitSide[] {
+  const best = new Map<string, SplitSide>();
+  for (const side of sides) {
+    const prev = best.get(side.side);
+    if (!prev || splitWeight(side) > splitWeight(prev)) best.set(side.side, side);
+  }
+  const order = ["away", "home", "over", "under"];
+  return order.map((side) => best.get(side)).filter((side): side is SplitSide => Boolean(side));
+}
+
+export function collapseSplitGame(split: SplitGame): SplitGame {
+  return {
+    ...split,
+    markets: split.markets.map((market) => ({ ...market, sides: collapseSplitSides(market.sides) })),
+  };
+}
+
 function anSide(outcome: AnOutcome, label: string): SplitSide {
   const side = (outcome.side ?? "home") as SplitSide["side"];
   return {
@@ -50,17 +72,19 @@ export async function getActionNetworkSplits(league: LeagueId): Promise<SplitGam
         if (!outcomes.length) continue;
         markets.push({
           market,
-          sides: outcomes.map((o) => {
-            const label =
-              o.side === "home"
-                ? home?.abbr ?? "Home"
-                : o.side === "away"
-                  ? away?.abbr ?? "Away"
-                  : o.side === "over"
-                    ? "Over"
-                    : "Under";
-            return anSide(o, label);
-          }),
+          sides: collapseSplitSides(
+            outcomes.map((o) => {
+              const label =
+                o.side === "home"
+                  ? home?.abbr ?? "Home"
+                  : o.side === "away"
+                    ? away?.abbr ?? "Away"
+                    : o.side === "over"
+                      ? "Over"
+                      : "Under";
+              return anSide(o, label);
+            }),
+          ),
         });
       }
       return {
@@ -239,7 +263,7 @@ export async function getSplits(
   let lastError = "";
   for (const name of order) {
     try {
-      const games = await trySource(name);
+      const games = (await trySource(name)).map(collapseSplitGame);
       if (games.length) return { games, source: name, fetchedAt };
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
@@ -272,7 +296,7 @@ function namesMatch(a: string, b: string) {
 }
 
 export function matchSplitToGame(game: Game, splits: SplitGame[]): SplitGame | undefined {
-  return splits.find((s) => {
+  const hit = splits.find((s) => {
     const homeHit =
       namesMatch(s.home, game.home.name) ||
       namesMatch(s.home, game.home.shortName) ||
@@ -285,11 +309,13 @@ export function matchSplitToGame(game: Game, splits: SplitGame[]): SplitGame | u
       namesMatch(s.away, game.away.abbr);
     return Boolean(homeHit && awayHit);
   });
+  return hit ? collapseSplitGame(hit) : undefined;
 }
 
 export function deriveSignals(game: Game, split?: SplitGame): SplitSignal[] {
   const signals: SplitSignal[] = [];
   if (!split) return signals;
+  split = collapseSplitGame(split);
   if ((split.numBets ?? 0) > 0 && (split.numBets ?? 0) < 500) {
     signals.push({
       type: "LOW_SAMPLE",
