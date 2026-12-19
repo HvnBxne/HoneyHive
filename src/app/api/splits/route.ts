@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { jsonError, jsonOk } from "@/lib/api-response";
-import { getScoreboard } from "@/lib/espn";
+import { getBoardWithLines } from "@/lib/lines";
 import { parseLeague } from "@/lib/leagues";
 import { deriveSignals, getSplits, matchSplitToGame } from "@/lib/splits";
 import type { SplitGame } from "@/lib/types";
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
       ? sourceParam
       : "auto";
   try {
-    const [board, splits] = await Promise.all([getScoreboard(league), getSplits(league, source)]);
+    const [board, splits] = await Promise.all([getBoardWithLines(league), getSplits(league, source)]);
     const rows = splits.games.map((split: SplitGame) => {
       const game = board.games.find((g) => matchSplitToGame(g, [split]));
       return {

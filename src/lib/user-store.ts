@@ -85,18 +85,27 @@ export function createLocalPick(input: Partial<UserPick> & Pick<UserPick, "leagu
     confidence: input.confidence ?? 3,
     notes: input.notes ?? "",
     result: input.result ?? "pending",
+    status: input.status ?? input.result ?? "pending",
     closingLine: input.closingLine ?? null,
     closingOdds: input.closingOdds ?? null,
     source: input.source ?? "USER",
     gameId: input.gameId,
     propStat: input.propStat,
+    sportsbook: input.sportsbook,
+    stake: input.stake,
+    legs: input.legs,
+    slipKey: input.slipKey,
+    autoSaved: input.autoSaved,
+    gradedAt: input.gradedAt,
   };
   saveLocalPicks([pick, ...loadLocalPicks().filter((item) => item.id !== pick.id)]);
   return pick;
 }
 
 export function patchLocalPick(id: string, patch: Partial<UserPick>) {
-  const picks = loadLocalPicks().map((item) => (item.id === id ? { ...item, ...patch, id } : item));
+  const picks = loadLocalPicks().map((item) =>
+    item.id === id ? { ...item, ...patch, id, status: patch.status ?? patch.result ?? item.status ?? item.result } : item,
+  );
   saveLocalPicks(picks);
   return picks.find((item) => item.id === id) ?? null;
 }

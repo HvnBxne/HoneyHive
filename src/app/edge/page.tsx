@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
+import { ParlayButton } from "@/components/ParlayButton";
 import { TermLabel } from "@/components/InfoTip";
 import { api } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
@@ -48,6 +49,7 @@ export default function EdgePage() {
               <th className="px-3 py-2">
                 <TermLabel term="valueEdge">Value Edge</TermLabel>
               </th>
+              <th className="px-3 py-2">Parlay</th>
             </tr>
           </thead>
           <tbody>
@@ -66,6 +68,23 @@ export default function EdgePage() {
                 <td className="px-3 py-2 tabular">{row.implied.toFixed(1)}%</td>
                 <td className="px-3 py-2 tabular">{row.fair.toFixed(1)}%</td>
                 <td className={`px-3 py-2 tabular ${row.edge >= 0 ? "text-hit" : "text-miss"}`}>{row.edge.toFixed(2)}%</td>
+                <td className="px-3 py-2">
+                  <ParlayButton
+                    compact
+                    leg={{
+                      id: row.id,
+                      league: row.league,
+                      kind: "moneyline",
+                      title: row.label,
+                      matchup: row.label,
+                      selection: `${row.side} ML ${formatOdds(row.price)}`,
+                      odds: row.price,
+                      href: row.href,
+                      eventId: row.href.split("/").pop(),
+                      side: row.side,
+                    }}
+                  />
+                </td>
               </tr>
             ))}
           </tbody>

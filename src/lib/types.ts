@@ -29,6 +29,8 @@ export type MarketLine = {
   openOdds?: number | null;
 };
 
+export type LineKind = "pregame" | "live" | "closing";
+
 export type GameOdds = {
   provider: string;
   details?: string;
@@ -39,6 +41,8 @@ export type GameOdds = {
   under?: MarketLine;
   mlHome?: MarketLine;
   mlAway?: MarketLine;
+  lineKind?: LineKind;
+  lineLabel?: string;
 };
 
 export type Game = {
@@ -166,11 +170,32 @@ export type SearchHit = {
 
 export type PickResult = "pending" | "win" | "loss" | "push";
 
+export type PickMarket = "spread" | "total" | "moneyline" | "prop";
+
+export type PickLeg = {
+  id: string;
+  league: LeagueId;
+  eventId?: string;
+  matchup: string;
+  market: PickMarket | "insight";
+  side?: string;
+  line?: number | null;
+  playerName?: string;
+  statType?: string;
+  odds?: number | null;
+  selection: string;
+  title?: string;
+  homeAbbr?: string;
+  awayAbbr?: string;
+  result?: PickResult;
+  actualValue?: string;
+};
+
 export type UserPick = {
   id: string;
   createdAt: string;
   league: LeagueId;
-  market: "spread" | "total" | "moneyline" | "prop";
+  market: "spread" | "total" | "moneyline" | "prop" | "parlay";
   matchup: string;
   playerName?: string;
   selection: string;
@@ -180,11 +205,18 @@ export type UserPick = {
   confidence: number;
   notes: string;
   result: PickResult;
+  status?: PickResult;
   closingLine?: number | null;
   closingOdds?: number | null;
   source?: string;
   gameId?: string;
   propStat?: string;
+  sportsbook?: string;
+  stake?: number;
+  legs?: PickLeg[];
+  slipKey?: string;
+  autoSaved?: boolean;
+  gradedAt?: string;
 };
 
 export type WatchItem = {

@@ -1,4 +1,5 @@
-import { findPlayerId, getMlbResearchSlate, getPlayerGameLog, getScoreboard } from "./espn";
+import { findPlayerId, getPlayerGameLog } from "./espn";
+import { getBoardWithLines, getMlbResearchWithLines } from "./lines";
 import { computeHitRates } from "./hit-rates";
 import { nowIso, normalizeName } from "./http";
 import { LEAGUE_MAP, MARKET_STAT } from "./leagues";
@@ -21,11 +22,11 @@ function tag(card: InsightCard, reason: string): InsightCard {
 
 async function boardFor(league: LeagueId) {
   if (league === "mlb") {
-    const current = await getScoreboard("mlb");
-    if (current.offseason) return getMlbResearchSlate();
+    const current = await getBoardWithLines("mlb");
+    if (current.offseason) return getMlbResearchWithLines();
     return current;
   }
-  return getScoreboard(league);
+  return getBoardWithLines(league);
 }
 
 async function cardsForGame(game: Game, reason: string): Promise<InsightCard[]> {
@@ -205,7 +206,7 @@ export async function buildForYou(favorites: Favorites): Promise<InsightCard[]> 
     const board = boards.find((item) => item.league === sport)?.board;
     if (!board) continue;
     if (sport === "mlb") {
-      const current = await getScoreboard("mlb").catch(() => null);
+      const current = await getBoardWithLines("mlb").catch(() => null);
       if (current?.offseason) {
         cards.push({
           id: "mlb-offseason-foryou",

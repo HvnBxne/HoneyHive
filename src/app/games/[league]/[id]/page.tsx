@@ -7,6 +7,7 @@ import { ProvenanceBadge, SignalBadgeTip } from "@/components/Badges";
 import { uniqueSignals } from "@/lib/signal-utils";
 import { SplitPanel } from "@/components/SplitPanel";
 import { FavoriteTeamStar } from "@/components/FavoriteStar";
+import { GameParlayButtons } from "@/components/GameParlayButtons";
 import { TermLabel } from "@/components/InfoTip";
 import { WatchlistButton } from "@/components/WatchlistButton";
 import { api, formatWhen } from "@/lib/client";
@@ -58,6 +59,12 @@ export default function GameDetailPage() {
               {game.headline ? `${game.headline} · ` : ""}
               {formatWhen(game.startUtc)} · {game.statusDetail}
             </p>
+            {game.statusState !== "pre" && (
+              <p className="mt-2 text-2xl font-semibold tabular">
+                {game.away.abbr} {game.away.score ?? "—"} – {game.home.score ?? "—"} {game.home.abbr}
+                <span className="ml-2 text-sm font-medium text-gold">{game.statusDetail}</span>
+              </p>
+            )}
           </div>
           <div className="flex flex-col items-end gap-2">
             <ProvenanceBadge provenance={game.provenance} />
@@ -85,6 +92,7 @@ export default function GameDetailPage() {
                 ? " · favorite flipped"
                 : ""}
             </div>
+            <div className="mt-1 text-[11px] text-honey">{game.odds?.lineLabel ?? game.odds?.provider ?? "Line unavailable"}</div>
           </div>
           <div className="rounded-xl bg-surface-2 p-3">
             <div className="text-xs text-muted">
@@ -94,6 +102,7 @@ export default function GameDetailPage() {
             <div className="text-xs text-muted">
               Open {game.odds?.over?.openLine ?? "—"} → {game.odds?.total ?? "—"}
             </div>
+            <div className="mt-1 text-[11px] text-honey">{game.odds?.lineLabel ?? game.odds?.provider ?? "Line unavailable"}</div>
           </div>
           <div className="rounded-xl bg-surface-2 p-3">
             <div className="text-xs text-muted">
@@ -102,9 +111,10 @@ export default function GameDetailPage() {
             <div className="text-lg font-semibold">
               {formatOdds(game.odds?.mlAway?.odds)} / {formatOdds(game.odds?.mlHome?.odds)}
             </div>
-            <div className="text-xs text-muted">{game.odds?.provider ?? "No live line"}</div>
+            <div className="text-xs text-muted">{game.odds?.lineLabel ?? game.odds?.provider ?? "Line unavailable"}</div>
           </div>
         </div>
+        <GameParlayButtons game={game} />
         {!!data.signals.length && (
           <div className="mt-3 flex flex-wrap gap-2">
             {uniqueSignals(data.signals).map((s) => (

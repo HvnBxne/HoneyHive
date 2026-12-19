@@ -214,6 +214,19 @@ export async function getGameSummary(league: LeagueId, eventId: string) {
     const predictor = data.predictor as
       | { homeTeam?: { gameProjection?: string }; awayTeam?: { gameProjection?: string } }
       | undefined;
+    const pickcenter = ((data.pickcenter as Record<string, unknown>[]) ?? [])[0] ?? null;
+    const headerComp = header?.competitions?.[0];
+    const headerOdds = headerComp?.odds;
+    const dkLink = JSON.stringify(pickcenter ?? headerOdds ?? "");
+    const dkEventId = dkLink.match(/draftkings\.com\/event\/(\d+)/)?.[1] ?? null;
+    const { oddsFromHeader, oddsFromPickcenter } = await import("./lines");
+    const stubGame = {
+      statusState: String(((headerComp?.status as { type?: { state?: string } } | undefined)?.type?.state ?? "pre")),
+      completed: Boolean((headerComp?.status as { type?: { completed?: boolean } } | undefined)?.type?.completed),
+      away: { abbr: "" },
+      home: { abbr: "" },
+    } as Game;
+    const odds = oddsFromPickcenter(stubGame, pickcenter) ?? oddsFromHeader(stubGame, headerOdds);
     return {
       injuries,
       lastFive,
@@ -224,6 +237,9 @@ export async function getGameSummary(league: LeagueId, eventId: string) {
           }
         : null,
       headerName: String((header?.competitions?.[0] as { competitors?: unknown } | undefined) ? "" : ""),
+      odds,
+      headerOdds,
+      dkEventId,
       fetchedAt: nowIso(),
     };
   });

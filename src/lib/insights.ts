@@ -1,4 +1,4 @@
-import { getScoreboard, getMlbResearchSlate } from "./espn";
+import { getBoardWithLines, getMlbResearchWithLines } from "./lines";
 import { computeHitRates } from "./hit-rates";
 import { getPlayerGameLog, findPlayerId } from "./espn";
 import { LEAGUE_MAP, MARKET_STAT } from "./leagues";
@@ -13,7 +13,7 @@ const ACTIVE: LeagueId[] = ["nfl", "nba", "ncaaf", "mlb"];
 async function insightsForLeague(lg: LeagueId): Promise<InsightCard[]> {
   const cards: InsightCard[] = [];
   if (lg === "mlb") {
-    const current = await getScoreboard("mlb");
+    const current = await getBoardWithLines("mlb");
     if (current.offseason) {
       cards.push({
         id: "mlb-offseason",
@@ -27,7 +27,7 @@ async function insightsForLeague(lg: LeagueId): Promise<InsightCard[]> {
       return cards;
     }
   }
-  const [board, splits] = await Promise.all([getScoreboard(lg), getSplits(lg)]);
+  const [board, splits] = await Promise.all([getBoardWithLines(lg), getSplits(lg)]);
   for (const game of board.games.slice(0, 12)) {
     const split = matchSplitToGame(game, splits.games);
     const signals = deriveSignals(game, split);
@@ -109,7 +109,7 @@ export async function buildEdges(league?: LeagueId): Promise<EdgeRow[]> {
   const groups = await Promise.all(
     leagues.map(async (lg) => {
       const rows: EdgeRow[] = [];
-      const board = lg === "mlb" ? await getMlbResearchSlate() : await getScoreboard(lg);
+      const board = lg === "mlb" ? await getMlbResearchWithLines() : await getBoardWithLines(lg);
       for (const game of board.games) {
         const mlHome = game.odds?.mlHome?.odds;
         const mlAway = game.odds?.mlAway?.odds;

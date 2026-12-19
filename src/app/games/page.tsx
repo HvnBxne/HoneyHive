@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 import { LeaguePills, ProvenanceBadge, SignalBadgeTip } from "@/components/Badges";
 import { FavoriteTeamStar } from "@/components/FavoriteStar";
+import { GameParlayButtons } from "@/components/GameParlayButtons";
 import { TermLabel } from "@/components/InfoTip";
 import { SplitPanel } from "@/components/SplitPanel";
 import { api, formatWhen } from "@/lib/client";
@@ -88,8 +89,10 @@ function GamesInner() {
                   {game.completed || game.statusState !== "pre" ? `${game.away.score ?? "—"} – ${game.home.score ?? "—"}` : game.odds?.details ?? "—"}
                 </div>
                 <div className="text-xs text-muted">
+                  {game.statusState === "pre" ? "" : `${game.odds?.details ?? "Line"} · `}
                   Total {game.odds?.total ?? "—"} · Moneyline {formatOdds(game.odds?.mlAway?.odds)} / {formatOdds(game.odds?.mlHome?.odds)}
                 </div>
+                {game.odds?.lineLabel && <div className="text-[11px] text-honey">{game.odds.lineLabel}</div>}
                 <div className="mt-1">
                   <ProvenanceBadge provenance={game.provenance} />
                 </div>
@@ -106,6 +109,7 @@ function GamesInner() {
               <FavoriteTeamStar team={{ league: game.league, id: game.away.id, name: game.away.name, abbr: game.away.abbr }} />
               <FavoriteTeamStar team={{ league: game.league, id: game.home.id, name: game.home.name, abbr: game.home.abbr }} />
             </div>
+            <GameParlayButtons game={game} />
             {!!game.signals?.length && (
               <div className="mt-2 flex flex-wrap gap-2">
                 {uniqueSignals(game.signals).map((s) => (

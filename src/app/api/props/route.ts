@@ -4,6 +4,7 @@ import { findPlayerId, getPlayerGameLog } from "@/lib/espn";
 import { computeHitRates } from "@/lib/hit-rates";
 import { LEAGUE_MAP, MARKET_STAT, parseLeague } from "@/lib/leagues";
 import { getProps } from "@/lib/props";
+import { loadSnapshot, snapshotLeague } from "@/lib/snapshot";
 import type { HitRates, PropRow } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -25,7 +26,12 @@ export async function GET(request: NextRequest) {
   const enrich = request.nextUrl.searchParams.get("enrich") !== "0";
   const q = (request.nextUrl.searchParams.get("q") ?? "").toLowerCase();
   try {
-    const payload = await getProps(league, market);
+    let payload = await getProps(league, market);
+    if (!payload.rows.length) {
+      const saved = snapshotLeague(await loadSnapshot(), league);
+      const snapRows = (saved?.props ?? []).filter((row) => row.marketKey === market || !market);
+      if (snapRows.length) payload = { rows: snapRows, fetchedAt: snapRows[0]?.provenance.fetchedAt ?? payload.fetchedAt };
+    }
     let rows = payload.rows;
     if (q) {
       rows = rows.filter(

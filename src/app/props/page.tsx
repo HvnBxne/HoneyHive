@@ -5,11 +5,13 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
 import { FavoritePlayerStar } from "@/components/FavoriteStar";
+import { ParlayButton } from "@/components/ParlayButton";
 import { HitPill } from "@/components/HitPill";
 import { TermLabel } from "@/components/InfoTip";
 import { api } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
 import { useLoad } from "@/lib/use-load";
+import { MARKET_STAT } from "@/lib/leagues";
 import type { HitRates, LeagueId, PropRow } from "@/lib/types";
 
 const MARKETS: Record<LeagueId, { key: string; label: string }[]> = {
@@ -174,9 +176,52 @@ function PropsInner() {
                     o{row.over.line ?? "—"} / u{row.under.line ?? "—"}
                   </td>
                   <td className="px-3 py-3 text-xs">
-                    {formatOdds(row.over.odds)} {row.over.book ?? ""}
-                    <br />
-                    {formatOdds(row.under.odds)} {row.under.book ?? ""}
+                    <div className="flex flex-col gap-1">
+                      <div>
+                        {formatOdds(row.over.odds)} {row.over.book ?? ""}
+                        <div className="mt-1">
+                          <ParlayButton
+                            compact
+                            leg={{
+                              id: `${row.id}:over`,
+                              league: row.league,
+                              kind: "prop",
+                              title: `${row.playerName} ${row.market}`,
+                              matchup: row.matchup ?? row.playerName,
+                              selection: `${row.playerName} Over ${row.over.line ?? row.under.line ?? ""}`.trim(),
+                              line: row.over.line ?? row.under.line,
+                              odds: row.over.odds,
+                              playerName: row.playerName,
+                              href,
+                              side: "over",
+                              statType: row.stat ?? MARKET_STAT[row.marketKey] ?? row.marketKey,
+                            }}
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        {formatOdds(row.under.odds)} {row.under.book ?? ""}
+                        <div className="mt-1">
+                          <ParlayButton
+                            compact
+                            leg={{
+                              id: `${row.id}:under`,
+                              league: row.league,
+                              kind: "prop",
+                              title: `${row.playerName} ${row.market}`,
+                              matchup: row.matchup ?? row.playerName,
+                              selection: `${row.playerName} Under ${row.under.line ?? row.over.line ?? ""}`.trim(),
+                              line: row.under.line ?? row.over.line,
+                              odds: row.under.odds,
+                              playerName: row.playerName,
+                              href,
+                              side: "under",
+                              statType: row.stat ?? MARKET_STAT[row.marketKey] ?? row.marketKey,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
                   </td>
                   <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.l5} /></td>
                   <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.l10} /></td>

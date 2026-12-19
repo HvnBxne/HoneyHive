@@ -5,12 +5,14 @@ import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { ProvenanceBadge } from "@/components/Badges";
 import { FavoritePlayerStar } from "@/components/FavoriteStar";
+import { ParlayButton } from "@/components/ParlayButton";
 import { HitPill } from "@/components/HitPill";
 import { TermLabel } from "@/components/InfoTip";
 import { PropChart } from "@/components/PropChart";
 import { WatchlistButton } from "@/components/WatchlistButton";
 import { api } from "@/lib/client";
 import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
+import { findGameFromMatchup } from "@/lib/pick-legs";
 import type { Game, GameLogEntry, LeagueId, PlayerProfile, PropRow } from "@/lib/types";
 
 type Payload = {
@@ -78,6 +80,9 @@ function PropDetailInner() {
 
   const min = Math.min(...data.games.map((g) => g.stats[stat] ?? 0), line || 0);
   const max = Math.max(...data.games.map((g) => g.stats[stat] ?? 0), line || 0);
+  const todayGame =
+    findGameFromMatchup(data.gamesToday, data.liveProp?.matchup) ??
+    data.gamesToday.find((game) => game.home.abbr === data.player.team || game.away.abbr === data.player.team);
 
   return (
     <div className="space-y-4">
@@ -172,6 +177,44 @@ function PropDetailInner() {
           <div className="text-sm">
             Line {line} · Avg {stats.average?.toFixed(1) ?? "—"} · Median {stats.median ?? "—"}
           </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <ParlayButton
+            leg={{
+              id: `${params.league}:${params.id}:${stat}:over:${line}`,
+              league: params.league as LeagueId,
+              kind: "prop",
+              title: `${data.player.name} ${stat}`,
+              matchup: data.liveProp?.matchup ?? data.player.name,
+              selection: `${data.player.name} Over ${line}`,
+              line,
+              odds: data.liveProp && data.liveProp.over.line === line ? data.liveProp.over.odds : null,
+              playerName: data.player.name,
+              side: "over",
+              statType: stat,
+              eventId: todayGame?.id,
+              homeAbbr: todayGame?.home.abbr,
+              awayAbbr: todayGame?.away.abbr,
+            }}
+          />
+          <ParlayButton
+            leg={{
+              id: `${params.league}:${params.id}:${stat}:under:${line}`,
+              league: params.league as LeagueId,
+              kind: "prop",
+              title: `${data.player.name} ${stat}`,
+              matchup: data.liveProp?.matchup ?? data.player.name,
+              selection: `${data.player.name} Under ${line}`,
+              line,
+              odds: data.liveProp && data.liveProp.under.line === line ? data.liveProp.under.odds : null,
+              playerName: data.player.name,
+              side: "under",
+              statType: stat,
+              eventId: todayGame?.id,
+              homeAbbr: todayGame?.home.abbr,
+              awayAbbr: todayGame?.away.abbr,
+            }}
+          />
         </div>
         <div className="mt-4 flex flex-wrap gap-3">
           <HitPill label="Last 5" window={rates?.l5} />

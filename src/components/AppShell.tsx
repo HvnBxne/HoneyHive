@@ -7,7 +7,9 @@ import { HoneyLogo } from "./Logo";
 import { AuthModal } from "./AuthModal";
 import { AuthProvider, useAuth } from "./AuthProvider";
 import { CollabBadge, HoneycombBackdrop } from "./HoneycombBackdrop";
-import { api, cls } from "@/lib/client";
+import { ParlayDrawer } from "./ParlayDrawer";
+import { ParlayProvider, useParlay } from "./ParlayProvider";
+import { api, cls, formatWhen } from "@/lib/client";
 import type { SearchHit } from "@/lib/types";
 
 const NAV = [
@@ -82,6 +84,25 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [open, setOpen] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    api<{ updatedAt: string; snapshotUpdatedAt: string | null }>("/api/freshness")
+      .then((data) => setUpdatedAt(data.updatedAt || data.snapshotUpdatedAt || ""))
+      .catch(() => setUpdatedAt(""));
+  }, []);
+
+  async function refreshLive() {
+    setRefreshing(true);
+    try {
+      const data = await api<{ updatedAt: string; snapshotUpdatedAt: string | null }>("/api/freshness?refresh=1");
+      setUpdatedAt(data.updatedAt || data.snapshotUpdatedAt || "");
+      window.location.reload();
+    } catch {
+      window.location.reload();
+    }
+  }
 
   useEffect(() => {
     if (q.trim().length < 2) return;
@@ -165,6 +186,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           <Link href="/account" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/account") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
             Account
           </Link>
+          <ParlayNavButton />
         </div>
         <div className="px-3 pb-2 md:hidden">
           <CollabBadge />
@@ -191,9 +213,23 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           >
             Terms Guide
           </Link>
+          <ParlayNavButton />
           <CollabBadge className="ml-auto" />
         </nav>
       </header>
+      <div className="relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-3 py-2 sm:px-6">
+        <p className="text-xs text-muted">
+          Updated {updatedAt ? formatWhen(updatedAt) : "just now"}
+        </p>
+        <button
+          type="button"
+          onClick={refreshLive}
+          disabled={refreshing}
+          className="rounded-full bg-gold px-3 py-1.5 text-xs font-bold text-bg disabled:opacity-60"
+        >
+          {refreshing ? "Refreshing…" : "Refresh"}
+        </button>
+      </div>
       <main className="relative z-10 mx-auto w-full max-w-7xl px-3 py-4 pb-28 sm:px-6 md:pb-10">{children}</main>
       <footer className="relative z-10 mx-auto max-w-7xl px-3 pb-28 text-xs text-muted sm:px-6 md:pb-8">
         <div className="rounded-2xl border border-white/5 bg-bg/85 p-3 backdrop-blur">
@@ -241,15 +277,31 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           })}
         </div>
       </nav>
+      <ParlayDrawer />
       <AuthModal />
     </div>
+  );
+}
+
+function ParlayNavButton() {
+  const { legs, setOpen } = useParlay();
+  return (
+    <button
+      type="button"
+      onClick={() => setOpen(true)}
+      className="shrink-0 rounded-full bg-gold px-3 py-1 text-xs font-bold text-bg md:px-3 md:py-1.5 md:text-sm"
+    >
+      Parlay{legs.length ? ` · ${legs.length}` : ""}
+    </button>
   );
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <AuthProvider>
-      <ShellInner>{children}</ShellInner>
+      <ParlayProvider>
+        <ShellInner>{children}</ShellInner>
+      </ParlayProvider>
     </AuthProvider>
   );
 }

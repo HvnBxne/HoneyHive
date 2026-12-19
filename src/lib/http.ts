@@ -6,6 +6,11 @@ type CacheEntry = { expires: number; value: unknown };
 const cache = new Map<string, CacheEntry>();
 const inflight = new Map<string, Promise<unknown>>();
 
+export function cacheClear() {
+  cache.clear();
+  inflight.clear();
+}
+
 export function cacheGet<T>(key: string): T | undefined {
   const hit = cache.get(key);
   if (!hit) return undefined;

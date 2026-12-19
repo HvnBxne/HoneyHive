@@ -10,6 +10,7 @@ import {
   type PublicUser,
 } from "@/lib/auth";
 import { FAVORITES_EVENT, hasFavorites, loadFavorites, migrateGuestFavorites, saveFavorites } from "@/lib/favorites";
+import { migrateGuestParlay } from "@/lib/parlay";
 import { migrateGuestTracker } from "@/lib/user-store";
 import type { Favorites } from "@/lib/types";
 
@@ -86,6 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signup: async (input) => {
         const created = await createAccount(input);
         migrateGuestTracker(created.id);
+        migrateGuestParlay(created.id);
         migrateGuestFavorites(created.id);
         refresh();
         setAuthOpen(false);
@@ -93,6 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login: async (username, password) => {
         const signedIn = await loginAccount(username, password);
         migrateGuestTracker(signedIn.id);
+        migrateGuestParlay(signedIn.id);
         migrateGuestFavorites(signedIn.id);
         refresh();
         setAuthOpen(false);

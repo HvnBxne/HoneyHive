@@ -1,7 +1,10 @@
 import { NextRequest } from "next/server";
 import { jsonError, jsonOk } from "@/lib/api-response";
-import { getGameSummary, getMlbResearchSlate, getScoreboard } from "@/lib/espn";
+import { getGameSummary } from "@/lib/espn";
+import { cacheClear } from "@/lib/http";
+import { findGameWithLines } from "@/lib/lines";
 import { parseLeague } from "@/lib/leagues";
+import { loadSnapshot, snapshotLeague } from "@/lib/snapshot";
 import { deriveSignals, getDkMovement, getSplits, matchSplitToGame } from "@/lib/splits";
 
 export const runtime = "nodejs";
@@ -12,24 +15,23 @@ export async function GET(request: NextRequest) {
   const league = parseLeague(request.nextUrl.searchParams.get("league"));
   const id = request.nextUrl.searchParams.get("id");
   if (!id) return jsonError({ error: "Missing game id" }, 400);
+  if (request.nextUrl.searchParams.get("refresh") === "1") cacheClear();
   try {
-    let board = await getScoreboard(league);
-    let game = board.games.find((g) => g.id === id);
-    if (!game && league === "mlb") {
-      const research = await getMlbResearchSlate();
-      game = research.games.find((g) => g.id === id);
-      board = { ...board, games: research.games };
-    }
+    const game = await findGameWithLines(league, id);
     if (!game) return jsonError({ error: "Game not found" }, 404);
+    const snapshot = await loadSnapshot();
     const [summary, splits] = await Promise.all([
       getGameSummary(league, id).catch(() => null),
-      league === "mlb" && board.offseason ? Promise.resolve(null) : getSplits(league),
+      league === "mlb" ? getSplits(league).catch(() => null) : getSplits(league),
     ]);
-    const split = splits ? matchSplitToGame(game, splits.games) : undefined;
+    const saved = snapshotLeague(snapshot, league);
+    const splitGames = splits?.games.length ? splits.games : saved?.splits ?? [];
+    const split = matchSplitToGame(game, splitGames);
     let movement = null;
-    const dk = splits ? matchSplitToGame(game, (await getSplits(league, "DraftKingsNetwork").catch(() => ({ games: [] }))).games) : undefined;
-    if (dk?.dkEventId) {
-      movement = await getDkMovement(dk.dkEventId).catch(() => null);
+    const dk = matchSplitToGame(game, (await getSplits(league, "DraftKingsNetwork").catch(() => ({ games: [] }))).games);
+    const dkEventId = dk?.dkEventId ?? summary?.dkEventId ?? undefined;
+    if (dkEventId) {
+      movement = await getDkMovement(dkEventId).catch(() => null);
     }
     return jsonOk({
       game,
@@ -38,9 +40,10 @@ export async function GET(request: NextRequest) {
       dkSplit: dk ?? null,
       signals: deriveSignals(game, split),
       movement,
-      splitsSource: splits?.source ?? null,
+      splitsSource: splits?.source ?? saved?.splits[0]?.source ?? null,
       splitsError: splits?.error ?? null,
-      provenance: { kind: "LIVE", source: "ESPN", fetchedAt: board.fetchedAt },
+      snapshotUpdatedAt: snapshot?.updatedAt ?? null,
+      provenance: { kind: "LIVE", source: game.odds?.lineLabel ?? "ESPN", fetchedAt: game.provenance.fetchedAt },
     });
   } catch (err) {
     return jsonError({

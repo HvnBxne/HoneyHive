@@ -39,6 +39,13 @@ export async function POST(request: NextRequest) {
     source: body.source,
     gameId: body.gameId,
     propStat: body.propStat,
+    status: body.status ?? body.result ?? "pending",
+    sportsbook: body.sportsbook,
+    stake: body.stake,
+    legs: body.legs,
+    slipKey: body.slipKey,
+    autoSaved: body.autoSaved,
+    gradedAt: body.gradedAt,
   };
   try {
     await savePick(clientIdFrom(request), pick);

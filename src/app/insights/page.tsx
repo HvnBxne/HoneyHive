@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
 import { TermLabel } from "@/components/InfoTip";
+import { ParlayButton } from "@/components/ParlayButton";
 import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/client";
 import { hasFavorites } from "@/lib/favorites";
@@ -92,7 +93,7 @@ export default function InsightsPage() {
       {error && <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">{error}</div>}
       <div className="grid gap-3 md:grid-cols-2">
         {cards.map((card) => (
-          <Link key={`${card.id}-${card.reason ?? ""}`} href={card.href} className="rounded-2xl border border-white/5 bg-surface p-4 hover:border-gold/40">
+          <div key={`${card.id}-${card.reason ?? ""}`} className="rounded-2xl border border-white/5 bg-surface p-4 hover:border-gold/40">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-semibold uppercase tracking-wide text-gold">{card.league}</span>
@@ -102,9 +103,25 @@ export default function InsightsPage() {
               </div>
               <ProvenanceBadge provenance={card.provenance} />
             </div>
-            <h2 className="text-base font-semibold">{card.title}</h2>
-            <p className="mt-2 text-sm text-muted">{card.body}</p>
-          </Link>
+            <Link href={card.href} className="block">
+              <h2 className="text-base font-semibold">{card.title}</h2>
+              <p className="mt-2 text-sm text-muted">{card.body}</p>
+            </Link>
+            <div className="mt-3">
+              <ParlayButton
+                compact
+                leg={{
+                  id: `insight:${card.id}`,
+                  league: card.league,
+                  kind: "insight",
+                  title: card.title,
+                  matchup: card.title,
+                  selection: card.title,
+                  href: card.href,
+                }}
+              />
+            </div>
+          </div>
         ))}
       </div>
       {!loading && mode === "all" && !cards.length && !error && (
