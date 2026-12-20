@@ -31,6 +31,21 @@ export function ProvenanceBadge({ provenance }: { provenance?: Provenance | null
   );
 }
 
+export function LineSourceBadge({ label }: { label?: string | null }) {
+  if (!label) return null;
+  return (
+    <span className="inline-flex max-w-full items-center gap-1">
+      <span
+        title={label}
+        className="inline-flex max-w-full items-center rounded-full border border-gold px-2 py-0.5 text-[10px] font-semibold tracking-wide text-gold"
+      >
+        <span className="truncate">{label}</span>
+      </span>
+      <InfoTip term="live" compact />
+    </span>
+  );
+}
+
 export function SignalBadge({ label }: { label: string }) {
   return (
     <span className="inline-flex max-w-full rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-honey">

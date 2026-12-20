@@ -9,9 +9,9 @@ function fmtLine(value: number | null | undefined, signed = false) {
 
 function Move({ open, current }: { open: string; current: string }) {
   return (
-    <div className="mt-1 text-[11px] leading-4 text-muted">
-      <div>Open {open}</div>
-      <div>→ {current}</div>
+    <div className="mt-1 text-[10px] leading-4 text-muted sm:text-[11px]">
+      <div className="whitespace-nowrap">Open {open}</div>
+      <div className="whitespace-nowrap">→ {current}</div>
     </div>
   );
 }

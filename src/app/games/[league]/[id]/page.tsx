@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { ProvenanceBadge, SignalBadgeTip } from "@/components/Badges";
+import { LineSourceBadge, SignalBadgeTip } from "@/components/Badges";
 import { uniqueSignals } from "@/lib/signal-utils";
 import { SplitPanel } from "@/components/SplitPanel";
 import { FavoriteTeamStar } from "@/components/FavoriteStar";
@@ -124,12 +124,7 @@ function GameDetailInner() {
             ) : null}
           </div>
           <div className="flex flex-row flex-wrap items-center gap-2 md:flex-col md:items-end">
-            <ProvenanceBadge
-              provenance={{
-                ...game.provenance,
-                source: (game.odds?.lineLabel ?? game.odds?.provider ?? game.provenance.source).replace(/^Live · /i, ""),
-              }}
-            />
+            <LineSourceBadge label={game.odds?.lineLabel ?? game.odds?.provider ?? game.provenance.source} />
             <WatchlistButton
               league={game.league}
               kind="game"
@@ -143,7 +138,7 @@ function GameDetailInner() {
           </div>
         </div>
         <LineSummary game={game} />
-        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className={`mt-2 grid gap-1.5 sm:grid-cols-3 sm:gap-2 ${game.statusState === "pre" && !game.completed ? "grid-cols-1" : "grid-cols-3"}`}>
           <GameMarketButtons game={game} market="spread" />
           <GameMarketButtons game={game} market="total" />
           <GameMarketButtons game={game} market="moneyline" />

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
-import { LeaguePills, ProvenanceBadge, SignalBadgeTip } from "@/components/Badges";
+import { LeaguePills, LineSourceBadge, SignalBadgeTip } from "@/components/Badges";
 import { FavoriteTeamStar } from "@/components/FavoriteStar";
 import { GameMarketStrip } from "@/components/GameParlayButtons";
 import { LineSummary } from "@/components/LineSummary";
@@ -94,12 +94,7 @@ function GamesInner() {
                   </Link>
                 )}
               </div>
-              <ProvenanceBadge
-                provenance={{
-                  ...game.provenance,
-                  source: (game.odds?.lineLabel ?? game.odds?.provider ?? game.provenance.source).replace(/^Live · /i, ""),
-                }}
-              />
+              <LineSourceBadge label={game.odds?.lineLabel ?? game.odds?.provider ?? game.provenance.source} />
             </div>
             <TeamScoreboard game={game} />
             <LineSummary game={game} />

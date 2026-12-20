@@ -23,9 +23,11 @@ function sharedLeg(game: Game) {
 
 export function GameMarketButtons({ game, market }: { game: Game; market: Market }) {
   if (isPregameLocked(game.statusState, game.completed)) {
+    const marketLabel = market === "spread" ? "Spread" : market === "total" ? "Total" : "Moneyline";
     return (
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <PregameLock statusState={game.statusState} completed={game.completed} />
+      <div className="mt-2 min-w-0">
+        <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-muted">{marketLabel}</div>
+        <PregameLock statusState={game.statusState} completed={game.completed} compact />
       </div>
     );
   }
@@ -145,8 +147,9 @@ export function GameMarketButtons({ game, market }: { game: Game; market: Market
 }
 
 export function GameMarketStrip({ game }: { game: Game }) {
+  const locked = isPregameLocked(game.statusState, game.completed);
   return (
-    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+    <div className={locked ? "mt-2 grid grid-cols-3 gap-1.5 sm:gap-2" : "mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3"}>
       <div className="min-w-0">
         <GameMarketButtons game={game} market="spread" />
       </div>
