@@ -8,6 +8,7 @@ import { AuthModal } from "./AuthModal";
 import { AuthProvider, useAuth } from "./AuthProvider";
 import { CollabBadge, HoneycombBackdrop } from "./HoneycombBackdrop";
 import { ParlayDrawer } from "./ParlayDrawer";
+import { PreviewGate } from "./PreviewGate";
 import { ParlayProvider, useParlay } from "./ParlayProvider";
 import { PlayerHeadshot } from "./PlayerHeadshot";
 import { ResearchModules } from "./ResearchModules";
@@ -539,6 +540,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       </Suspense>
       <ParlayDrawer />
       <AuthModal />
+      <PreviewGate />
     </div>
   );
 }
