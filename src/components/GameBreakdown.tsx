@@ -6,6 +6,7 @@ import { ParlayButton } from "@/components/ParlayButton";
 import { PlayerHeadshot } from "@/components/PlayerHeadshot";
 import { api } from "@/lib/client";
 import { MARKET_STAT } from "@/lib/leagues";
+import { formatBookName } from "@/lib/sportsbooks";
 import type { AskAnswer } from "@/lib/ask-types";
 import type { GameBreakdown, BreakdownProp } from "@/lib/breakdown-types";
 import type { ParlayLeg } from "@/lib/parlay";
@@ -39,7 +40,7 @@ function propLeg(item: GameBreakdown, prop: BreakdownProp, side: "over" | "under
     kind: "prop",
     title: `${prop.playerName} ${prop.market}`,
     matchup: item.matchup,
-    selection: `${label} ${prop.line ?? ""} ${prop.market}`.trim(),
+    selection: prop.marketKey === "touchdowns" ? "Anytime TD" : `${label} ${prop.line ?? ""} ${prop.market}`.trim(),
     line: prop.line,
     odds,
     book: prop.book,
@@ -72,11 +73,15 @@ function PropRow({ item, prop }: { item: GameBreakdown; prop: BreakdownProp }) {
           </div>
           <div className="text-xs text-muted">{prop.market}</div>
           <div className="mt-1 text-xs text-text">
-            Live line {prop.line ?? "—"}
-            {prop.book ? ` · ${prop.book}` : ""}
+            {prop.marketKey === "touchdowns"
+              ? `Live odds ${prop.overOdds != null ? (prop.overOdds > 0 ? `+${prop.overOdds}` : prop.overOdds) : "—"}`
+              : `Live line ${prop.line ?? "—"}`}
+            {prop.book ? ` · ${formatBookName(prop.book) || prop.book}` : ""}
           </div>
           <div className="text-xs text-honey">
-            HoneyHive projection {prop.projection ?? "—"}
+            {prop.marketKey === "touchdowns"
+              ? `~${prop.projection ?? "—"} exp. TDs`
+              : `HoneyHive projection ${prop.projection ?? "—"}`}
             {prop.hitChance != null ? ` · ${prop.hitChance}% hit chance` : ""}
             {prop.lean ? ` · leans ${prop.lean}` : ""}
           </div>

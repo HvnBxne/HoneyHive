@@ -1,7 +1,11 @@
 import { cached, fetchJson, normalizeName, nowIso } from "./http";
+import { getLeaguePlayerIndex } from "./espn";
+import { resolveHeadshot } from "./headshots";
+import { formatBookName } from "./sportsbooks";
 import { LEAGUE_MAP, LEAGUES } from "./leagues";
 import { getBoardWithLines } from "./lines";
 import { getLeagueInjuries, teamInjuryFlags, type InjuryFlag } from "./model/injuries";
+import { noVigPair } from "./odds";
 import { findGameFromMatchup } from "./pick-legs";
 import { inferPositionFromMarket } from "./player-stats";
 import { getProps } from "./props";
@@ -432,18 +436,64 @@ function hitChance(projection: number, line: number, side: "over" | "under") {
   return Math.round(clamp(chance, 34, 68) * 10) / 10;
 }
 
-function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>, avgs: { pace: number | null; passRate: number | null; pointsAgainst: number | null }) {
-  const matched = rows.filter((row) => row.gameState !== "post" && findGameFromMatchup([game], row.matchup));
-  const preferred = ["passing-yards", "rushing-yards", "receiving-yards", "receptions", "points", "rebounds", "assists", "hits", "strikeouts", "passing-tds"];
-  const ranked = [...matched].sort((a, b) => preferred.indexOf(a.marketKey) - preferred.indexOf(b.marketKey));
-  const picked: BreakdownProp[] = [];
-  const seen = new Set<string>();
-  for (const row of ranked) {
+function anchoredHitChance(heuristic: number, sideOdds: number | null, otherOdds: number | null) {
+  if (sideOdds == null || otherOdds == null || !Number.isFinite(sideOdds) || !Number.isFinite(otherOdds) || sideOdds === 0 || otherOdds === 0) {
+    return heuristic;
+  }
+  const fair = noVigPair(sideOdds, otherOdds).fairA * 100;
+  const blended = fair + clamp(heuristic - fair, -8, 8);
+  return Math.round(clamp(blended, 12, 88) * 10) / 10;
+}
+
+function anytimeProp(row: PropRow) {
+  return row.marketKey === "touchdowns" || /anytime/i.test(row.market);
+}
+
+function impliedProb(odds: number) {
+  return odds > 0 ? 100 / (odds + 100) : Math.abs(odds) / (Math.abs(odds) + 100);
+}
+
+function selectPropRows(rows: PropRow[]) {
+  const buckets = new Map<string, PropRow[]>();
+  for (const row of rows) {
     const line = row.over.line ?? row.under.line;
-    if (line == null) continue;
+    if (line == null && !anytimeProp(row)) continue;
+    if (anytimeProp(row) && row.over.odds == null) continue;
+    const list = buckets.get(row.marketKey) ?? [];
+    list.push(row);
+    buckets.set(row.marketKey, list);
+  }
+  const order = ["passing-yards", "rushing-yards", "receiving-yards", "receptions", "passing-tds", "points", "rebounds", "assists", "hits", "strikeouts"];
+  const picked: PropRow[] = [];
+  const seen = new Set<string>();
+  const take = (row: PropRow) => {
     const key = `${row.playerName}:${row.marketKey}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key)) return;
     seen.add(key);
+    picked.push(row);
+  };
+  const limits: Record<string, number> = { "passing-yards": 2, "rushing-yards": 1, "receiving-yards": 2, receptions: 1 };
+  for (const market of order) {
+    for (const row of (buckets.get(market) ?? []).slice(0, limits[market] ?? 1)) take(row);
+  }
+  const touchdowns = [...(buckets.get("touchdowns") ?? [])].sort((a, b) => Math.abs(a.over.odds ?? 9999) - Math.abs(b.over.odds ?? 9999));
+  const yardage = picked.slice(0, 6);
+  const mixed = [...yardage];
+  for (const row of touchdowns.slice(0, 2)) {
+    const key = `${row.playerName}:${row.marketKey}`;
+    if (seen.has(key) && mixed.some((item) => item.playerName === row.playerName && item.marketKey === row.marketKey)) continue;
+    mixed.push(row);
+  }
+  return mixed.slice(0, 8);
+}
+
+function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>, avgs: { pace: number | null; passRate: number | null; pointsAgainst: number | null }, players: Record<string, { id: string; position: string; team: string }>) {
+  const matched = rows.filter((row) => row.gameState !== "post" && findGameFromMatchup([game], row.matchup));
+  const picked: BreakdownProp[] = [];
+  for (const row of selectPropRows(matched)) {
+    const anytime = anytimeProp(row);
+    const line = anytime ? (row.over.line ?? 0.5) : (row.over.line ?? row.under.line);
+    if (line == null) continue;
     const teamHint = row.teamHint;
     const teamShape = (teamHint && (shapes.get(teamHint) || shapes.get(teamHint.toUpperCase()))) || undefined;
     const homeShape = shapes.get(game.home.id) ?? shapes.get(game.home.abbr);
@@ -462,28 +512,49 @@ function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>,
       era: null,
       sacksTaken: null,
     };
-    const projection = round1(line * (1 + propShift(row, blended, opponent, avgs)));
-    const lean = projection === line ? null : projection > line ? "over" : "under";
+    const shift = propShift(row, blended, opponent, avgs);
     const logo = teamHint === game.away.abbr ? game.away.logo : teamHint === game.home.abbr ? game.home.logo : undefined;
+    let projection: number | null;
+    let lean: "over" | "under" | null;
+    let chance: number | null;
+    if (anytime) {
+      const odds = row.over.odds;
+      if (odds == null || !Number.isFinite(odds) || odds === 0) continue;
+      const fair = clamp((impliedProb(odds) / 1.04) * (1 + shift), 0.08, 0.72);
+      projection = Math.round(fair * 100) / 100;
+      lean = "over";
+      chance = Math.round(fair * 1000) / 10;
+    } else {
+      projection = round1(line * (1 + shift));
+      lean = projection === line ? null : projection > line ? "over" : "under";
+      const side = lean ?? "over";
+      const heuristic = lean ? hitChance(projection, line, lean) : 50;
+      chance = anchoredHitChance(
+        heuristic,
+        side === "over" ? row.over.odds : row.under.odds,
+        side === "over" ? row.under.odds : row.over.odds,
+      );
+    }
+    const indexed = players[normalizeName(row.playerName)];
+    const playerId = row.espnPlayerId || indexed?.id;
     picked.push({
       id: row.id,
       playerName: row.playerName,
-      playerId: row.espnPlayerId,
-      headshot: row.headshot,
+      playerId,
+      headshot: resolveHeadshot(game.league, { headshot: row.headshot, playerId }),
       teamAbbr: teamHint,
       teamLogo: logo,
-      position: row.position || inferPositionFromMarket(game.league, row.marketKey) || undefined,
-      market: row.market,
+      position: row.position || indexed?.position || inferPositionFromMarket(game.league, row.marketKey) || undefined,
+      market: anytime ? "Anytime Touchdown" : row.market,
       marketKey: row.marketKey,
       line,
       projection,
-      hitChance: lean ? hitChance(projection, line, lean) : 50,
-      lean,
+      hitChance: chance,
+      lean: anytime ? null : lean,
       overOdds: row.over.odds,
-      underOdds: row.under.odds,
-      book: row.over.book || row.under.book,
+      underOdds: anytime ? null : row.under.odds,
+      book: formatBookName(row.over.book || row.under.book) || row.over.book || row.under.book,
     });
-    if (picked.length >= 8) break;
   }
   return picked;
 }
@@ -673,12 +744,13 @@ function injuryContext(game: Game, injuries: InjuryFlag[], props: PropRow[], usa
 }
 
 async function breakdownLeague(league: LeagueId, eventId?: string) {
-  const [board, standings, shapes, props, injuries] = await Promise.all([
+  const [board, standings, shapes, props, injuries, players] = await Promise.all([
     getBoardWithLines(league).catch(() => null),
     loadStandings(league).catch(() => [] as Standing[]),
     loadTeamShapes(league).catch(() => new Map<string, TeamShape>()),
     getProps(league, "all").catch(() => ({ rows: [] as PropRow[], fetchedAt: nowIso() })),
     getLeagueInjuries(league).catch(() => [] as InjuryFlag[]),
+    getLeaguePlayerIndex(league).catch(() => ({}) as Record<string, { id: string; position: string; team: string }>),
   ]);
   const usage = await loadUsage(league, props.rows).catch(() => ({ leaders: new Map<string, Set<string>>(), props: new Set<string>() }));
   const avgs = leagueAverages(standings, shapes);
@@ -740,7 +812,7 @@ async function breakdownLeague(league: LeagueId, eventId?: string) {
         { label: `${game.away.abbr} pass defense`, query: `${game.away.name} passing yards allowed this season` },
         { label: `${game.home.abbr} pass defense`, query: `${game.home.name} passing yards allowed this season` },
       ],
-      props: buildProps(game, props.rows, shapes, avgs),
+      props: buildProps(game, props.rows, shapes, avgs, players),
     } satisfies GameBreakdown;
   });
 }

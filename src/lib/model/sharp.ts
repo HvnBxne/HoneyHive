@@ -1,3 +1,4 @@
+import { americanToImplied } from "../http";
 import { noVigPair } from "../odds";
 import type { Game, LeagueId, SplitGame, SplitSignal } from "../types";
 import type { InjuryFlag } from "./injuries";
@@ -121,10 +122,11 @@ export function marketAnchor(
   cap: number,
 ): MarketAnchor {
   const pModel = clamp(modelPct / 100, 0.01, 0.99);
-  if (sideOdds == null || otherOdds == null) {
+  if (sideOdds == null || !Number.isFinite(sideOdds) || sideOdds === 0) {
     return { probability: round1(pModel * 100), fairP: null, usedMarket: false };
   }
-  const fairP = noVigPair(sideOdds, otherOdds).fairA;
+  const paired = otherOdds != null && Number.isFinite(otherOdds) && otherOdds !== 0;
+  const fairP = paired ? noVigPair(sideOdds, otherOdds).fairA : clamp(americanToImplied(sideOdds) / 1.04, 0.05, 0.95);
   const blended = fairP + clamp(pModel - fairP, -cap, cap);
   return { probability: round1(clamp(blended, 0.05, 0.95) * 100), fairP, usedMarket: true };
 }
