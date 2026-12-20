@@ -225,6 +225,11 @@ export function GameBreakdownCard({
               Win chance {item.away.abbr} {item.projection.winProbAway}% · {item.home.abbr} {item.projection.winProbHome}%
             </div>
           ) : null}
+          {item.context ? (
+            <div className="text-muted">
+              {item.context.modelName} {item.context.modelVersion} · event {item.context.eventId} · {item.context.book} · cutoff {item.context.dataCutoff} · {item.context.fingerprint}
+            </div>
+          ) : null}
           {item.projection.marketWeight != null ? (
             <div className="text-muted">
               Market {Math.round((item.projection.marketWeight ?? 0) * 100)}% · Seasonal {Math.round((item.projection.seasonalWeight ?? 0) * 100)}%

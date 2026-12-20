@@ -334,6 +334,18 @@ export async function searchPlayers(query: string, league?: LeagueId): Promise<P
   });
 }
 
+function roleFromLog(stats: Record<string, number>): GameLogEntry["role"] {
+  const finite = Object.values(stats).some((value) => Number.isFinite(value));
+  if (!finite) return "dnp";
+  const attempts = stats.passingAttempts;
+  if (Number.isFinite(attempts)) {
+    if (attempts >= 15) return "start";
+    if (attempts > 0) return "relief";
+    return "unknown";
+  }
+  return "unknown";
+}
+
 function parseStatValue(raw: string | undefined): number | null {
   if (raw === undefined || raw === null || raw === "") return null;
   if (raw.includes("-") && /^\d+-/.test(raw)) {
@@ -367,45 +379,28 @@ export async function getPlayerGameLog(
           team?: { abbreviation?: string; displayName?: string };
         }
       >;
+      categories?: { displayName?: string; names?: string[]; events?: { eventId?: string; stats?: string[] }[] }[];
       seasonTypes?: {
         displayName?: string;
-        categories?: { events?: { eventId?: string; stats?: string[] }[] }[];
+        categories?: { displayName?: string; names?: string[]; events?: { eventId?: string; stats?: string[] }[] }[];
       }[];
       athlete?: { displayName?: string; headshot?: { href?: string } };
     }>(
       `https://site.web.api.espn.com/apis/common/v3/sports/${meta.espnSport}/${meta.espnLeague}/athletes/${athleteId}/gamelog${seasonQs}`,
     );
     const names = data.names ?? [];
-    const games: GameLogEntry[] = [];
     const regular =
       data.seasonTypes?.find((s) => /regular/i.test(s.displayName ?? "")) ?? data.seasonTypes?.[0];
-    for (const cat of regular?.categories ?? []) {
+    const categories = [...(regular?.categories ?? []), ...(data.categories ?? [])];
+    const merged = new Map<string, GameLogEntry>();
+    for (const cat of categories) {
+      const catNames = cat.names?.length ? cat.names : names;
       for (const ev of cat.events ?? []) {
         const eventId = String(ev.eventId ?? "");
         const metaEv = data.events?.[eventId];
         if (!metaEv) continue;
-        const stats: Record<string, number> = {};
-        names.forEach((name, idx) => {
-          const value = parseStatValue(ev.stats?.[idx]);
-          if (value !== null) stats[name] = value;
-        });
-        if (league === "nfl" || league === "ncaaf") {
-          const skill =
-            stats.rushingTouchdowns != null ||
-            stats.receivingTouchdowns != null ||
-            stats.rushingYards != null ||
-            stats.receivingYards != null ||
-            stats.receptions != null ||
-            stats.rushingAttempts != null;
-          if (skill) {
-            stats.anytimeTouchdowns =
-              (stats.rushingTouchdowns ?? 0) +
-              (stats.receivingTouchdowns ?? 0) +
-              (stats.kickReturnTouchdowns ?? 0) +
-              (stats.puntReturnTouchdowns ?? 0);
-          }
-        }
-        games.push({
+        const key = eventId || `${metaEv.gameDate ?? ""}:${metaEv.opponent?.abbreviation ?? ""}`;
+        const current = merged.get(key) ?? {
           eventId,
           date: metaEv.gameDate ?? "",
           opponent: metaEv.opponent?.displayName ?? "",
@@ -414,19 +409,37 @@ export async function getPlayerGameLog(
           home: metaEv.atVs === "vs",
           result: metaEv.gameResult,
           score: metaEv.score,
-          stats,
+          stats: {},
+        };
+        catNames.forEach((name, idx) => {
+          const raw = ev.stats?.[idx];
+          if (raw == null || raw === "" || raw === "-" || raw === "--") return;
+          const value = parseStatValue(raw);
+          if (value === null) return;
+          if (current.stats[name] == null) current.stats[name] = value;
         });
+        merged.set(key, current);
       }
     }
-    const seenEvents = new Set<string>();
-    const uniqueGames = games.filter((game) => {
-      const key = game.eventId || `${game.date}:${game.opponentAbbr}`;
-      if (seenEvents.has(key)) return false;
-      seenEvents.add(key);
-      return true;
+    const games = [...merged.values()].map((game) => {
+      const stats = { ...game.stats };
+      if (league === "nfl" || league === "ncaaf") {
+        const skill =
+          stats.rushingTouchdowns != null ||
+          stats.receivingTouchdowns != null ||
+          stats.rushingYards != null ||
+          stats.receivingYards != null ||
+          stats.receptions != null ||
+          stats.rushingAttempts != null;
+        if (skill) {
+          const tdParts = [stats.rushingTouchdowns, stats.receivingTouchdowns, stats.kickReturnTouchdowns, stats.puntReturnTouchdowns].filter(
+            (value): value is number => typeof value === "number" && Number.isFinite(value),
+          );
+          if (tdParts.length) stats.anytimeTouchdowns = tdParts.reduce((sum, value) => sum + value, 0);
+        }
+      }
+      return { ...game, stats, role: roleFromLog(stats) };
     });
-    games.length = 0;
-    games.push(...uniqueGames);
     games.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     const team = Object.values(data.events ?? {})[0]?.team;
     return {

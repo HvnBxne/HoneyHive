@@ -12,6 +12,8 @@ import {
   type OutcomeDistribution,
 } from "./distribution";
 import { checkEligibility } from "./eligibility";
+import { passingSample } from "../nfl-display";
+import { valuesFor } from "../hit-rates";
 import {
   availabilityConfidence,
   availabilityNote,
@@ -281,10 +283,35 @@ export function scorePropModel(input: {
   teamHint?: string;
   usageFactor?: number | null;
 }): { blocked: boolean; view: PropModelView; projection: PickProjection | null; sharpNotes: string[] } {
-  const eligibility = checkEligibility(input.league, input.games, input.marketKey);
+  const passingMarket =
+    input.league === "nfl" &&
+    (input.marketKey === "passing-yards" || input.marketKey === "passing-tds" || input.marketKey === "passingYards" || input.marketKey === "passingTouchdowns");
+  const rolePresent = input.games.some((game) => game.role);
+  let modelGames = input.games;
+  let modelValues = input.values;
+  let roleReason: string | null = null;
+  if (passingMarket && rolePresent) {
+    const latest = input.games.find((game) => game.role && game.role !== "dnp");
+    const currentStarter = latest?.role === "start";
+    const stat = input.marketKey === "passing-tds" || input.marketKey === "passingTouchdowns" ? "passingTouchdowns" : "passingYards";
+    const sample = passingSample(
+      input.games.map((game) => ({ ...game, role: game.role ?? "unknown" })),
+      stat,
+      currentStarter,
+    );
+    if (sample.reason === "role_unconfirmed") roleReason = "Starter role is unconfirmed, so this passing prop stays off the model.";
+    else if (sample.reason === "insufficient_starts") roleReason = "Fewer than 5 verified starts, so this passing prop stays off the model.";
+    else {
+      modelGames = sample.starts;
+      modelValues = valuesFor(sample.starts, stat);
+    }
+  }
+  const eligibility = roleReason
+    ? { ok: false, role: "QB" as const, workload: null, reason: roleReason }
+    : checkEligibility(input.league, modelGames, input.marketKey);
   const flag = injuryFor(input.playerName, input.injuries);
   const blocked = !eligibility.ok || injuryBlocksPick(flag);
-  const seasonValues = input.values.filter((value) => Number.isFinite(value));
+  const seasonValues = modelValues.filter((value) => Number.isFinite(value));
   const recent = windowValues(seasonValues);
   let dist = projectDistribution(recent, `${input.memoKey}:raw`);
   const notes: SharpNote[] = [];

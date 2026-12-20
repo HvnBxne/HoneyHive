@@ -7,6 +7,8 @@ import { api } from "@/lib/client";
 import type { BreakdownFilter, BreakdownsPayload } from "@/lib/breakdown-types";
 import type { LeagueId } from "@/lib/types";
 import { useLoad } from "@/lib/use-load";
+import { bookQuery } from "@/lib/sportsbooks";
+import { usePreferredBook } from "@/lib/use-preferred-book";
 
 const VIEW_OPTIONS = [
   { id: "all", label: "All Games" },
@@ -17,7 +19,8 @@ const VIEW_OPTIONS = [
 export default function BreakdownsPage() {
   const [view, setView] = useState<BreakdownFilter>("all");
   const [league, setLeague] = useState<LeagueId | "all">("all");
-  const { data, error, loading } = useLoad(`breakdowns:${league}`, () => api<BreakdownsPayload>(`/api/breakdowns?league=${league}`));
+  const book = usePreferredBook();
+  const { data, error, loading } = useLoad(`breakdowns:${league}:${book}`, () => api<BreakdownsPayload>(`/api/breakdowns?league=${league}${bookQuery(book)}`));
 
   const games = useMemo(() => {
     const rows = data?.games ?? [];

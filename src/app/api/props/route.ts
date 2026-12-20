@@ -67,6 +67,10 @@ export async function GET(request: NextRequest) {
       })
       .filter((row) => marketFitsPosition(league, row.marketKey, row.position));
     snapshotRows = resolveEvents(snapshotRows, games);
+    const missingIds = [...new Set(snapshotRows.filter((row) => !row.espnPlayerId).map((row) => row.playerName))];
+    const resolvedIds = await mapPool(missingIds, 6, async (name) => [name, await findPlayerId(league, name).catch(() => null)] as const);
+    const idByName = new Map(resolvedIds);
+    snapshotRows = snapshotRows.map((row) => ({ ...row, espnPlayerId: row.espnPlayerId || idByName.get(row.playerName) || undefined }));
     const index = buildQuoteIndex(snapshotRows, { snapshotAt: payload.fetchedAt, games });
     snapshotRows = attachIndexQuotes(snapshotRows, index);
     let rows = snapshotRows;
@@ -133,10 +137,8 @@ export async function GET(request: NextRequest) {
               away: { id: "", abbr: "", name: "", shortName: "" },
               provenance: { kind: "MODEL", source: "HoneyHive" },
             } satisfies Game);
-          const opponentAbbr =
-            row.teamHint && game.home.abbr === row.teamHint ? game.away.abbr : row.teamHint && game.away.abbr === row.teamHint ? game.home.abbr : "";
-          const dvpAllowed = opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, row.position, row.marketKey) : null;
-          const dvpLeague = statyxLeagueAllowed(statyx, row.marketKey);
+          const dvpAllowed = oppAbbr ? statyxOpponentAllowed(statyx, normalizeTeamAbbr(oppAbbr), row.position, row.marketKey) : null;
+          const dvpLeague = statyxLeagueAllowed(statyx, row.marketKey, row.position);
           const sides = evaluateRowSides(
             { ...row, espnPlayerId: playerId },
             {
@@ -149,7 +151,7 @@ export async function GET(request: NextRequest) {
               injuries: mergedInjuries,
               opponentAllowed: dvpAllowed,
               leagueAvgAllowed: dvpLeague ?? fallbackAllowed(league),
-              opponentAbbr: oppAbbr,
+              opponentAbbr: oppAbbr ? normalizeTeamAbbr(oppAbbr) : undefined,
               teamHint: row.teamHint ?? undefined,
               usageFactor: statyxUsageFactor(statyx, row.playerName, row.marketKey),
               snapshotId: index.snapshotId,

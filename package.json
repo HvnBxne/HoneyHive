@@ -10,7 +10,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --import ./scripts/ts-loader.mjs --test tests/audit.test.mjs tests/insight-ranks.test.mjs",
+    "test": "node --experimental-strip-types --import ./scripts/ts-loader.mjs --test tests/audit.test.mjs tests/insight-ranks.test.mjs tests/week15-refresh.test.mjs",
     "refresh-snapshot": "node scripts/refresh-snapshot.mjs"
   },
   "dependencies": {

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ProvenanceBadge } from "@/components/Badges";
 import { HeroAnswer } from "@/components/HeroAnswer";
 import { StatTable } from "@/components/StatTable";
@@ -23,6 +23,7 @@ import { isPregameLocked } from "@/lib/game-lock";
 import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
 import { marketReferenceLabel } from "@/lib/prop-quotes";
 import { findGameFromMatchup } from "@/lib/pick-legs";
+import { normalizeTeamAbbr } from "@/lib/hit-rates";
 import { fullPropMarket, shortPropMarket, statDisplayLabel } from "@/lib/pick-label";
 import { shortStatLabel } from "@/lib/player-stats";
 import { bookQuery } from "@/lib/sportsbooks";
@@ -36,18 +37,48 @@ type Payload = {
   season?: string;
   stat: string;
   line: number | null;
-  lineProvenance: { kind: "LIVE" | "MODEL"; source: string; note?: string };
+  lineProvenance: { kind: "LIVE" | "MODEL" | "USER"; source: string; note?: string; fetchedAt?: string };
   liveProp: PropRow | null;
   gamesToday: Game[];
   model?: PropModelView | null;
   side?: "over" | "under";
   sampleUsed?: "l10" | "season" | null;
   marketReference?: "paired" | "single_price_estimate" | "none";
+  opponentAbbr?: string | null;
+  selection?: Selection;
   sides?: {
     over?: { model?: PropModelView | null; hitRates?: ReturnType<typeof computeHitRates> | null; sampleUsed?: "l10" | "season" | null; marketReference?: "paired" | "single_price_estimate" | "none" } | null;
     under?: { model?: PropModelView | null; hitRates?: ReturnType<typeof computeHitRates> | null; sampleUsed?: "l10" | "season" | null; marketReference?: "paired" | "single_price_estimate" | "none" } | null;
   };
 };
+
+type Selection = {
+  mode: "posted" | "hypothetical" | "unavailable";
+  evaluation: {
+    model?: PropModelView | null;
+    hitRates?: ReturnType<typeof computeHitRates> | null;
+    sampleUsed?: "l10" | "season" | null;
+    marketReference?: "paired" | "single_price_estimate" | "none";
+    fallbackReason?: string | null;
+  } | null;
+  offer: { side: "over" | "under"; threshold: number; odds: number; book: string } | null;
+  opponentAbbr: string | null;
+  playerId: string;
+  eventId: string;
+  stat: string;
+  side: "over" | "under";
+  line: number | null;
+  book: string;
+};
+
+function selectionKey(playerId: string, stat: string, side: string, line: number, book: string) {
+  return [playerId, stat, side, Number.isFinite(line) ? line.toFixed(3) : "", book].join("|");
+}
+
+function matchesSelection(selection: Selection | undefined, activeKey: string) {
+  if (!selection) return false;
+  return selectionKey(selection.playerId, selection.stat, selection.side, selection.line ?? Number.NaN, selection.book) === activeKey;
+}
 
 function PropDetailInner() {
   const params = useParams<{ league: string; id: string }>();
@@ -60,6 +91,9 @@ function PropDetailInner() {
   const [split, setSplit] = useState<"all" | "home" | "away" | "h2h">("all");
   const [windowSize, setWindowSize] = useState(10);
   const book = usePreferredBook();
+  const seq = useRef(0);
+  const [reply, setReply] = useState<{ key: string; payload: Payload } | null>(null);
+  const activeKey = selectionKey(params.id, stat || search.get("stat") || "", side, line, book);
 
   useEffect(() => {
     const qs = new URLSearchParams({
@@ -70,15 +104,51 @@ function PropDetailInner() {
       line: search.get("line") || "",
       side: search.get("side") || "",
     });
-    api<Payload>(`/api/player?${qs.toString()}${bookQuery(book)}`)
+    const requestSeq = ++seq.current;
+    const controller = new AbortController();
+    api<Payload>(`/api/player?${qs.toString()}${bookQuery(book)}`, { signal: controller.signal })
       .then((payload) => {
+        if (requestSeq !== seq.current) return;
         setData(payload);
         setStat(payload.stat);
         setLine(payload.line ?? Number.NaN);
-        setSide(payload.side === "under" || search.get("side") === "under" ? "under" : "over");
+        setSide(payload.side === "under" ? "under" : "over");
+        const key = selectionKey(params.id, payload.stat, payload.side === "under" ? "under" : "over", payload.line ?? Number.NaN, book);
+        if (matchesSelection(payload.selection, key)) setReply({ key, payload });
       })
-      .catch((err) => setError(err.message));
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setError(err.message);
+      });
+    return () => controller.abort();
   }, [params.league, params.id, search, book]);
+
+  useEffect(() => {
+    if (!data || !stat || !Number.isFinite(line)) return;
+    const key = selectionKey(params.id, stat, side, line, book);
+    const timer = window.setTimeout(() => {
+      const requestSeq = ++seq.current;
+      const controller = new AbortController();
+      const qs = new URLSearchParams({
+        league: params.league,
+        id: params.id,
+        name: search.get("name") || data.player.name,
+        stat,
+        line: String(line),
+        side,
+      });
+      api<Payload>(`/api/player?${qs.toString()}${bookQuery(book)}`, { signal: controller.signal })
+        .then((payload) => {
+          if (requestSeq !== seq.current) return;
+          if (!matchesSelection(payload.selection, key)) return;
+          setReply({ key, payload });
+        })
+        .catch(() => undefined);
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [data, stat, line, side, book, params.id, params.league, search]);
+
+  const current = reply?.key === activeKey ? reply.payload.selection ?? null : null;
 
   const filteredGames = useMemo(() => {
     if (!data) return [];
@@ -86,21 +156,21 @@ function PropDetailInner() {
     if (split === "home") games = games.filter((g) => g.home);
     if (split === "away") games = games.filter((g) => !g.home);
     if (split === "h2h") {
-      const opp = data.liveProp?.matchup?.split(/@|vs/i).map((s) => s.trim()) ?? [];
-      games = games.filter((g) => opp.some((o) => g.opponentAbbr === o || g.opponent.includes(o)));
+      const opp = normalizeTeamAbbr(current?.opponentAbbr || data.opponentAbbr || data.selection?.opponentAbbr);
+      games = opp ? games.filter((g) => normalizeTeamAbbr(g.opponentAbbr) === opp) : [];
     }
     return games.slice(0, windowSize === 99 ? games.length : windowSize);
-  }, [data, split, windowSize]);
+  }, [data, split, windowSize, current]);
 
   const rates = useMemo(() => {
     if (!data || !Number.isFinite(line)) return null;
-    return computeHitRates(data.games, stat, line, side);
-  }, [data, stat, line, side]);
+    return computeHitRates(data.games, stat, line, side, current?.opponentAbbr || data.opponentAbbr || undefined);
+  }, [data, stat, line, side, current]);
 
   const stats = useMemo(() => seriesStats(valuesFor(filteredGames, stat)), [filteredGames, stat]);
-  const selectedEval = data?.sides?.[side] ?? null;
+  const selectedEval = current?.evaluation ?? null;
   const projection = useMemo(() => {
-    const model = selectedEval?.model ?? (data?.side === side ? data.model : null);
+    const model = selectedEval?.model ?? null;
     if (!model) return null;
     return {
       mean: model.mean,
@@ -110,7 +180,7 @@ function PropDetailInner() {
       hitProbability: model.hitProbability,
       sample: model.sample,
     };
-  }, [data, selectedEval, side]);
+  }, [selectedEval]);
 
   if (error) return <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">Live data unavailable. {error}</div>;
   if (!data) return <div className="text-sm text-muted">Loading player research…</div>;
@@ -207,7 +277,7 @@ function PropDetailInner() {
             </div>
           </div>
           <div className="flex flex-col items-end gap-2">
-            <ProvenanceBadge provenance={data.lineProvenance} />
+            <ProvenanceBadge provenance={reply?.key === activeKey ? reply.payload.lineProvenance : data.lineProvenance} />
             <WatchlistButton
               league={params.league as LeagueId}
               kind="prop"
@@ -290,15 +360,23 @@ function PropDetailInner() {
           <div className="text-sm">
             Line {Number.isFinite(line) ? line : "—"} · Avg {stats.average?.toFixed(1) ?? "—"} · Median {stats.median ?? "—"}
           </div>
-          <ModelStrip projection={projection} kind="prop" compositeScore={(selectedEval?.model ?? data.model)?.compositeScore} />
-          {(selectedEval?.model ?? data.model) && (
+          <ModelStrip
+            projection={projection}
+            kind="prop"
+            compositeScore={current?.mode === "posted" ? selectedEval?.model?.compositeScore : null}
+          />
+          {current?.mode === "hypothetical" ? <p className="mt-2 text-xs font-semibold text-honey">Research only</p> : null}
+          {selectedEval?.model ? (
             <p className="mt-2 text-xs text-muted">
-              {(selectedEval?.model ?? data.model)?.eligibility} {(selectedEval?.model ?? data.model)?.availability}
-              {selectedEval?.marketReference || data.marketReference ? ` · ${marketReferenceLabel(selectedEval?.marketReference ?? data.marketReference)}` : ""}
-              {(selectedEval?.sampleUsed ?? data.sampleUsed) ? ` · ${(selectedEval?.sampleUsed ?? data.sampleUsed) === "l10" ? "Last 10 window" : "Season window"}` : ""}
-              {!(selectedEval?.model ?? data.model)?.eligible ? " This player stays off Top Plays until the workload or injury gate clears." : ""}
+              {selectedEval.model.eligibility} {selectedEval.model.availability}
+              {selectedEval.marketReference ? ` · ${marketReferenceLabel(selectedEval.marketReference)}` : ""}
+              {selectedEval.sampleUsed ? ` · ${selectedEval.sampleUsed === "l10" ? "Last 10 window" : "Season window"}` : ""}
+              {current?.mode === "posted" && current.offer ? ` · ${current.offer.book} ${current.offer.odds}` : ""}
+              {current?.mode === "posted" && !selectedEval.model.eligible ? " This player stays off Top Plays until the workload or injury gate clears." : ""}
             </p>
-          )}
+          ) : current?.evaluation?.fallbackReason ? (
+            <p className="mt-2 text-xs text-muted">{current.evaluation.fallbackReason}</p>
+          ) : null}
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           {locked && todayGame ? (
@@ -309,52 +387,31 @@ function PropDetailInner() {
               eventId={todayGame.id}
               player={data.player.name}
             />
-          ) : (
-            <>
-              <ParlayButton
-                leg={{
-                  id: `${params.league}:${params.id}:${stat}:over:${line}`,
-                  league: params.league as LeagueId,
-                  kind: "prop",
-                  title: `${data.player.name} ${stat}`,
-                  matchup: data.liveProp?.matchup ?? data.player.name,
-                  selection: `${data.player.name} Over ${line} ${unit}`,
-                  line,
-                  odds: data.liveProp && data.liveProp.over.line === line ? data.liveProp.over.odds : null,
-                  book: data.liveProp && data.liveProp.over.line === line ? data.liveProp.over.book : null,
-                  playerName: data.player.name,
-                  playerId: data.player.id,
-                  headshot: data.player.headshot,
-                  side: "over",
-                  statType: stat,
-                  eventId: todayGame?.id,
-                  homeAbbr: todayGame?.home.abbr,
-                  awayAbbr: todayGame?.away.abbr,
-                }}
-              />
-              <ParlayButton
-                leg={{
-                  id: `${params.league}:${params.id}:${stat}:under:${line}`,
-                  league: params.league as LeagueId,
-                  kind: "prop",
-                  title: `${data.player.name} ${stat}`,
-                  matchup: data.liveProp?.matchup ?? data.player.name,
-                  selection: `${data.player.name} Under ${line} ${unit}`,
-                  line,
-                  odds: data.liveProp && data.liveProp.under.line === line ? data.liveProp.under.odds : null,
-                  book: data.liveProp && data.liveProp.under.line === line ? data.liveProp.under.book : null,
-                  playerName: data.player.name,
-                  playerId: data.player.id,
-                  headshot: data.player.headshot,
-                  side: "under",
-                  statType: stat,
-                  eventId: todayGame?.id,
-                  homeAbbr: todayGame?.home.abbr,
-                  awayAbbr: todayGame?.away.abbr,
-                }}
-              />
-            </>
-          )}
+          ) : current?.mode === "posted" && current.offer && current.offer.side === side && current.line === line ? (
+            <ParlayButton
+              leg={{
+                id: `${params.league}:${params.id}:${stat}:${side}:${line}`,
+                league: params.league as LeagueId,
+                kind: "prop",
+                title: `${data.player.name} ${stat}`,
+                matchup: data.liveProp?.matchup ?? data.player.name,
+                selection: `${data.player.name} ${side === "under" ? "Under" : "Over"} ${line} ${unit}`,
+                line,
+                odds: current.offer.odds,
+                book: current.offer.book,
+                playerName: data.player.name,
+                playerId: data.player.id,
+                headshot: data.player.headshot,
+                side,
+                statType: stat,
+                eventId: todayGame?.id,
+                homeAbbr: todayGame?.home.abbr,
+                awayAbbr: todayGame?.away.abbr,
+              }}
+            />
+          ) : current?.mode === "hypothetical" ? (
+            <p className="text-xs text-muted">Research only</p>
+          ) : null}
         </div>
         <div className="mt-4 flex flex-wrap gap-3">
           <HitPill label="Last 5" window={rates?.l5} />

@@ -183,6 +183,11 @@ export function GameOverviewSection({
                     homeAbbr={game.home.abbr}
                     liveOrFinal={game.statusState !== "pre"}
                   />
+                  {card.context ? (
+                    <p className="mt-1 text-[11px] text-muted">
+                      {card.context.modelName} {card.context.modelVersion} · event {card.context.eventId} · {card.context.book} · cutoff {card.context.dataCutoff} · {card.context.fingerprint}
+                    </p>
+                  ) : null}
                 </div>
               </div>
               {live ? (

@@ -180,10 +180,20 @@ export type OverviewPick = {
   settlement?: string;
 };
 
+export type ProjectionContext = {
+  modelName: string;
+  modelVersion: string;
+  eventId: string;
+  book: string;
+  dataCutoff: string;
+  fingerprint: string;
+};
+
 export type GameOverviewCard = {
   game: Game;
   picks: OverviewPick[];
   projection: GameProjection | null;
+  context?: ProjectionContext;
 };
 
 export type GameOverviewPayload = {
@@ -330,6 +340,7 @@ export type GameLogEntry = {
   result?: string;
   score?: string;
   stats: Record<string, number>;
+  role?: "start" | "relief" | "unknown" | "dnp";
 };
 
 export type PlayerProfile = {

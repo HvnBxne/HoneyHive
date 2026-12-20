@@ -5,10 +5,14 @@ import { formatBookName } from "./sportsbooks";
 import { LEAGUE_MAP, LEAGUES } from "./leagues";
 import { getBoardWithLines } from "./lines";
 import { projectGame as projectInsightsGame, sharpContextForGame } from "./model/evaluate";
-import { fallbackAllowed, leagueAverageAllowed } from "./model";
 import { getTeamSeasonResults } from "./team-results";
 import { reconcileScoreboard } from "./scoreboard";
 import { compareProjections } from "./breakdown-adjust";
+import { presentProjection } from "./present-projection";
+import { totalSentence } from "./nfl-display";
+import { compactDigest } from "./prop-quotes";
+import { buildInsightsLeagueContext } from "./insights-context";
+import type { PreferredBookId } from "./sportsbooks";
 import { getLeagueInjuries, teamInjuryFlags, type InjuryFlag } from "./model/injuries";
 import { noVigPair } from "./odds";
 import { pairedOtherOdds } from "./prop-quotes";
@@ -387,7 +391,8 @@ function projectGame(game: Game, awayStanding: Standing | undefined, homeStandin
   const seasonHome = scoringBase(game.league, homeStanding, homeShape, awayStanding, awayShape);
   let away = market?.away ?? seasonAway;
   let home = market?.home ?? seasonHome;
-  if (market && seasonAway != null && seasonHome != null) {
+  const hasSeason = seasonAway != null && seasonHome != null;
+  if (market && hasSeason) {
     away = market.away * 0.62 + seasonAway * 0.38;
     home = market.home * 0.62 + seasonHome * 0.38;
   }
@@ -400,6 +405,7 @@ function projectGame(game: Game, awayStanding: Standing | undefined, homeStandin
       winProbHome: null,
       winProbAway: null,
       explanation: "There is not enough live scoring context yet to post a coaching-adjusted projection.",
+      fallback: "unavailable",
     };
   }
   home += homeEdge(game.league) * (market ? 0.15 : 1);
@@ -413,16 +419,12 @@ function projectGame(game: Game, awayStanding: Standing | undefined, homeStandin
   const winHome = 1 / (1 + Math.exp(-margin / winScale(game.league)));
   const awayNotes = awayDna.notes.slice(0, 2).join(" and ");
   const homeNotes = homeDna.notes.slice(0, 2).join(" and ");
-  const marketBit =
-    market?.total != null
-      ? `The market total is ${market.total}, and the coaching-adjusted total is ${round1(total)}.`
-      : `The coaching-adjusted total is ${round1(total)}.`;
   const coachBit = [awayNotes ? `${game.away.abbr} ${awayNotes}` : "", homeNotes ? `${game.home.abbr} ${homeNotes}` : ""].filter(Boolean).join("; ");
-  const weightBit = market && seasonAway != null && seasonHome != null
-    ? " Market contribution is 62% and seasonal contribution is 38%, then home-field and style adjustments are applied."
+  const weightBit = market && hasSeason
+    ? "Market contribution is 62% and seasonal contribution is 38%, then home-field and style adjustments are applied."
     : market
-      ? " Seasonal scoring was unavailable, so the projection used the market scores plus home-field and style adjustments."
-      : " Market scores were unavailable, so the projection used seasonal scoring plus home-field and style adjustments.";
+      ? "Seasonal scoring was unavailable, so the projection used the market scores plus home-field and style adjustments."
+      : "Market scores were unavailable, so the projection used seasonal scoring plus home-field and style adjustments.";
   return {
     awayScore: round1(away),
     homeScore: round1(home),
@@ -430,10 +432,10 @@ function projectGame(game: Game, awayStanding: Standing | undefined, homeStandin
     total: round1(total),
     winProbHome: Math.round(winHome * 1000) / 10,
     winProbAway: Math.round((1 - winHome) * 1000) / 10,
-    explanation: `${marketBit}${weightBit}${coachBit ? ` ${coachBit}.` : " The staff tendencies were close to average, so the projection stays near the recent scoring level."}`,
-    marketWeight: market && seasonAway != null ? 0.62 : market ? 1 : 0,
-    seasonalWeight: market && seasonAway != null ? 0.38 : market ? 0 : 1,
-    fallback: market && seasonAway != null ? null : market ? "seasonal_unavailable" : "market_unavailable",
+    explanation: `${weightBit}${coachBit ? ` ${coachBit}.` : " The staff tendencies were close to average, so the projection stays near the recent scoring level."}`,
+    marketWeight: market && hasSeason ? 0.62 : market ? 1 : hasSeason ? 0 : 0,
+    seasonalWeight: market && hasSeason ? 0.38 : market ? 0 : hasSeason ? 1 : 0,
+    fallback: market && hasSeason ? null : market ? "seasonal_unavailable" : hasSeason ? "market_unavailable" : "unavailable",
   };
 }
 
@@ -542,7 +544,7 @@ function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>,
     if (statyx) {
       const opponentAbbr = teamHint === game.home.abbr ? game.away.abbr : teamHint === game.away.abbr ? game.home.abbr : "";
       const allowed = opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, row.position, row.marketKey) : null;
-      const leagueAllowed = statyxLeagueAllowed(statyx, row.marketKey);
+      const leagueAllowed = statyxLeagueAllowed(statyx, row.marketKey, row.position);
       if (allowed != null && leagueAllowed) shift += Math.max(-0.06, Math.min(0.06, ((allowed - leagueAllowed) / leagueAllowed) * 0.2));
       const usage = statyxUsageFactor(statyx, row.playerName, row.marketKey);
       if (usage != null) shift += usage - 1;
@@ -787,7 +789,7 @@ function injuryContext(game: Game, injuries: InjuryFlag[], props: PropRow[], usa
   return { notes: notes.slice(0, 8), awayDelta: clamp(awayDelta, -3.5, 2.5), homeDelta: clamp(homeDelta, -3.5, 2.5), summary };
 }
 
-async function breakdownLeague(league: LeagueId, eventId?: string) {
+async function breakdownLeague(league: LeagueId, eventId?: string, bookId: PreferredBookId = "all") {
   const [board, standings, shapes, props, injuries, players, statyx] = await Promise.all([
     getBoardWithLines(league).catch(() => null),
     loadStandings(league).catch(() => [] as Standing[]),
@@ -797,14 +799,19 @@ async function breakdownLeague(league: LeagueId, eventId?: string) {
     getLeaguePlayerIndex(league).catch(() => ({}) as Record<string, { id: string; position: string; team: string }>),
     getStatyxSlate(league),
   ]);
-  const mergedInjuries = mergeStatyxInjuries(injuries, statyx.injuries);
+  const insights = await buildInsightsLeagueContext(league, bookId);
+  const mergedInjuries = insights.mergedInjuries.length ? insights.mergedInjuries : mergeStatyxInjuries(injuries, statyx.injuries);
   const usage = await loadUsage(league, props.rows).catch(() => ({ leaders: new Map<string, Set<string>>(), props: new Set<string>() }));
   const avgs = leagueAverages(standings, shapes);
-  const games = (board?.games ?? []).filter((game) => (eventId ? game.id === eventId : game.statusState !== "post" && !game.completed));
-  const teamIds = [...new Set(games.flatMap((game) => [game.away.id, game.home.id]).filter(Boolean))];
-  const resultRows = await Promise.all(teamIds.map(async (teamId) => [teamId, await getTeamSeasonResults(league, teamId).catch(() => [])] as const));
-  const seasonResults = new Map(resultRows);
-  const leagueAvg = leagueAverageAllowed(seasonResults, fallbackAllowed(league));
+  const booked = insights.games.length ? insights.games : board?.games ?? [];
+  const slate = booked.filter((game) => game.statusState !== "post" && !game.completed);
+  const teamIds = [...new Set(slate.flatMap((game) => [game.away.id, game.home.id]).filter(Boolean))];
+  const missing = teamIds.filter((teamId) => !insights.seasonResults.has(teamId));
+  const extraRows = await Promise.all(missing.map(async (teamId) => [teamId, await getTeamSeasonResults(league, teamId).catch(() => [])] as const));
+  const seasonResults = new Map([...insights.seasonResults.entries(), ...extraRows]);
+  const leagueAvg = insights.leagueAvg;
+  const dataCutoff = insights.dataCutoff;
+  const games = eventId ? slate.filter((game) => game.id === eventId) : slate;
   return games.map((game) => {
     const awayStanding = findStanding(standings, game.away);
     const homeStanding = findStanding(standings, game.home);
@@ -830,23 +837,31 @@ async function breakdownLeague(league: LeagueId, eventId?: string) {
       const winHome = 1 / (1 + Math.exp(-homeMargin / winScale(game.league)));
       projection.winProbHome = Math.round(winHome * 1000) / 10;
       projection.winProbAway = Math.round((1 - winHome) * 1000) / 10;
-      if (injuriesForGame.notes.length) projection.explanation = `${projection.explanation} ${injuriesForGame.summary}`;
       const awayNote = statyxDefenseNote(statyx, game.away.abbr, game.home.abbr);
       const homeNote = statyxDefenseNote(statyx, game.home.abbr, game.away.abbr);
-      if (awayNote || homeNote) projection.explanation = `${projection.explanation} ${[awayNote, homeNote].filter(Boolean).join(" ")}`;
+      const styleText = projection.explanation;
+      projection.explanation = [
+        totalSentence(marketScores(game)?.total ?? game.odds?.total ?? null, projection.total),
+        styleText,
+        injuriesForGame.notes.length ? injuriesForGame.summary : "",
+        awayNote,
+        homeNote,
+      ]
+        .filter(Boolean)
+        .join(" ");
     }
     const awayResults = seasonResults.get(game.away.id) ?? [];
     const homeResults = seasonResults.get(game.home.id) ?? [];
-    const insightsRaw = projectInsightsGame(game, awayResults, homeResults, sharpContextForGame(game, awayResults, homeResults, leagueAvg, mergedInjuries));
-    const insightsMargin = insightsRaw?.awayMean != null && insightsRaw.homeMean != null ? insightsRaw.awayMean - insightsRaw.homeMean : null;
-    const insightsDisplayed = reconcileScoreboard(insightsRaw?.totalMean, insightsMargin);
-    const insights = insightsDisplayed.away != null && insightsDisplayed.home != null ? { awayScore: insightsDisplayed.away, homeScore: insightsDisplayed.home } : null;
+    const insightsShown = presentProjection(projectInsightsGame(game, awayResults, homeResults, sharpContextForGame(game, awayResults, homeResults, leagueAvg, mergedInjuries)));
+    const insights = insightsShown?.displayAway != null && insightsShown.displayHome != null ? { awayScore: insightsShown.displayAway, homeScore: insightsShown.displayHome } : null;
     const comparison = compareProjections(
       insights ? { away: insights.awayScore, home: insights.homeScore } : null,
       { away: projection.awayScore, home: projection.homeScore },
     );
     const market = marketScores(game);
-    const favorite = projection.homeScore != null && projection.awayScore != null ? (projection.homeScore >= projection.awayScore ? game.home.shortName : game.away.shortName) : null;
+    const tied = projection.homeScore != null && projection.awayScore != null && projection.homeScore === projection.awayScore;
+    const favorite = projection.homeScore != null && projection.awayScore != null && !tied ? (projection.homeScore > projection.awayScore ? game.home.shortName : game.away.shortName) : null;
+    const bookLabel = bookId === "all" ? game.odds?.provider || game.odds?.lineLabel || "all books" : bookId;
     return {
       id: game.id,
       league,
@@ -861,9 +876,11 @@ async function breakdownLeague(league: LeagueId, eventId?: string) {
       stakes: stakes.stakes,
       stakesLabel: stakes.label,
       narrative: narrativeFor(game, awayStanding, homeStanding, divisional, stakes.why, awayShape, homeShape),
-      howItCouldGo: favorite
-        ? `${favorite} project as the more likely winner if the coaching tendencies hold. A faster or more pass-heavy script would push the scoring up, while a slower, run-leaning script would keep it closer to the market.`
-        : "The projection is still waiting on enough live scoring context to say how this game is most likely to go.",
+      howItCouldGo: tied
+        ? "The coaching-adjusted scores are tied, so neither side projects as the more likely winner. A faster or more pass-heavy script would push the scoring up, while a slower, run-leaning script would keep it closer to the market."
+        : favorite
+          ? `${favorite} project as the more likely winner if the coaching tendencies hold. A faster or more pass-heavy script would push the scoring up, while a slower, run-leaning script would keep it closer to the market.`
+          : "The projection is still waiting on enough live scoring context to say how this game is most likely to go.",
       market: {
         spreadHome: market?.spreadHome ?? game.odds?.spreadHome?.line ?? null,
         total: market?.total ?? game.odds?.total ?? null,
@@ -885,13 +902,21 @@ async function breakdownLeague(league: LeagueId, eventId?: string) {
         { label: `${game.home.abbr} pass defense`, query: `${game.home.name} passing yards allowed this season` },
       ],
       props: buildProps(game, props.rows, shapes, avgs, players, statyx),
+      context: {
+        modelName: "HoneyHive Breakdowns",
+        modelVersion: "breakdowns-v1",
+        eventId: game.id,
+        book: bookLabel,
+        dataCutoff,
+        fingerprint: compactDigest([game.id, bookLabel, dataCutoff, projection.total, projection.awayScore, projection.homeScore, leagueAvg].join("|")),
+      },
     } satisfies GameBreakdown;
   });
 }
 
-export async function getBreakdowns(input: { league?: LeagueId | "all"; eventId?: string }) {
+export async function getBreakdowns(input: { league?: LeagueId | "all"; eventId?: string; book?: PreferredBookId }) {
   const leagues = !input.league || input.league === "all" ? LEAGUES.map((league) => league.id) : [input.league];
-  const groups = await Promise.all(leagues.map((league) => breakdownLeague(league, input.eventId).catch(() => [] as GameBreakdown[])));
+  const groups = await Promise.all(leagues.map((league) => breakdownLeague(league, input.eventId, input.book ?? "all").catch(() => [] as GameBreakdown[])));
   const games = groups.flat().sort((a, b) => Number(b.stakes) - Number(a.stakes) || Number(b.divisional) - Number(a.divisional) || a.startUtc.localeCompare(b.startUtc));
   return { updatedAt: nowIso(), games };
 }

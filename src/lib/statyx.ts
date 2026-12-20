@@ -452,16 +452,43 @@ function dvpRate(row: StatyxDvp, marketKey: string) {
 
 export function statyxOpponentAllowed(slate: StatyxSlate, opponentAbbr: string, position: string | undefined, marketKey: string) {
   const pos = (position || "").toUpperCase();
-  const rows = slate.dvp.filter((row) => row.teamAbbr === opponentAbbr && (!pos || row.position === pos || !row.position));
-  const values = rows.map((row) => dvpRate(row, marketKey)).filter((value): value is number => value != null);
-  if (!values.length) return null;
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
+  const rows = slate.dvp.filter((row) => row.teamAbbr === opponentAbbr && (!pos || row.position === pos) && row.games > 0);
+  let statSum = 0;
+  let gameSum = 0;
+  for (const row of rows) {
+    const rate = dvpRate(row, marketKey);
+    if (rate == null || !Number.isFinite(rate) || row.games <= 0) continue;
+    statSum += rate * row.games;
+    gameSum += row.games;
+  }
+  if (gameSum <= 0) return null;
+  return statSum / gameSum;
 }
 
-export function statyxLeagueAllowed(slate: StatyxSlate, marketKey: string) {
-  const values = slate.dvp.map((row) => dvpRate(row, marketKey)).filter((value): value is number => value != null);
-  if (!values.length) return null;
-  return values.reduce((sum, value) => sum + value, 0) / values.length;
+function dvpStat(row: StatyxDvp, marketKey: string) {
+  if (marketKey === "rushing-yards") return row.rushYds;
+  if (marketKey === "receiving-yards") return row.recYds;
+  if (marketKey === "receptions") return row.receptions;
+  if (marketKey === "points") return row.pts;
+  if (marketKey === "rebounds") return row.reb;
+  if (marketKey === "assists") return row.ast;
+  return null;
+}
+
+export function statyxLeagueAllowed(slate: StatyxSlate, marketKey: string, position?: string) {
+  const pos = (position || "").toUpperCase();
+  const rows = slate.dvp.filter((row) => (!pos || row.position === pos) && row.games > 0);
+  let statSum = 0;
+  let gameSum = 0;
+  for (const row of rows) {
+    const stat = dvpStat(row, marketKey);
+    if (stat == null || !Number.isFinite(stat) || !Number.isFinite(row.games) || row.games <= 0) continue;
+    const counting = marketKey === "rushing-yards" || marketKey === "receiving-yards" || marketKey === "receptions";
+    statSum += counting ? stat : stat * row.games;
+    gameSum += row.games;
+  }
+  if (gameSum <= 0) return null;
+  return statSum / gameSum;
 }
 
 export function statyxUsageFactor(slate: StatyxSlate, playerName: string, marketKey: string) {

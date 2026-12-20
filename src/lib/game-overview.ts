@@ -1,27 +1,21 @@
-import { applyPreferredBookToGames } from "./book-lines";
 import { findPlayerId, getPlayerGameLog } from "./espn";
 import { resolveHeadshot } from "./headshots";
 import { cached, nowIso } from "./http";
-import { LEAGUE_MAP } from "./leagues";
-import { getBoardWithLines } from "./lines";
-import { getStatyxSlate, mergeStatyxInjuries, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor, type StatyxSlate } from "./statyx";
+import { statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor, type StatyxSlate } from "./statyx";
 import { noVigPair } from "./odds";
 import { findGameFromMatchup } from "./pick-legs";
 import { looksLikeAltPropLine, shortPropMarket, signedLine } from "./pick-label";
-import { attachIndexQuotes, buildQuoteIndex, PROP_MODEL_VERSION } from "./prop-quotes";
+import { attachIndexQuotes, buildQuoteIndex, compactDigest, PROP_MODEL_VERSION } from "./prop-quotes";
 import { evaluateRowSides, resolvePropStat } from "./prop-evaluation";
-import { getProps, uniquePropRows } from "./props";
 import { loadSnapshot, snapshotLeague } from "./snapshot";
 import { deriveSignals, getSplits, matchSplitToGame } from "./splits";
 import { filterPropForBook, type PreferredBookId } from "./sportsbooks";
-import { getTeamSeasonResults, mapPool, type TeamResult } from "./team-results";
+import { mapPool, type TeamResult } from "./team-results";
 import {
   buildTrackRecord,
   clearProfileMemo,
   factorWhy,
-  fallbackAllowed,
   getLeagueInjuries,
-  leagueAverageAllowed,
   pointsAllowed,
   projectGame,
   scoreTeamValues,
@@ -31,12 +25,13 @@ import {
 import type { GameSharpContext } from "./model/sharp";
 import { rankInsightPicks } from "./insight-ranks";
 import { buildTotalHistory } from "./model/total-history";
-import { reconcileScoreboard } from "./scoreboard";
+import { presentProjection } from "./present-projection";
+import { buildInsightsLeagueContext } from "./insights-context";
+import { normalizeTeamAbbr } from "./hit-rates";
 import type {
   Game,
   GameLogEntry,
   GameOverviewCard,
-  GameProjection,
   GameOverviewPayload,
   LeagueId,
   OverviewPick,
@@ -114,13 +109,6 @@ function teamPick(
   };
 }
 
-
-function presentProjection(projection: GameProjection | null): GameProjection | null {
-  if (!projection) return null;
-  const margin = projection.awayMean != null && projection.homeMean != null ? projection.awayMean - projection.homeMean : null;
-  const displayed = reconcileScoreboard(projection.totalMean, margin);
-  return { ...projection, displayAway: displayed.away, displayHome: displayed.home, marginClamped: displayed.clamped };
-}
 
 function sampleWindow(total: number, requested: number) {
   if (total >= requested) return requested === 10 ? "Last 10" : `${requested} decided`;
@@ -494,11 +482,12 @@ function propPick(
   const stat = resolvePropStat(row.marketKey, row.market);
   if (!stat) return null;
   const unit = shortPropMarket(row.market, row.marketKey);
-  const opponentAbbr = row.teamHint && game.home.abbr === row.teamHint ? game.away.abbr : row.teamHint && game.away.abbr === row.teamHint ? game.home.abbr : "";
+  const teamHint = normalizeTeamAbbr(row.teamHint);
+  const opponentAbbr = teamHint && normalizeTeamAbbr(game.home.abbr) === teamHint ? normalizeTeamAbbr(game.away.abbr) : teamHint && normalizeTeamAbbr(game.away.abbr) === teamHint ? normalizeTeamAbbr(game.home.abbr) : "";
   const dvpAllowed = statyx && opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, row.position, row.marketKey) : null;
   const opponentAllowed = dvpAllowed ?? opponentAllowedForProp(game, row, awayAllowed, homeAllowed);
   const usageFactor = statyx ? statyxUsageFactor(statyx, row.playerName, row.marketKey) : null;
-  const dvpLeague = statyx ? statyxLeagueAllowed(statyx, row.marketKey) : null;
+  const dvpLeague = statyx ? statyxLeagueAllowed(statyx, row.marketKey, row.position) : null;
   const sides = evaluateRowSides(
     { ...row, espnPlayerId: playerId ?? row.espnPlayerId, eventId: row.eventId || game.id },
     {
@@ -528,8 +517,8 @@ function propPick(
   const underRates = underEval?.hitRates ?? null;
   const overWindow = overRates ? (overRates.l10.total >= MIN_SAMPLE ? overRates.l10 : overRates.season) : null;
   const underWindow = underRates ? (underRates.l10.total >= MIN_SAMPLE ? underRates.l10 : underRates.season) : null;
-  const overLabel = overRates ? overRates.l10.label ?? sampleWindow(overRates.l10.total, 10) : "Season";
-  const underLabel = underRates ? underRates.l10.label ?? sampleWindow(underRates.l10.total, 10) : "Season";
+  const overLabel = overEval?.sampleUsed === "season" ? "Season" : overRates ? overRates.l10.label ?? sampleWindow(overRates.l10.total, 10) : "Season";
+  const underLabel = underEval?.sampleUsed === "season" ? "Season" : underRates ? underRates.l10.label ?? sampleWindow(underRates.l10.total, 10) : "Season";
   if ((!overModel || overModel.blocked) && (!underModel || underModel.blocked)) return null;
   const over =
     overModel && !overModel.blocked && overLine != null && row.over.odds != null && overWindow?.pct != null
@@ -604,13 +593,6 @@ function propPick(
   return chosen;
 }
 
-async function propsForLeague(league: LeagueId, snapshotProps: PropRow[]) {
-  const markets = LEAGUE_MAP[league].propMarkets;
-  const groups = await Promise.all(markets.map((market) => getProps(league, market.key).catch(() => ({ rows: [] as PropRow[] }))));
-  const live = uniquePropRows(groups.flatMap((group) => group.rows));
-  return live.length ? live : snapshotProps;
-}
-
 function propsForBook(rows: PropRow[], bookId: PreferredBookId) {
   if (bookId === "all") return rows;
   return rows.map((row) => filterPropForBook(row, bookId)).filter((row): row is PropRow => Boolean(row));
@@ -625,46 +607,27 @@ type LeagueOverview = {
 async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Promise<LeagueOverview> {
   const snapshot = await loadSnapshot();
   const saved = snapshotLeague(snapshot, league);
-  let games: Game[] = [];
-  try {
-    const board = await getBoardWithLines(league);
-    if (league === "mlb" && board.offseason) return { cards: [], leftovers: [], results: new Map() };
-    games = board.games;
-  } catch {
-    games = saved?.games ?? [];
-  }
-  if (!games.length) games = saved?.games ?? [];
-  games = await applyPreferredBookToGames(league, games, bookId);
-  const slate = games
-    .filter((game) => game.statusState === "pre" || game.statusState === "in" || game.statusState === "post")
-    .sort((a, b) => {
-      const rank = (game: Game) => (game.statusState === "in" ? 0 : game.statusState === "pre" ? 1 : 2);
-      return rank(a) - rank(b) || new Date(a.startUtc).getTime() - new Date(b.startUtc).getTime();
-    })
-    .slice(0, 12);
+  const leagueContext = await buildInsightsLeagueContext(league, bookId);
+  if (league === "mlb" && !leagueContext.slate.length && !leagueContext.games.length) return { cards: [], leftovers: [], results: new Map() };
+  const slate = leagueContext.slate;
+  const props = leagueContext.props;
+  const mergedInjuries = leagueContext.mergedInjuries;
+  const statyx = leagueContext.statyx;
+  const seasonResults = leagueContext.seasonResults;
+  const results = leagueContext.allowanceResults;
+  const leagueAvg = leagueContext.leagueAvg;
 
-  const [splitsPayload, props, injuries, statyx] = await Promise.all([
-    getSplits(league).catch(() => ({ games: saved?.splits ?? [] })),
-    propsForLeague(league, saved?.props ?? []).catch(() => saved?.props ?? []),
-    getLeagueInjuries(league).catch(() => []),
-    getStatyxSlate(league),
-  ]);
-  const mergedInjuries = mergeStatyxInjuries(injuries, statyx.injuries);
+  const splitsPayload = await getSplits(league).catch(() => ({ games: saved?.splits ?? [] }));
   const splits = splitsPayload.games.length ? splitsPayload.games : saved?.splits ?? [];
 
-  const teamIds = [...new Set(slate.flatMap((game) => [game.away.id, game.home.id]).filter(Boolean))];
-  const resultRows = await mapPool(teamIds, 8, async (teamId) => [teamId, await getTeamSeasonResults(league, teamId).catch(() => [])] as const);
-  const seasonResults = new Map(resultRows);
-  const results = new Map([...seasonResults.entries()].map(([teamId, rows]) => [teamId, rows.slice(0, 10)] as const));
-  const leagueAvg = leagueAverageAllowed(results, fallbackAllowed(league));
-
-  const quoteIndex = buildQuoteIndex(props, { games: slate });
-  const indexedProps = attachIndexQuotes(props, quoteIndex);
-  const visibleProps = propsForBook(indexedProps, bookId);
-  const matchedProps = visibleProps.filter((row) => slate.some((game) => findGameFromMatchup([game], row.matchup)));
-  const playerNames = [...new Set(matchedProps.map((row) => row.playerName))];
+  const playerNames = [...new Set(props.map((row) => row.playerName))];
   const playerIds = await mapPool(playerNames, 6, async (name) => [name, await findPlayerId(league, name).catch(() => null)] as const);
   const idByName = new Map(playerIds);
+  const identified = props.map((row) => ({ ...row, espnPlayerId: row.espnPlayerId || idByName.get(row.playerName) || undefined }));
+  const quoteIndex = buildQuoteIndex(identified, { games: slate, snapshotAt: leagueContext.dataCutoff });
+  const indexedProps = attachIndexQuotes(identified, quoteIndex);
+  const visibleProps = propsForBook(indexedProps, bookId);
+  const matchedProps = visibleProps.filter((row) => slate.some((game) => findGameFromMatchup([game], row.matchup)));
   const uniqueIds = [...new Set(playerIds.map(([, id]) => id).filter((id): id is string => Boolean(id)))];
   const logs = await mapPool(uniqueIds, 6, async (id) => [id, await getPlayerGameLog(league, id).catch(() => null)] as const);
   const logById = new Map(logs);
@@ -691,10 +654,19 @@ async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Pro
     const ranked = [...teamPicks, ...propPicks].sort(
       (a, b) => b.compositeScore - a.compositeScore || (b.hitRate.pct ?? 0) - (a.hitRate.pct ?? 0) || b.hitRate.total - a.hitRate.total,
     );
+    const bookLabel = bookId === "all" ? game.odds?.provider || game.odds?.lineLabel || "all books" : bookId;
     cards.push({
       game,
       picks: ranked.slice(0, 4),
       projection: presentProjection(projectGame(game, awayResults, homeResults, context)),
+      context: {
+        modelName: "HoneyHive Insights",
+        modelVersion: "insights-v1",
+        eventId: game.id,
+        book: bookLabel,
+        dataCutoff: leagueContext.dataCutoff,
+        fingerprint: compactDigest([game.id, bookLabel, leagueContext.dataCutoff, leagueAvg, game.odds?.total ?? ""].join("|")),
+      },
     });
     leftovers.push(...ranked.slice(4));
   }

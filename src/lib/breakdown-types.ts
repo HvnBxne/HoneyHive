@@ -96,6 +96,14 @@ export type GameBreakdown = {
   injurySummary: string;
   schemeQueries: SchemeQuery[];
   props: BreakdownProp[];
+  context?: {
+    modelName: string;
+    modelVersion: string;
+    eventId: string;
+    book: string;
+    dataCutoff: string;
+    fingerprint: string;
+  };
 };
 
 export type BreakdownsPayload = {

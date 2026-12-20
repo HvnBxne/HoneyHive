@@ -85,7 +85,7 @@ export function evaluateOffer(offer: Offer | null, context: PropEvalContext): Ev
   const hitRates = computeHitRates(context.games, context.stat, offer.threshold, offer.side, context.opponentAbbr);
   const chosen = empiricalWindow(hitRates);
   const values = valuesFor(context.games, context.stat);
-  const sourceTimestamps = [context.game.startUtc, context.pairedCapturedAt].filter((value): value is string => Boolean(value));
+  const sourceTimestamps = [context.pairedCapturedAt].filter((value): value is string => Boolean(value));
   if (values.length < MIN_SAMPLE) {
     return {
       hitRates,
@@ -119,16 +119,67 @@ export function evaluateOffer(offer: Offer | null, context: PropEvalContext): Ev
     usageFactor: context.usageFactor,
   });
   const reference = scored.view.marketReference ?? "none";
+  const roleBlocked = /Starter role is unconfirmed|Fewer than 5 verified starts/.test(scored.view.eligibility);
   return {
     hitRates,
-    model: scored.view,
+    model: roleBlocked ? null : scored.view,
     sampleUsed: chosen.sampleUsed,
     marketReference: reference,
     pairedOdds: context.otherOdds ?? null,
     sourceTimestamps,
     snapshotId: context.snapshotId,
     modelVersion: context.modelVersion ?? PROP_MODEL_VERSION,
-    fallbackReason: reference === "paired" ? null : reference === "single_price_estimate" ? "single_price_estimate" : "unanchored",
+    fallbackReason: roleBlocked ? scored.view.eligibility : reference === "paired" ? null : reference === "single_price_estimate" ? "single_price_estimate" : "unanchored",
+  };
+}
+
+export function evaluateResearchLine(context: PropEvalContext, side: Side, line: number): Evaluation {
+  if (!finiteThreshold(line)) throw new RangeError("Invalid threshold");
+  const hitRates = computeHitRates(context.games, context.stat, line, side, context.opponentAbbr);
+  const chosen = empiricalWindow(hitRates);
+  const values = valuesFor(context.games, context.stat);
+  const base = {
+    hitRates,
+    sampleUsed: chosen.sampleUsed,
+    marketReference: "none" as const,
+    pairedOdds: null,
+    sourceTimestamps: [] as string[],
+    snapshotId: context.snapshotId,
+    modelVersion: context.modelVersion ?? PROP_MODEL_VERSION,
+  };
+  if (values.length < MIN_SAMPLE || chosen.window.total < MIN_SAMPLE) {
+    return { ...base, model: null, fallbackReason: "min_sample" };
+  }
+  const scored = scorePropModel({
+    league: context.league,
+    games: context.games,
+    values,
+    marketKey: context.marketKey,
+    line,
+    side,
+    empiricalPct: chosen.window.pct,
+    playerName: context.playerName,
+    game: context.game,
+    injuries: context.injuries,
+    opponentAllowed: context.opponentAllowed,
+    leagueAvgAllowed: context.leagueAvgAllowed,
+    memoKey: [context.memoKey, context.game.id, context.snapshotId, context.stat, "research", side, line].join("|"),
+    sideOdds: null,
+    otherOdds: null,
+    teamHint: context.teamHint,
+    usageFactor: context.usageFactor,
+  });
+  if (!scored.view.eligible) {
+    return { ...base, model: null, fallbackReason: "blocked" };
+  }
+  return {
+    ...base,
+    model: {
+      ...scored.view,
+      eligible: false,
+      eligibility: `Research only. No matching priced offer. ${scored.view.eligibility}`,
+    },
+    fallbackReason: "hypothetical",
   };
 }
 

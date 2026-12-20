@@ -10,7 +10,7 @@ import { choosePlayerStat, requestedStat, resolveRole, shortStatLabel, withDeriv
 import { getProps } from "./props";
 import { askCacheKey, HYPOTHETICAL_THRESHOLD, parsePlayerPropQuery, resolveTeamToken, routeAskIntent, summarizeLastFive, uniquePlayerMatch, usableStatMuse } from "./ask-prop";
 import { attachIndexQuotes, buildQuoteIndex, PROP_MODEL_VERSION } from "./prop-quotes";
-import { evaluateRowSides, offerFromRow } from "./prop-evaluation";
+import { evaluateResearchLine, evaluateRowSides, offerFromRow } from "./prop-evaluation";
 import { fallbackAllowed } from "./model/evaluate";
 import { getLeagueInjuries } from "./model/injuries";
 import { getStatyxSlate, mergeStatyxInjuries, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "./statyx";
@@ -214,8 +214,9 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
       ? await getProps(league, stat.marketKey).catch(() => ({ rows: [] as PropRow[] }))
       : { rows: [] as PropRow[] };
   const bookId = parseBookParam(intent.book);
-  const index = buildQuoteIndex(props.rows);
-  const indexed = attachIndexQuotes(props.rows, index);
+  const identified = props.rows.map((row) => ({ ...row, espnPlayerId: row.espnPlayerId || (normalizeName(row.playerName) === normalizeName(playerName) ? playerId : row.espnPlayerId) }));
+  const index = buildQuoteIndex(identified);
+  const indexed = attachIndexQuotes(identified, index);
   const liveRaw = indexed.find((row) => normalizeName(row.playerName) === normalizeName(playerName) && (!stat.marketKey || row.marketKey === stat.marketKey));
   const live = liveRaw ? filterPropForBook(liveRaw, bookId) ?? liveRaw : null;
   const askedSide = intent.isProp || /\bunder\b/i.test(question) ? intent.side : "over";
@@ -263,7 +264,7 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
         game: stubGame,
         injuries: mergeStatyxInjuries(injuries, statyx.injuries),
         opponentAllowed: opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, position ?? log.player.position, live.marketKey) : null,
-        leagueAvgAllowed: statyxLeagueAllowed(statyx, live.marketKey) ?? fallbackAllowed(league),
+        leagueAvgAllowed: statyxLeagueAllowed(statyx, live.marketKey, position ?? log.player.position) ?? fallbackAllowed(league),
         opponentAbbr: opponentAbbr || undefined,
         teamHint: log.player.team,
         usageFactor: statyxUsageFactor(statyx, playerName, live.marketKey),
@@ -276,6 +277,40 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
     const offer = offerFromRow({ ...live, espnPlayerId: playerId, eventId: live.eventId || matchedGame?.id }, askedSide, board?.games);
     modelHit = offer ? sides[askedSide]?.model?.hitProbability ?? null : null;
     usedBook = offer?.book ?? usedBook;
+  } else if (hypothetical && line != null) {
+    const research = evaluateResearchLine(
+      {
+        league,
+        games,
+        stat: resolvedStat,
+        marketKey: stat.marketKey ?? resolvedStat,
+        playerName,
+        game: {
+          id: playerId,
+          league,
+          name: playerName,
+          shortName: playerName,
+          startUtc: new Date().toISOString(),
+          status: "",
+          statusState: "pre",
+          statusDetail: "",
+          completed: false,
+          home: { id: "", abbr: "", name: "", shortName: "" },
+          away: { id: "", abbr: "", name: "", shortName: "" },
+          provenance: { kind: "MODEL", source: "HoneyHive" },
+        },
+        injuries: [],
+        opponentAllowed: null,
+        leagueAvgAllowed: fallbackAllowed(league),
+        opponentAbbr: opponentAbbr || undefined,
+        teamHint: log.player.team,
+        memoKey: `prop:${league}:${playerId}:${resolvedStat}`,
+      },
+      askedSide,
+      line,
+    );
+    modelHit = research.model?.hitProbability ?? null;
+    usedBook = null;
   }
   const windowLabel = limit === 99 ? "this season" : `the last ${Math.min(limit, table.values.length || limit)} games`;
   const splitLabel = homeOnly ? " at home" : awayOnly ? " on the road" : "";
@@ -294,8 +329,8 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
   const lineText =
     line == null
       ? "No live prop line is posted right now."
-      : hypothetical
-        ? `${HYPOTHETICAL_THRESHOLD}: ${askedSide} ${line} ${stat.label} is not a live posted price, so there is no live price or priced edge. ${playerName} hit that side in ${rates?.l10.hits ?? 0} of ${rates?.l10.total ?? 0} decided games (${sampleLabel}).${h2hText}`
+        : hypothetical
+        ? `Research only. ${HYPOTHETICAL_THRESHOLD}: ${askedSide} ${line} ${stat.label} is not a live posted price, so there is no live price or priced edge. ${playerName} hit that side in ${rates?.l10.hits ?? 0} of ${rates?.l10.total ?? 0} decided games (${sampleLabel}).${modelHit == null ? "" : ` The research hit chance is ${fmt(modelHit)}%.`}${h2hText}`
         : `The live line is ${askedSide} ${line} ${stat.label}${usedBook ? ` at ${usedBook}` : ""}. ${playerName} hit the ${askedSide} in ${rates?.l10.hits ?? 0} of ${rates?.l10.total ?? 0} decided games (${sampleLabel})${modelHit == null ? "" : `, and the model hit chance is ${fmt(modelHit)}%`}.${h2hText}`;
   return nowAnswer(
     league,
@@ -600,8 +635,11 @@ async function answerProps(league: LeagueId, question: string, hits: AskAnswer["
     ? { stat: requested.stat, label: requested.label, marketKey: requested.marketKey }
     : detectStat(league, question);
   const props = await getProps(league, market.marketKey).catch(() => ({ rows: [] as PropRow[] }));
-  const index = buildQuoteIndex(props.rows);
-  const indexed = attachIndexQuotes(props.rows, index);
+  const identifiedBoard = await Promise.all(
+    props.rows.map(async (row) => ({ ...row, espnPlayerId: row.espnPlayerId || (await findPlayerId(league, row.playerName).catch(() => null)) || undefined })),
+  );
+  const index = buildQuoteIndex(identifiedBoard);
+  const indexed = attachIndexQuotes(identifiedBoard, index);
   const sample = indexed.slice(0, 10);
   const scored = [];
   const [board, injuries, statyx] = await Promise.all([
@@ -642,7 +680,7 @@ async function answerProps(league: LeagueId, question: string, hits: AskAnswer["
         game: stubGame,
         injuries: mergeStatyxInjuries(injuries, statyx.injuries),
         opponentAllowed: null,
-        leagueAvgAllowed: statyxLeagueAllowed(statyx, row.marketKey) ?? fallbackAllowed(league),
+        leagueAvgAllowed: statyxLeagueAllowed(statyx, row.marketKey, row.position) ?? fallbackAllowed(league),
         teamHint: row.teamHint ?? undefined,
         usageFactor: statyxUsageFactor(statyx, row.playerName, row.marketKey),
         snapshotId: index.snapshotId,
