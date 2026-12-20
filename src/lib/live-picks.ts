@@ -5,7 +5,7 @@ import { LEAGUE_MAP, MARKET_STAT } from "./leagues";
 import { enrichGameLines } from "./lines";
 import { findGameFromMatchup } from "./pick-legs";
 import { shortPropMarket } from "./pick-label";
-import { getProps } from "./props";
+import { getProps, uniquePropRows } from "./props";
 import { getSplits, matchSplitToGame } from "./splits";
 import type { Game, LeagueId, LiveGameCard, LivePick, LivePicksPayload, PropRow, SplitGame } from "./types";
 
@@ -307,7 +307,7 @@ function propPicks(game: Game, rows: PropRow[], players: LiveSummary["players"],
 async function propsForLeague(league: LeagueId) {
   const markets = LEAGUE_MAP[league].propMarkets;
   const groups = await Promise.all(markets.map((market) => getProps(league, market.key).catch(() => ({ rows: [] as PropRow[] }))));
-  return groups.flatMap((group) => group.rows);
+  return uniquePropRows(groups.flatMap((group) => group.rows));
 }
 
 function nextKickoff(games: Game[]) {

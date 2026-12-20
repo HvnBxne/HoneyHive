@@ -8,7 +8,7 @@ import { getBoardWithLines } from "./lines";
 import { noVigPair } from "./odds";
 import { findGameFromMatchup } from "./pick-legs";
 import { looksLikeAltPropLine, shortPropMarket, signedLine } from "./pick-label";
-import { getProps } from "./props";
+import { getProps, uniquePropRows } from "./props";
 import { loadSnapshot, snapshotLeague } from "./snapshot";
 import { deriveSignals, getSplits, matchSplitToGame } from "./splits";
 import { filterPropForBook, type PreferredBookId } from "./sportsbooks";
@@ -603,7 +603,7 @@ function propPick(
 async function propsForLeague(league: LeagueId, snapshotProps: PropRow[]) {
   const markets = LEAGUE_MAP[league].propMarkets;
   const groups = await Promise.all(markets.map((market) => getProps(league, market.key).catch(() => ({ rows: [] as PropRow[] }))));
-  const live = groups.flatMap((group) => group.rows);
+  const live = uniquePropRows(groups.flatMap((group) => group.rows));
   return live.length ? live : snapshotProps;
 }
 

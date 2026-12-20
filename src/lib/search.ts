@@ -1,7 +1,7 @@
 import { gameSearchBlob, getMlbResearchSlate, getScoreboard, getTeams, searchPlayers } from "./espn";
 import { LEAGUES } from "./leagues";
 import { normalizeName } from "./http";
-import { getProps } from "./props";
+import { getProps, uniquePropRows } from "./props";
 import type { LeagueId, SearchHit } from "./types";
 
 export async function searchAll(query: string, league?: LeagueId): Promise<SearchHit[]> {
@@ -87,7 +87,7 @@ export async function searchAll(query: string, league?: LeagueId): Promise<Searc
     for (const meta of leagues) {
       try {
         const groups = await Promise.all(meta.propMarkets.map((market) => getProps(meta.id, market.key).catch(() => ({ rows: [] }))));
-        for (const prop of groups.flatMap((group) => group.rows)) {
+        for (const prop of uniquePropRows(groups.flatMap((group) => group.rows))) {
           if (normalizeName(prop.playerName).includes(q) || normalizeName(prop.matchup ?? "").includes(q)) {
             const matched = players.find(
               (player) => player.league === meta.id && normalizeName(player.name) === normalizeName(prop.playerName),

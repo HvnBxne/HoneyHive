@@ -142,6 +142,18 @@ function dedupePrimary(rows: PropRow[]) {
   return [...seen.values()];
 }
 
+export function uniquePropRows(rows: PropRow[]) {
+  const seen = new Set<string>();
+  const unique: PropRow[] = [];
+  for (const row of rows) {
+    const key = `${normalizeName(row.playerName)}:${row.marketKey}:${(row.matchup ?? "").toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(row);
+  }
+  return unique;
+}
+
 function mergePropRows(primary: PropRow[], extra: PropRow[]) {
   const merged = new Map<string, PropRow>();
   for (const row of [...dedupePrimary(primary), ...extra]) {
@@ -174,7 +186,7 @@ async function loadPropMarket(league: LeagueId, marketKey: string) {
   const meta = LEAGUE_MAP[league];
   if (marketKey === "all") {
     const groups = await Promise.all(meta.propMarkets.map((market) => getProps(league, market.key)));
-    const rows = groups.flatMap((group) => group.rows);
+    const rows = uniquePropRows(groups.flatMap((group) => group.rows));
     return {
       rows,
       fetchedAt: nowIso(),
