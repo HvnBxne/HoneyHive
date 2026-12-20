@@ -21,7 +21,7 @@ import { SportsbookFilter } from "@/components/SportsbookFilter";
 import { api } from "@/lib/client";
 import { isPregameLocked } from "@/lib/game-lock";
 import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
-import { blendedHitProbability, modelHitProbability, projectDistribution } from "@/lib/model/distribution";
+import { marketReferenceLabel } from "@/lib/prop-quotes";
 import { findGameFromMatchup } from "@/lib/pick-legs";
 import { fullPropMarket, shortPropMarket, statDisplayLabel } from "@/lib/pick-label";
 import { shortStatLabel } from "@/lib/player-stats";
@@ -40,6 +40,13 @@ type Payload = {
   liveProp: PropRow | null;
   gamesToday: Game[];
   model?: PropModelView | null;
+  side?: "over" | "under";
+  sampleUsed?: "l10" | "season" | null;
+  marketReference?: "paired" | "single_price_estimate" | "none";
+  sides?: {
+    over?: { model?: PropModelView | null; hitRates?: ReturnType<typeof computeHitRates> | null; sampleUsed?: "l10" | "season" | null; marketReference?: "paired" | "single_price_estimate" | "none" } | null;
+    under?: { model?: PropModelView | null; hitRates?: ReturnType<typeof computeHitRates> | null; sampleUsed?: "l10" | "season" | null; marketReference?: "paired" | "single_price_estimate" | "none" } | null;
+  };
 };
 
 function PropDetailInner() {
@@ -48,8 +55,8 @@ function PropDetailInner() {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState("");
   const [stat, setStat] = useState(search.get("stat") || "");
-  const [line, setLine] = useState(Number(search.get("line") || 0));
-  const [side, setSide] = useState<"over" | "under">("over");
+  const [line, setLine] = useState(search.get("line") ? Number(search.get("line")) : Number.NaN);
+  const [side, setSide] = useState<"over" | "under">(search.get("side") === "under" ? "under" : "over");
   const [split, setSplit] = useState<"all" | "home" | "away" | "h2h">("all");
   const [windowSize, setWindowSize] = useState(10);
   const book = usePreferredBook();
@@ -61,13 +68,14 @@ function PropDetailInner() {
       name: search.get("name") || "",
       stat: search.get("stat") || "",
       line: search.get("line") || "",
+      side: search.get("side") || "",
     });
     api<Payload>(`/api/player?${qs.toString()}${bookQuery(book)}`)
       .then((payload) => {
         setData(payload);
         setStat(payload.stat);
-        setLine(payload.line ?? 0);
-        setSide("over");
+        setLine(payload.line ?? Number.NaN);
+        setSide(payload.side === "under" || search.get("side") === "under" ? "under" : "over");
       })
       .catch((err) => setError(err.message));
   }, [params.league, params.id, search, book]);
@@ -85,26 +93,24 @@ function PropDetailInner() {
   }, [data, split, windowSize]);
 
   const rates = useMemo(() => {
-    if (!data || !line) return null;
+    if (!data || !Number.isFinite(line)) return null;
     return computeHitRates(data.games, stat, line, side);
   }, [data, stat, line, side]);
 
   const stats = useMemo(() => seriesStats(valuesFor(filteredGames, stat)), [filteredGames, stat]);
+  const selectedEval = data?.sides?.[side] ?? null;
   const projection = useMemo(() => {
-    if (!data || !line) return null;
-    const dist = projectDistribution(valuesFor(data.games, stat).slice(0, 10));
-    if (!dist) return null;
-    const empirical = rates?.l10.pct ?? rates?.season.pct ?? null;
-    const hitProbability = blendedHitProbability(empirical, modelHitProbability(dist, line, side));
+    const model = selectedEval?.model ?? (data?.side === side ? data.model : null);
+    if (!model) return null;
     return {
-      mean: dist.mean,
-      median: dist.median,
-      p10: dist.p10,
-      p90: dist.p90,
-      hitProbability,
-      sample: dist.sample,
+      mean: model.mean,
+      median: model.median,
+      p10: model.p10,
+      p90: model.p90,
+      hitProbability: model.hitProbability,
+      sample: model.sample,
     };
-  }, [data, stat, line, side, rates]);
+  }, [data, selectedEval, side]);
 
   if (error) return <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">Live data unavailable. {error}</div>;
   if (!data) return <div className="text-sm text-muted">Loading player research…</div>;
@@ -255,7 +261,16 @@ function PropDetailInner() {
               {n === 99 ? "Season" : `Last ${n}`}
             </button>
           ))}
-          <button type="button" onClick={() => setSide(side === "over" ? "under" : "over")} className="rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-muted">
+          <button
+            type="button"
+            onClick={() => {
+              const next = side === "over" ? "under" : "over";
+              setSide(next);
+              const posted = next === "under" ? data.liveProp?.under.line : data.liveProp?.over.line;
+              if (posted != null) setLine(posted);
+            }}
+            className="rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-muted"
+          >
             Side: {side}
           </button>
         </div>
@@ -268,18 +283,20 @@ function PropDetailInner() {
             min={Math.floor(min - 2)}
             max={Math.ceil(max + 2)}
             step={0.5}
-            value={line}
+            value={Number.isFinite(line) ? line : 0}
             onChange={(e) => setLine(Number(e.target.value))}
             className="mt-2 w-full accent-[#F5B301]"
           />
           <div className="text-sm">
-            Line {line} · Avg {stats.average?.toFixed(1) ?? "—"} · Median {stats.median ?? "—"}
+            Line {Number.isFinite(line) ? line : "—"} · Avg {stats.average?.toFixed(1) ?? "—"} · Median {stats.median ?? "—"}
           </div>
-          <ModelStrip projection={projection} kind="prop" compositeScore={data.model?.compositeScore} />
-          {data.model && (
+          <ModelStrip projection={projection} kind="prop" compositeScore={(selectedEval?.model ?? data.model)?.compositeScore} />
+          {(selectedEval?.model ?? data.model) && (
             <p className="mt-2 text-xs text-muted">
-              {data.model.eligibility} {data.model.availability}
-              {!data.model.eligible ? " This player stays off Top Plays until the workload or injury gate clears." : ""}
+              {(selectedEval?.model ?? data.model)?.eligibility} {(selectedEval?.model ?? data.model)?.availability}
+              {selectedEval?.marketReference || data.marketReference ? ` · ${marketReferenceLabel(selectedEval?.marketReference ?? data.marketReference)}` : ""}
+              {(selectedEval?.sampleUsed ?? data.sampleUsed) ? ` · ${(selectedEval?.sampleUsed ?? data.sampleUsed) === "l10" ? "Last 10 window" : "Season window"}` : ""}
+              {!(selectedEval?.model ?? data.model)?.eligible ? " This player stays off Top Plays until the workload or injury gate clears." : ""}
             </p>
           )}
         </div>

@@ -3,9 +3,14 @@ import test from "node:test";
 import { buildTotalHistory } from "../src/lib/model/total-history.ts";
 import { clearDistributionMemo, projectDistribution } from "../src/lib/model/distribution.ts";
 import { reconcileScoreboard } from "../src/lib/scoreboard.ts";
-import { evaluateQuotedSide, oppositeQuote, pairedOtherOdds, quotesFromRow } from "../src/lib/prop-quotes.ts";
+import { buildQuoteIndex, evaluateQuotedSide, oppositeQuote, pairedOtherOdds, quotesFromRow } from "../src/lib/prop-quotes.ts";
 import { computeHitRates, normalizeTeamAbbr, valuesFor, windowHits } from "../src/lib/hit-rates.ts";
 import { noVigPair } from "../src/lib/odds.ts";
+import { evaluateRowSides, legacySideFields } from "../src/lib/prop-evaluation.ts";
+import { filterPropForBook } from "../src/lib/sportsbooks.ts";
+import { askCacheKey, parsePlayerPropQuery, resolveTeamToken, routeAskIntent, summarizeLastFive, uniquePlayerMatch, usableStatMuse, HYPOTHETICAL_THRESHOLD } from "../src/lib/ask-prop.ts";
+import { mergeAskAnswers } from "../src/lib/search-engine.ts";
+import { compareProjections } from "../src/lib/breakdown-adjust.ts";
 
 function row(eventId, date, teamScore, oppScore, oppId, oppAbbr) {
   return { eventId, date, teamScore, oppScore, home: false, neutral: false, oppId, oppAbbr };
@@ -246,4 +251,278 @@ test("pushes, zeroes, negatives, aliases, and unequal lines", () => {
     { line: 31.5, odds: -115, book: "DraftKings" },
   );
   assert.equal(pairedOtherOdds(unequal, "over"), null);
+
+  const bothPush = windowHits([10, 20, 30], 20, "under", 10);
+  assert.equal(bothPush.hits, 1);
+  assert.equal(bothPush.total, 2);
+  assert.equal(bothPush.pushes, 1);
+  const allPush = windowHits([20, 20], 20, "over", 10);
+  assert.equal(allPush.total, 0);
+  assert.equal(allPush.pct, null);
+  assert.equal(normalizeTeamAbbr("WSH"), "WSH");
+});
+
+function logsFrom(values, stat, extras = {}) {
+  return values.map((value, index) => ({
+    eventId: `g${index + 1}`,
+    date: `2026-12-${String(18 - index).padStart(2, "0")}`,
+    opponent: extras.opponent ?? "Lions",
+    opponentAbbr: extras.opponentAbbr ?? "DET",
+    atVs: "vs",
+    home: true,
+    stats: { [stat]: value, receivingTargets: 8, rushingAttempts: 16, passingAttempts: 32 },
+  }));
+}
+
+function assertWindow(rates, expected) {
+  assert.equal(rates.l5.hits, expected[0]);
+  assert.equal(rates.l10.hits, expected[1]);
+  assert.equal(rates.season.hits, expected[2]);
+  assert.equal(rates.season.total, expected[3]);
+  assert.equal(rates.season.pct, expected[4]);
+  assert.equal(rates.season.pushes, expected[5]);
+}
+
+test("Week 15 exact selection history", () => {
+  const jefferson = logsFrom([80, 70, 60, 50, 100, 40, 45, 55, 65, 75, 85, 120, 90.5], "receivingYards");
+  assertWindow(computeHitRates(jefferson, "receivingYards", 90.5, "under", "DET"), [4, 9, 10, 12, 83.3, 1]);
+
+  const goffUnder = logsFrom([286, 258, 313, 279, 303, 220, 210, 250, 260, 270, 200, 280, 290, 239.5], "passingYards");
+  assertWindow(computeHitRates(goffUnder, "passingYards", 239.5, "under", "MIN"), [0, 2, 3, 13, 23.1, 1]);
+
+  const goffOver = logsFrom([286, 258, 313, 279, 303, 240, 250, 245, 200, 180, 260, 235, 170], "passingYards");
+  assertWindow(computeHitRates(goffOver, "passingYards", 231.5, "over", "MIN"), [5, 8, 10, 13, 76.9, 0]);
+
+  const brownUnder = logsFrom([40, 50, 45, 70, 30, 48, 52, 41, 80, 44, 90, 42, 100], "rushingYards");
+  assertWindow(computeHitRates(brownUnder, "rushingYards", 56.5, "under"), [4, 8, 9, 13, 69.2, 0]);
+  assertWindow(computeHitRates(brownUnder, "rushingYards", 56.5, "over"), [1, 2, 4, 13, 30.8, 0]);
+
+  const brownAlt = logsFrom([40, 50, 45, 70, 30, 48, 52, 41, 80, 44, 90, 56, 100], "rushingYards");
+  assertWindow(computeHitRates(brownAlt, "rushingYards", 55.5, "over"), [1, 2, 5, 13, 38.5, 0]);
+});
+
+function stubGame() {
+  return {
+    id: "401873138",
+    league: "nfl",
+    name: "DET @ MIN",
+    shortName: "DET @ MIN",
+    startUtc: "2026-12-21T01:20:00Z",
+    status: "",
+    statusState: "pre",
+    statusDetail: "",
+    completed: false,
+    home: { id: "16", abbr: "MIN", name: "Vikings", shortName: "Vikings" },
+    away: { id: "8", abbr: "DET", name: "Lions", shortName: "Lions" },
+    provenance: { kind: "MODEL", source: "HoneyHive" },
+  };
+}
+
+test("Under-only rows bind to Under model and hit rates", () => {
+  const games = logsFrom([80, 70, 60, 50, 100, 40, 45, 55, 65, 75, 85, 120, 90.5], "receivingYards");
+  const row = {
+    id: "jeff-under",
+    eventId: "401873138",
+    league: "nfl",
+    playerName: "Justin Jefferson",
+    espnPlayerId: "jj",
+    matchup: "DET @ MIN",
+    market: "Receiving Yards",
+    marketKey: "receiving-yards",
+    over: { line: null, odds: null, book: null },
+    under: { line: 90.5, odds: -110, book: "DraftKings" },
+    provenance: { kind: "LIVE", source: "ScoresAndOdds", fetchedAt: "2026-12-20T12:00:00Z" },
+  };
+  const sides = evaluateRowSides(row, {
+    league: "nfl",
+    games,
+    stat: "receivingYards",
+    marketKey: "receiving-yards",
+    playerName: "Justin Jefferson",
+    game: stubGame(),
+    injuries: [],
+    opponentAllowed: 220,
+    leagueAvgAllowed: 220,
+    opponentAbbr: "DET",
+  });
+  assert.equal(sides.over, null);
+  assert.equal(sides.under.hitRates.l5.hits, 4);
+  assert.equal(sides.under.hitRates.season.pct, 83.3);
+  const legacy = legacySideFields(row, sides);
+  assert.equal(legacy.side, "under");
+  assert.equal(legacy.hitRates.l5.hits, 4);
+  assert.equal(legacy.model?.hitProbability, sides.under.model?.hitProbability);
+
+  const goffGames = logsFrom([286, 258, 313, 279, 303, 220, 210, 250, 260, 270, 200, 280, 290, 239.5], "passingYards");
+  const goff = {
+    ...row,
+    id: "goff-under",
+    playerName: "Jared Goff",
+    espnPlayerId: "jg",
+    market: "Passing Yards",
+    marketKey: "passing-yards",
+    under: { line: 239.5, odds: -115, book: "DraftKings" },
+  };
+  const goffSides = evaluateRowSides(goff, {
+    league: "nfl",
+    games: goffGames,
+    stat: "passingYards",
+    marketKey: "passing-yards",
+    playerName: "Jared Goff",
+    game: stubGame(),
+    injuries: [],
+    opponentAllowed: 220,
+    leagueAvgAllowed: 220,
+  });
+  assert.equal(goffSides.over, null);
+  assert.equal(goffSides.under.hitRates.l5.hits, 0);
+  assert.equal(legacySideFields(goff, goffSides).hitRates.l10.hits, 2);
+});
+
+function rawOffer(id, over, under, extra = {}) {
+  return {
+    id,
+    eventId: extra.eventId ?? "evt-meyers",
+    league: "nfl",
+    playerName: extra.playerName ?? "Jakobi Meyers",
+    espnPlayerId: extra.espnPlayerId ?? "jm",
+    matchup: extra.matchup ?? "LV @ NE",
+    market: "Receiving Yards",
+    marketKey: extra.marketKey ?? "receiving-yards",
+    over,
+    under,
+    provenance: { kind: "LIVE", source: extra.source ?? "ScoresAndOdds", fetchedAt: extra.fetchedAt ?? "2026-12-20T12:00:00Z" },
+    ...extra.row,
+  };
+}
+
+function snapshotModel(rows, book, modelPct, snapshotAt = "2026-12-20T12:00:00Z") {
+  const index = buildQuoteIndex(rows, { snapshotAt });
+  const visible = (book === "all" ? rows : rows.map((row) => filterPropForBook(row, book)).filter(Boolean));
+  const offer = visible.find((row) => row.over.line === 29.5 && row.over.odds === -113);
+  const other = offer ? pairedOtherOdds(offer, "over", index) : null;
+  return { index, other, anchored: evaluateQuotedSide(modelPct, offer?.over.odds ?? null, other, 0.08) };
+}
+
+test("raw-row quote pairing stays independent of sportsbook filters", () => {
+  const empty = { line: null, odds: null, book: null };
+  const over = rawOffer("sao-over", { line: 29.5, odds: -113, book: "DraftKings" }, empty, { source: "ScoresAndOdds" });
+  const under = rawOffer("an-under", empty, { line: 29.5, odds: -111, book: "DraftKings" }, { source: "ActionNetwork" });
+  const mgm = rawOffer("mgm-alt", empty, { line: 31.5, odds: -115, book: "BetMGM" }, { source: "ActionNetwork" });
+  const rows = [over, under, mgm];
+  for (const book of ["all", "draftkings"]) {
+    const paired = snapshotModel(rows, book, 88.8);
+    assert.equal(paired.other, -111);
+    assert.equal(Math.round(paired.anchored.fairP * 1e6) / 1e4, 50.2106);
+    assert.equal(paired.anchored.probability, 58.2);
+    assert.equal(paired.anchored.reference, "paired");
+  }
+  const reversed = snapshotModel([mgm, under, over], "all", 88.8);
+  assert.equal(reversed.anchored.probability, 58.2);
+  const warm = snapshotModel(rows, "draftkings", 88.8);
+  assert.equal(warm.anchored.probability, snapshotModel(rows, "draftkings", 88.8).anchored.probability);
+
+  const noUnder = snapshotModel([over, mgm], "all", 88.8);
+  const noUnderDk = snapshotModel([over, mgm], "draftkings", 88.8);
+  assert.equal(noUnder.other, null);
+  assert.equal(noUnder.anchored.probability, 59);
+  assert.equal(noUnder.anchored.reference, "single_price_estimate");
+  assert.equal(noUnderDk.anchored.probability, 59);
+  assert.equal(noUnderDk.anchored.reference, "single_price_estimate");
+
+  const likely = evaluateQuotedSide(67.6, -113, -113, 0.08);
+  assert.equal(likely.probability, 58);
+  assert.equal(likely.reference, "paired");
+
+  const otherEvent = rawOffer("other-event", empty, { line: 29.5, odds: -111, book: "DraftKings" }, { eventId: "other" });
+  const otherPlayer = rawOffer("other-player", empty, { line: 29.5, odds: -111, book: "DraftKings" }, { espnPlayerId: "zz", playerName: "Other" });
+  const otherBook = rawOffer("other-book", empty, { line: 29.5, odds: -111, book: "FanDuel" });
+  const otherLine = rawOffer("other-line", empty, { line: 30.5, odds: -111, book: "DraftKings" });
+  const stale = rawOffer("stale", empty, { line: 29.5, odds: -111, book: "DraftKings" }, { fetchedAt: "2026-12-18T12:00:00Z" });
+  for (const bad of [otherEvent, otherPlayer, otherBook, otherLine, stale]) {
+    assert.equal(snapshotModel([over, bad], "all", 88.8).other, null);
+  }
+});
+
+test("Ask HoneyHive parsing, routing, and merge guards", () => {
+  const jefferson = parsePlayerPropQuery("Justin Jefferson under 90.5 receiving yards vs Lions");
+  assert.equal(jefferson.player, "Justin Jefferson");
+  assert.equal(jefferson.side, "under");
+  assert.equal(jefferson.threshold, 90.5);
+  assert.equal(jefferson.stat, "receivingYards");
+  assert.equal(resolveTeamToken(jefferson.opponent), "DET");
+  assert.equal(routeAskIntent("Justin Jefferson under 90.5 receiving yards vs Lions").route, "player-prop");
+
+  const brown = parsePlayerPropQuery("Chase Brown under 56.5 rushing yards");
+  assert.equal(brown.player, "Chase Brown");
+  assert.equal(brown.threshold, 56.5);
+  assert.equal(brown.stat, "rushingYards");
+  assert.equal(routeAskIntent("Chase Brown under 56.5 rushing yards").route, "player-prop");
+
+  const goff = routeAskIntent("Jared Goff last 5 games");
+  assert.equal(goff.route, "player");
+  assert.equal(goff.lastFive, true);
+  const lastFive = summarizeLastFive([286, 258, 313, 279, 303]);
+  assert.equal(lastFive.total, 1439);
+  assert.equal(Math.round(lastFive.average * 10) / 10, 287.8);
+
+  assert.equal(routeAskIntent("Lions vs Vikings").route, "matchup");
+  assert.equal(routeAskIntent("Lions record").route, "team");
+  assert.equal(resolveTeamToken("Lions"), "DET");
+
+  const missingPrice = parsePlayerPropQuery("Justin Jefferson under 90.5 receiving yards");
+  assert.equal(missingPrice.threshold, 90.5);
+  assert.equal(HYPOTHETICAL_THRESHOLD, "Hypothetical threshold");
+
+  assert.equal(uniquePlayerMatch([], "Nobody").status, "missing");
+  assert.equal(uniquePlayerMatch([{ id: "1", name: "Josh Allen" }, { id: "2", name: "Keenan Allen" }], "Allen").status, "ambiguous");
+
+  const honey = {
+    league: "nfl",
+    question: "Justin Jefferson under 90.5 receiving yards vs Lions",
+    source: "honeyhive",
+    provenance: { kind: "LIVE", source: "HoneyHive" },
+    answer: "Justin Jefferson under 90.5",
+    columns: [{ key: "yds", label: "YDS" }],
+    rows: [{ id: "1", label: "Justin Jefferson", kind: "player", cells: { yds: "80" } }],
+    hits: [],
+  };
+  const blank = {
+    ...honey,
+    source: "statmuse",
+    answer: "",
+    rows: [{ id: "t", label: "Lions", kind: "team", cells: { w: "—", l: "" } }],
+  };
+  assert.equal(usableStatMuse(blank, honey.question), false);
+  assert.equal(mergeAskAnswers(blank, honey).answer, honey.answer);
+  assert.equal(mergeAskAnswers(null, honey).answer, honey.answer);
+
+  const keyA = askCacheKey({ league: "nfl", question: honey.question, quoteFingerprint: "dk-90.5-under", snapshotId: "snap-1" });
+  const keyB = askCacheKey({ league: "nfl", question: honey.question, quoteFingerprint: "dk-90.5-under", snapshotId: "snap-1" });
+  assert.equal(keyA, keyB);
+  assert.match(keyA, /90.5/);
+});
+
+test("Breakdowns vs Insights comparison uses away-home margin", () => {
+  const opposite = compareProjections({ away: 25.5, home: 16.1 }, { away: 16.0, home: 23.6 });
+  assert.equal(opposite.marginA, 9.4);
+  assert.equal(opposite.marginB, -7.6);
+  assert.equal(opposite.disagreement, 17);
+  assert.equal(opposite.totalDiff, 2);
+  assert.equal(opposite.oppositeWinner, true);
+
+  const same = compareProjections({ away: 24, home: 20 }, { away: 22, home: 19 });
+  assert.equal(same.oppositeWinner, false);
+  assert.equal(same.tie, false);
+
+  const tie = compareProjections({ away: 21, home: 21 }, { away: 20, home: 18 });
+  assert.equal(tie.tie, true);
+
+  assert.equal(compareProjections(null, { away: 16, home: 23.6 }), null);
+  assert.equal(compareProjections({ away: 25.5, home: null }, { away: 16, home: 23.6 }), null);
+
+  const reversed = compareProjections({ away: 16.1, home: 25.5 }, { away: 23.6, home: 16.0 });
+  assert.equal(reversed.marginA, -9.4);
+  assert.equal(reversed.marginB, 7.6);
+  assert.equal(reversed.oppositeWinner, true);
 });

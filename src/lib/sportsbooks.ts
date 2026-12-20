@@ -70,6 +70,15 @@ function normalizeBook(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
+export function canonicalSportsbookId(raw?: string | null) {
+  if (!raw) return "";
+  for (const book of PREFERRED_BOOKS) {
+    if (book.id === "all") continue;
+    if (bookNameMatches(raw, book.id)) return book.id;
+  }
+  return normalizeBook(raw);
+}
+
 export function bookNameMatches(raw: string | null | undefined, bookId: PreferredBookId) {
   if (bookId === "all") return true;
   if (!raw) return false;

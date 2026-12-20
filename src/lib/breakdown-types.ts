@@ -72,7 +72,22 @@ export type GameBreakdown = {
     winProbHome: number | null;
     winProbAway: number | null;
     explanation: string;
+    marketWeight?: number;
+    seasonalWeight?: number;
+    fallback?: string | null;
   };
+  insights?: {
+    awayScore: number | null;
+    homeScore: number | null;
+  } | null;
+  comparison?: {
+    marginA: number;
+    marginB: number;
+    disagreement: number;
+    totalDiff: number;
+    oppositeWinner: boolean;
+    tie: boolean;
+  } | null;
   coaching: {
     away: CoachingSide;
     home: CoachingSide;

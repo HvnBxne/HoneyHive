@@ -14,12 +14,13 @@ import { formatWhen } from "@/lib/client";
 import { americanToImplied, formatOdds } from "@/lib/http";
 import { findGameFromMatchup } from "@/lib/pick-legs";
 import { shortPropMarket, signedLine } from "@/lib/pick-label";
+import { propSideView, type SidedPropRow } from "@/lib/prop-side";
 import { uniqueSignals } from "@/lib/signal-utils";
 import type { ParlayLeg } from "@/lib/parlay";
-import type { Game, HitRates, LiveGameCard, LivePick, OverviewPick, PropModelView, PropRow, SplitGame, SplitSignal } from "@/lib/types";
+import type { Game, LiveGameCard, LivePick, OverviewPick, SplitGame, SplitSignal } from "@/lib/types";
 
 type GameRow = Game & { split?: SplitGame | null; signals?: SplitSignal[] };
-type PropHitRow = PropRow & { hitRates?: HitRates | null; model?: PropModelView | null };
+type PropHitRow = SidedPropRow;
 
 type LegCard = {
   key: string;
@@ -177,25 +178,19 @@ function marketLegs(game: GameRow): LegCard[] {
 }
 
 function propHit(row: PropHitRow, side: "over" | "under") {
-  const model = row.model?.hitProbability;
-  const historical = row.hitRates?.l10.pct ?? row.hitRates?.season.pct ?? null;
-  if (side === "over") {
-    if (typeof model === "number" && Number.isFinite(model)) return { hit: model, hitLabel: "Model Hit Chance" };
-    if (historical != null) return { hit: historical, hitLabel: "Hit" };
-  } else if (historical != null) {
-    return { hit: Math.round((100 - historical) * 10) / 10, hitLabel: "Hit" };
-  } else if (typeof model === "number" && Number.isFinite(model)) {
-    return { hit: Math.round((100 - model) * 10) / 10, hitLabel: "Model Hit Chance" };
-  }
+  const view = propSideView(row, side);
+  const model = view.model?.hitProbability;
+  const historical = view.hitRates?.l10.pct ?? view.hitRates?.season.pct ?? null;
+  if (typeof model === "number" && Number.isFinite(model)) return { hit: model, hitLabel: "Model Hit Chance" };
+  if (historical != null) return { hit: historical, hitLabel: "Hit" };
   return { hit: null as number | null, hitLabel: "Hit" };
 }
 
 function propWhy(row: PropHitRow, side: "over" | "under", line: number) {
-  const window = row.hitRates?.l10;
+  const window = propSideView(row, side).hitRates?.l10;
   if (window && window.total > 0 && window.pct != null) {
     if (side === "over") return `${row.playerName} cleared ${line} in ${window.hits} of the last ${window.total} games.`;
-    const unders = window.total - window.hits;
-    return `${row.playerName} stayed under ${line} in ${unders} of the last ${window.total} games.`;
+    return `${row.playerName} stayed under ${line} in ${window.hits} of the last ${window.total} games.`;
   }
   return `${row.playerName} has a posted ${row.market} line of ${line}.`;
 }

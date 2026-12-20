@@ -223,8 +223,24 @@ export function GameBreakdownCard({
               Win chance {item.away.abbr} {item.projection.winProbAway}% · {item.home.abbr} {item.projection.winProbHome}%
             </div>
           ) : null}
+          {item.projection.marketWeight != null ? (
+            <div className="text-muted">
+              Market {Math.round((item.projection.marketWeight ?? 0) * 100)}% · Seasonal {Math.round((item.projection.seasonalWeight ?? 0) * 100)}%
+              {item.projection.fallback ? ` · ${item.projection.fallback.replaceAll("_", " ")}` : ""}
+            </div>
+          ) : null}
         </div>
       </div>
+      {item.comparison && item.insights ? (
+        <div className="mt-2 rounded-xl bg-surface-2 px-3 py-2 text-xs text-muted">
+          Insights {item.away.abbr} {score(item.insights.awayScore)} · {item.home.abbr} {score(item.insights.homeScore)}
+          {" · "}
+          Breakdowns margin {signed(item.comparison.marginB)} vs Insights {signed(item.comparison.marginA)}
+          {" · "}
+          disagreement {item.comparison.disagreement.toFixed(1)} · total diff {item.comparison.totalDiff.toFixed(1)}
+          {item.comparison.tie ? " · tie" : item.comparison.oppositeWinner ? " · opposite projected winner" : " · same projected winner"}
+        </div>
+      ) : null}
 
       <button
         type="button"

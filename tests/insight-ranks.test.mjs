@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rankInsightPicks } from "../src/lib/insight-ranks.ts";
+import { expectedValue, modelEdge, modelHitRate, rankInsightPicks } from "../src/lib/insight-ranks.ts";
 
 function pick(id, hit, odds, pct = 50, total = 10, score = 50) {
   return {
@@ -59,4 +59,38 @@ test("highest value ranks by expected value and skips spotlight unless the pool 
 
   const small = rankInsightPicks(pool.slice(0, 3));
   assert.equal(small.valuePlays.some((row) => small.spotlight.some((spot) => spot.id === row.id)), true);
+});
+
+test("strict model EV math and ranking guards", () => {
+  const even = pick("even", 60, -150);
+  assert.equal(expectedValue(even), 0);
+  assert.equal(modelEdge(even), 0);
+
+  const dog = pick("dog", 55, 100);
+  assert.equal(expectedValue(dog), 0.1);
+
+  const pushed = { ...pick("push", 55, 100), pushProb: 0.1 };
+  assert.equal(Math.round(expectedValue(pushed) * 100) / 100, 0.09);
+
+  assert.equal(expectedValue(pick("missing", 55, null)), null);
+  assert.equal(expectedValue(pick("zero", 55, 0)), null);
+  assert.equal(expectedValue({ ...pick("bad", 55, -110), odds: Number.NaN }), null);
+
+  const blocked = { ...pick("blocked", 70, -110), availability: "Out" };
+  assert.equal(expectedValue(blocked), null);
+  assert.equal(rankInsightPicks([blocked, pick("ok", 61, -110)]).spotlight.some((row) => row.id === "blocked"), false);
+
+  const historyOnly = { ...pick("history", 0, 150, 100, 10), projection: null };
+  assert.equal(modelHitRate(historyOnly), null);
+  assert.equal(expectedValue(historyOnly), null);
+  assert.equal(rankInsightPicks([historyOnly]).valuePlays.length, 0);
+
+  const zero = pick("zero-model", 0, -110);
+  assert.equal(modelHitRate(zero), 0);
+
+  const anytime = { ...pick("atd", 40, 200), statType: "anytimeTouchdowns", playerId: "p1", line: 0.5 };
+  const passing = { ...pick("ptd", 62, -120), statType: "passingTouchdowns", playerId: "p1", line: 1.5 };
+  const ranked = rankInsightPicks([anytime, passing, pick("other", 58, -110)]);
+  assert.equal(ranked.spotlight.some((row) => row.id === "atd"), true);
+  assert.equal(ranked.spotlight.some((row) => row.id === "ptd"), true);
 });

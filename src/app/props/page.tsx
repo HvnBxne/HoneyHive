@@ -23,8 +23,9 @@ import { MissingBookNote } from "@/components/SportsbookFilter";
 import { gameForMatchup, lockedGameForMatchup } from "@/lib/game-lock";
 import { MARKET_STAT } from "@/lib/leagues";
 import { looksLikeAltPropLine, shortPropMarket } from "@/lib/pick-label";
+import { propRowSide, propSideView, type SidedPropRow } from "@/lib/prop-side";
 import { positionMatchesFilter } from "@/lib/player-stats";
-import type { Game, HitRates, LeagueId, PropModelView, PropRow } from "@/lib/types";
+import type { Game, LeagueId } from "@/lib/types";
 
 const MARKETS: Record<LeagueId, { key: string; label: string }[]> = {
   nfl: [
@@ -56,7 +57,7 @@ const MARKETS: Record<LeagueId, { key: string; label: string }[]> = {
   ],
 };
 
-type Row = PropRow & { hitRates?: HitRates | null; espnPlayerId?: string; stat?: string; model?: PropModelView | null };
+type Row = SidedPropRow & { espnPlayerId?: string; stat?: string };
 
 type PropSort = "default" | "hit" | "edge" | "odds";
 
@@ -70,16 +71,22 @@ const POSITIONS: Record<LeagueId, string[]> = {
 const SORTS: { key: PropSort; label: string }[] = [
   { key: "default", label: "Default" },
   { key: "hit", label: "Highest Hit Chance" },
-  { key: "edge", label: "Highest Edge" },
+  { key: "edge", label: "Highest Composite Score" },
   { key: "odds", label: "Best Odds" },
 ];
 
-function touchdownHitNote(row: Row) {
-  const window = row.hitRates?.l10;
+function selectedSide(row: Row, chosen?: "over" | "under") {
+  if (chosen === "under" && (row.under.line != null || row.sides?.under)) return "under";
+  if (chosen === "over" && (row.over.line != null || row.sides?.over)) return "over";
+  return propRowSide(row);
+}
+
+function touchdownHitNote(row: Row, side: "over" | "under" = propRowSide(row)) {
+  const window = propSideView(row, side).hitRates?.l10;
   if (!window || window.total <= 0) return null;
   if (row.marketKey === "touchdowns") return `Scored a TD in ${window.hits} of last ${window.total}`;
   if (row.marketKey === "passing-tds") {
-    const line = row.over.line ?? row.under.line;
+    const line = side === "over" ? row.over.line : row.under.line;
     if (line == null) return null;
     return `${Math.floor(line) + 1}+ Pass TDs in ${window.hits} of last ${window.total}`;
   }
@@ -88,13 +95,31 @@ function touchdownHitNote(row: Row) {
 
 function propSelection(row: Row, side: "over" | "under") {
   if (row.marketKey === "touchdowns") return "Anytime TD";
-  const line = side === "over" ? (row.over.line ?? row.under.line) : (row.under.line ?? row.over.line);
+  const line = side === "over" ? row.over.line : row.under.line;
   const unit = shortPropMarket(row.market, row.marketKey);
   return `${side === "over" ? "Over" : "Under"} ${line ?? ""} ${unit}`.trim();
 }
 
+function propHref(row: Row, side: "over" | "under", matched: Game | null) {
+  if (!row.espnPlayerId) return `/props?league=${row.league}&q=${encodeURIComponent(row.playerName)}`;
+  const offer = side === "over" ? row.over : row.under;
+  const params = new URLSearchParams({
+    stat: row.stat ?? "",
+    line: offer.line == null ? "" : String(offer.line),
+    side,
+    name: row.playerName,
+    book: offer.book ?? "",
+    odds: offer.odds == null ? "" : String(offer.odds),
+    event: matched?.id ?? row.eventId ?? "",
+    player: row.espnPlayerId,
+    period: "game",
+    market: row.marketKey,
+  });
+  return `/props/${row.league}/${row.espnPlayerId}?${params.toString()}`;
+}
+
 function propLeg(row: Row, side: "over" | "under", href: string, matched: Game | null): ParlayLeg {
-  const line = side === "over" ? (row.over.line ?? row.under.line) : (row.under.line ?? row.over.line);
+  const line = side === "over" ? row.over.line : row.under.line;
   const odds = side === "over" ? row.over.odds : row.under.odds;
   const book = side === "over" ? row.over.book : row.under.book;
   return {
@@ -149,18 +174,19 @@ function PropSideTiles({
   );
 }
 
-function historicalHitRate(row: Row) {
-  return row.hitRates?.l10.pct ?? row.hitRates?.season.pct ?? row.hitRates?.l20.pct ?? row.hitRates?.l5.pct ?? null;
+function historicalHitRate(row: Row, side: "over" | "under" = propRowSide(row)) {
+  const rates = propSideView(row, side).hitRates;
+  return rates?.l10.pct ?? rates?.season.pct ?? rates?.l20.pct ?? rates?.l5.pct ?? null;
 }
 
-function hitChance(row: Row) {
-  const model = row.model?.hitProbability;
+function hitChance(row: Row, side: "over" | "under" = propRowSide(row)) {
+  const model = propSideView(row, side).model?.hitProbability;
   if (typeof model === "number" && Number.isFinite(model)) return model;
-  return historicalHitRate(row);
+  return null;
 }
 
-function edgeRank(row: Row) {
-  const score = row.model?.compositeScore;
+function edgeRank(row: Row, side: "over" | "under" = propRowSide(row)) {
+  const score = propSideView(row, side).model?.compositeScore;
   return typeof score === "number" && Number.isFinite(score) ? score : null;
 }
 
@@ -180,17 +206,45 @@ function compareDesc(left: number | null, right: number | null) {
   return b - a;
 }
 
-function sortPropRows(rows: Row[], sort: PropSort) {
+function sortPropRows(rows: Row[], sort: PropSort, sides: Record<string, "over" | "under">) {
   if (sort === "default") return rows;
   return [...rows].sort((a, b) => {
+    const sideA = selectedSide(a, sides[a.id]);
+    const sideB = selectedSide(b, sides[b.id]);
     if (sort === "hit") {
-      return compareDesc(hitChance(a), hitChance(b)) || compareDesc(edgeRank(a), edgeRank(b));
+      return compareDesc(hitChance(a, sideA), hitChance(b, sideB)) || compareDesc(edgeRank(a, sideA), edgeRank(b, sideB));
     }
     if (sort === "edge") {
-      return compareDesc(edgeRank(a), edgeRank(b)) || compareDesc(hitChance(a), hitChance(b));
+      return compareDesc(edgeRank(a, sideA), edgeRank(b, sideB)) || compareDesc(hitChance(a, sideA), hitChance(b, sideB));
     }
-    return compareDesc(bestPayout(a), bestPayout(b)) || compareDesc(hitChance(a), hitChance(b));
+    return compareDesc(bestPayout(a), bestPayout(b)) || compareDesc(hitChance(a, sideA), hitChance(b, sideB));
   });
+}
+
+function SideAnalyticsToggle({
+  row,
+  side,
+  onChange,
+}: {
+  row: Row;
+  side: "over" | "under";
+  onChange: (side: "over" | "under") => void;
+}) {
+  if (row.over.line == null || row.under.line == null) return null;
+  return (
+    <div className="mt-1 flex gap-1">
+      {(["over", "under"] as const).map((item) => (
+        <button
+          key={item}
+          type="button"
+          onClick={() => onChange(item)}
+          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${side === item ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
+        >
+          {item === "over" ? "Over" : "Under"} analytics
+        </button>
+      ))}
+    </div>
+  );
 }
 
 function PropsInner() {
@@ -200,6 +254,7 @@ function PropsInner() {
   const [q, setQ] = useState(params.get("q") || "");
   const [sort, setSort] = useState<PropSort>("default");
   const [position, setPosition] = useState("All");
+  const [analyticsSides, setAnalyticsSides] = useState<Record<string, "over" | "under">>({});
   const book = usePreferredBook();
   useEffect(() => {
     noteSport(league);
@@ -216,7 +271,7 @@ function PropsInner() {
     () => rows.filter((row) => positionMatchesFilter(league, row.position, activePosition)),
     [rows, league, activePosition],
   );
-  const sortedRows = useMemo(() => sortPropRows(positionedRows, sort), [positionedRows, sort]);
+  const sortedRows = useMemo(() => sortPropRows(positionedRows, sort, analyticsSides), [positionedRows, sort, analyticsSides]);
   const board = useLoad(`prop-locks:${league}`, () => api<{ games: Game[] }>(`/api/scoreboard?league=${league}`));
   const games = board.data?.games ?? [];
   const unavailable = data?.unavailable ?? error ?? null;
@@ -346,12 +401,12 @@ function PropsInner() {
       )}
       <div className="grid gap-3 md:hidden">
         {sortedRows.map((row) => {
-          const href = row.espnPlayerId
-            ? `/props/${row.league}/${row.espnPlayerId}?stat=${encodeURIComponent(row.stat ?? "")}&line=${row.over.line ?? row.under.line ?? ""}&name=${encodeURIComponent(row.playerName)}`
-            : `/props?league=${row.league}&q=${encodeURIComponent(row.playerName)}`;
+          const side = selectedSide(row, analyticsSides[row.id]);
+          const view = propSideView(row, side);
           const matched = gameForMatchup(games, row.matchup);
+          const href = propHref(row, side, matched);
           const locked = lockedGameForMatchup(games, row.matchup);
-          const tdNote = touchdownHitNote(row);
+          const tdNote = touchdownHitNote(row, side);
           return (
             <article key={row.id} className="rounded-2xl border border-white/5 bg-surface p-3">
               <Link href={href} className="inline-flex items-center gap-2 font-semibold tracking-tight hover:text-gold">
@@ -363,20 +418,27 @@ function PropsInner() {
                 {row.matchup} · {row.market}
               </div>
               {tdNote && <div className="mt-1 text-[11px] text-honey">{tdNote}</div>}
-              {row.model && row.model.sample >= 5 && (
+              <SideAnalyticsToggle row={row} side={side} onChange={(next) => setAnalyticsSides((prev) => ({ ...prev, [row.id]: next }))} />
+              {view.model && view.model.sample >= 5 && (
                 <div className="mt-1 text-[11px] tabular-nums text-muted">
-                  Model hit {row.model.hitProbability}% · Score {row.model.compositeScore}
+                  {view.side === "under" ? "Under" : "Over"} model hit {view.model.hitProbability}% · Score {view.model.compositeScore} · {view.marketReferenceLabel}
+                  {view.sampleUsed ? ` · ${view.sampleUsed === "l10" ? "Last 10" : "Season"}` : ""}
+                </div>
+              )}
+              {!view.model && view.hitRates && (
+                <div className="mt-1 text-[11px] text-muted">
+                  Historical {view.side === "under" ? "Under" : "Over"} hit rate {historicalHitRate(row, side) == null ? "—" : `${historicalHitRate(row, side)}%`}
                 </div>
               )}
               <div className="mt-2">
                 <PropSideTiles row={row} href={href} matched={matched} locked={locked} />
               </div>
               <div className="mt-2 grid grid-cols-5 gap-1">
-                <HitPill label="L5" window={row.hitRates?.l5} />
-                <HitPill label="L10" window={row.hitRates?.l10} />
-                <HitPill label="L20" window={row.hitRates?.l20} />
-                <HitPill label="Season" window={row.hitRates?.season} />
-                <HitPill label="H2H" window={row.hitRates?.h2h} />
+                <HitPill label="L5" window={view.hitRates?.l5} />
+                <HitPill label="L10" window={view.hitRates?.l10} />
+                <HitPill label="L20" window={view.hitRates?.l20} />
+                <HitPill label="Season" window={view.hitRates?.season} />
+                <HitPill label="H2H" window={view.hitRates?.h2h} />
               </div>
             </article>
           );
@@ -409,12 +471,12 @@ function PropsInner() {
           </thead>
           <tbody>
             {sortedRows.map((row) => {
-              const href = row.espnPlayerId
-                ? `/props/${row.league}/${row.espnPlayerId}?stat=${encodeURIComponent(row.stat ?? "")}&line=${row.over.line ?? row.under.line ?? ""}&name=${encodeURIComponent(row.playerName)}`
-                : `/props?league=${row.league}&q=${encodeURIComponent(row.playerName)}`;
+              const side = selectedSide(row, analyticsSides[row.id]);
+              const view = propSideView(row, side);
               const matched = gameForMatchup(games, row.matchup);
+              const href = propHref(row, side, matched);
               const locked = lockedGameForMatchup(games, row.matchup);
-              const tdNote = touchdownHitNote(row);
+              const tdNote = touchdownHitNote(row, side);
               return (
                 <tr key={row.id} className="border-t border-white/5 bg-surface">
                   <td className="px-3 py-3">
@@ -427,13 +489,15 @@ function PropsInner() {
                       {row.matchup} · {row.market}
                     </div>
                     {tdNote && <div className="mt-1 text-[11px] text-honey">{tdNote}</div>}
+                    <SideAnalyticsToggle row={row} side={side} onChange={(next) => setAnalyticsSides((prev) => ({ ...prev, [row.id]: next }))} />
                     {looksLikeAltPropLine(row.over.line, row.under.line) && (
                       <div className="mt-1 text-[11px] text-muted">One side looks like an alternate line, so the model uses the main number only.</div>
                     )}
-                    {row.model && row.model.sample >= 5 && (
+                    {view.model && view.model.sample >= 5 && (
                       <div className="mt-1 text-[11px] text-muted">
-                        Mean {row.model.mean} · Median {row.model.median} · Middle 80% {row.model.p10}–{row.model.p90} · Model hit {row.model.hitProbability}% · Score {row.model.compositeScore}
-                        {!row.model.eligible ? " · Below the workload or injury gate" : ""}
+                        {view.side === "under" ? "Under" : "Over"} · Mean {view.model.mean} · Median {view.model.median} · Middle 80% {view.model.p10}–{view.model.p90} · Model hit {view.model.hitProbability}% · Score {view.model.compositeScore} · {view.marketReferenceLabel}
+                        {view.sampleUsed ? ` · ${view.sampleUsed === "l10" ? "Last 10 window" : "Season window"}` : ""}
+                        {!view.model.eligible ? " · Below the workload or injury gate" : ""}
                       </div>
                     )}
                     <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -451,11 +515,11 @@ function PropsInner() {
                   <td className="px-3 py-3 text-xs">
                     <PropSideTiles row={row} href={href} matched={matched} locked={locked} />
                   </td>
-                  <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.l5} /></td>
-                  <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.l10} /></td>
-                  <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.l20} /></td>
-                  <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.season} /></td>
-                  <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.h2h} /></td>
+                  <td className="px-3 py-2"><HitPill label="" window={view.hitRates?.l5} /></td>
+                  <td className="px-3 py-2"><HitPill label="" window={view.hitRates?.l10} /></td>
+                  <td className="px-3 py-2"><HitPill label="" window={view.hitRates?.l20} /></td>
+                  <td className="px-3 py-2"><HitPill label="" window={view.hitRates?.season} /></td>
+                  <td className="px-3 py-2"><HitPill label="" window={view.hitRates?.h2h} /></td>
                 </tr>
               );
             })}

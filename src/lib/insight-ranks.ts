@@ -1,27 +1,56 @@
-import { americanToImplied } from "./http";
 import type { OverviewPick } from "./types";
 
 const SPOTLIGHT_LIMIT = 8;
 const VALUE_LIMIT = 8;
 const SMALL_POOL = 8;
 
+export function decimalOdds(american: number) {
+  return american > 0 ? 1 + american / 100 : 1 + 100 / Math.abs(american);
+}
+
 export function modelHitRate(pick: OverviewPick) {
   const model = pick.projection?.hitProbability;
-  if (typeof model === "number" && Number.isFinite(model)) return model;
-  return pick.hitRate.pct;
+  if (typeof model !== "number" || !Number.isFinite(model) || model < 0 || model > 100) return null;
+  return model;
+}
+
+function validOdds(odds: number | null | undefined): odds is number {
+  return odds != null && Number.isFinite(odds) && odds !== 0;
+}
+
+function blockedPick(pick: OverviewPick) {
+  return /(?:^|\b)(out|injured reserve|inactive|blocked|suspended)\b/i.test(pick.availability ?? "");
+}
+
+function marketKey(pick: OverviewPick) {
+  const stat = (pick.statType ?? "").toLowerCase();
+  if (stat === "anytimetouchdowns" || stat === "touchdowns") return "anytime-td";
+  if (stat === "passingtouchdowns" || stat === "passing-tds") return "passing-tds";
+  return stat || pick.kind;
+}
+
+function canonicalPickKey(pick: OverviewPick) {
+  return `${pick.eventId}|${pick.playerId ?? pick.playerName ?? pick.selection}|${marketKey(pick)}|${pick.side}|${pick.line ?? ""}`;
 }
 
 export function expectedValue(pick: OverviewPick) {
   const hit = modelHitRate(pick);
-  if (hit == null || pick.odds == null || !Number.isFinite(pick.odds) || pick.odds === 0) return null;
-  const decimal = pick.odds > 0 ? 1 + pick.odds / 100 : 1 + 100 / Math.abs(pick.odds);
-  return (hit / 100) * decimal - 1;
+  if (hit == null || !validOdds(pick.odds) || blockedPick(pick)) return null;
+  const p = hit / 100;
+  const payout = decimalOdds(pick.odds);
+  const raw = p * payout - 1;
+  const value = pick.pushProb != null ? (1 - pick.pushProb) * raw : raw;
+  if (pick.pushProb != null && (!Number.isFinite(pick.pushProb) || pick.pushProb < 0 || pick.pushProb >= 1)) return null;
+  const rounded = Math.round(value * 1e10) / 1e10;
+  return Object.is(rounded, -0) ? 0 : rounded;
 }
 
 export function modelEdge(pick: OverviewPick) {
   const hit = modelHitRate(pick);
-  if (hit == null || pick.odds == null || !Number.isFinite(pick.odds) || pick.odds === 0) return null;
-  return hit / 100 - americanToImplied(pick.odds);
+  if (hit == null || !validOdds(pick.odds) || blockedPick(pick)) return null;
+  const p = hit / 100;
+  const edge = Math.round(100 * (p - 1 / decimalOdds(pick.odds)) * 1e10) / 1e10;
+  return Object.is(edge, -0) ? 0 : edge;
 }
 
 function compareHit(a: OverviewPick, b: OverviewPick) {
@@ -44,11 +73,27 @@ function compareValue(a: OverviewPick, b: OverviewPick) {
   );
 }
 
+function dedupeProviders(picks: OverviewPick[]) {
+  const chosen = new Map<string, OverviewPick>();
+  for (const pick of picks) {
+    const key = canonicalPickKey(pick);
+    const prev = chosen.get(key);
+    if (!prev) {
+      chosen.set(key, pick);
+      continue;
+    }
+    chosen.set(key, compareValue(pick, prev) < 0 ? pick : prev);
+  }
+  return [...chosen.values()];
+}
+
 export function rankInsightPicks(picks: OverviewPick[]) {
-  const unique = [...new Map(picks.map((pick) => [pick.id, pick])).values()];
-  const spotlight = [...unique].sort(compareHit).slice(0, SPOTLIGHT_LIMIT);
+  const unique = dedupeProviders([...new Map(picks.map((pick) => [pick.id, pick])).values()]);
+  const modeled = unique.filter((pick) => modelHitRate(pick) != null && !blockedPick(pick));
+  const spotlight = [...modeled].sort(compareHit).slice(0, SPOTLIGHT_LIMIT);
   const spotlightIds = new Set(spotlight.map((pick) => pick.id));
-  const rankedValue = [...unique].sort(compareValue);
+  const priced = modeled.filter((pick) => expectedValue(pick) != null);
+  const rankedValue = [...priced].sort(compareValue);
   const distinct = rankedValue.filter((pick) => !spotlightIds.has(pick.id));
   const valueSource = unique.length <= SMALL_POOL ? rankedValue : distinct;
   return {

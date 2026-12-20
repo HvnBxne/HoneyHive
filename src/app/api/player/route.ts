@@ -3,11 +3,13 @@ import { jsonError, jsonOk } from "@/lib/api-response";
 import { getPlayerGameLog, getPlayerPosition, getScoreboard, getTeams } from "@/lib/espn";
 import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
 import { LEAGUE_MAP, MARKET_STAT, parseLeague } from "@/lib/leagues";
-import { fallbackAllowed, getLeagueInjuries, scorePropModel } from "@/lib/model";
+import { fallbackAllowed, getLeagueInjuries } from "@/lib/model";
 import { getStatyxSlate, mergeStatyxInjuries, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "@/lib/statyx";
 import { findGameFromMatchup } from "@/lib/pick-legs";
 import { getProps } from "@/lib/props";
 import { filterPropForBook, parseBookParam } from "@/lib/sportsbooks";
+import { attachIndexQuotes, buildQuoteIndex, PROP_MODEL_VERSION } from "@/lib/prop-quotes";
+import { evaluateRowSides, finiteThreshold, offerFromRow } from "@/lib/prop-evaluation";
 import { median } from "@/lib/http";
 import { choosePlayerStat, resolveRole, statAllowed, withDerivedStats } from "@/lib/player-stats";
 import { resolveStatKey } from "@/lib/pick-label";
@@ -26,6 +28,7 @@ export async function GET(request: NextRequest) {
   const season = request.nextUrl.searchParams.get("season") ?? undefined;
   if (!id) return jsonError({ error: "Missing player id" }, 400);
   const book = parseBookParam(request.nextUrl.searchParams.get("book"));
+  const requestedSide = request.nextUrl.searchParams.get("side") === "under" ? "under" : "over";
   try {
     const log = await getPlayerGameLog(league, id, season);
     const games = withDerivedStats(log.games);
@@ -34,17 +37,20 @@ export async function GET(request: NextRequest) {
     const chosen = choosePlayerStat(league, role, statParam ?? "", games);
     const requestedStat = resolveStatKey(statParam) ?? statParam;
     const defaultStat = requestedStat && statAllowed(role, requestedStat) ? requestedStat : chosen.stat;
-    let liveLine: number | null = lineParam ? Number(lineParam) : null;
+    let liveLine: number | null = lineParam != null && lineParam !== "" && Number.isFinite(Number(lineParam)) ? Number(lineParam) : null;
     let liveProp = null;
+    let quoteIndex = null as ReturnType<typeof buildQuoteIndex> | null;
     if (name) {
       const market = LEAGUE_MAP[league].propMarkets.find((item) => item.stat === defaultStat);
       if (market && statAllowed(role, market.stat)) {
         const props = await getProps(league, market.key);
-        const match = props.rows.find((r) => r.playerName.toLowerCase() === name.toLowerCase());
+        quoteIndex = buildQuoteIndex(props.rows);
+        const indexedRows = attachIndexQuotes(props.rows, quoteIndex);
+        const match = indexedRows.find((r) => r.playerName.toLowerCase() === name.toLowerCase());
         const filtered = match ? filterPropForBook(match, book) : null;
         if (filtered) {
           liveProp = filtered;
-          if (liveLine == null) liveLine = filtered.over.line ?? filtered.under.line;
+          if (liveLine == null) liveLine = requestedSide === "under" ? filtered.under.line : filtered.over.line;
         }
       }
     }
@@ -53,7 +59,7 @@ export async function GET(request: NextRequest) {
     const modelLine = median(values);
     const line = liveLine ?? modelLine;
     const opponentAbbr = request.nextUrl.searchParams.get("opp") ?? undefined;
-    const hitRates = line != null ? computeHitRates(games, statKey, line, "over", opponentAbbr) : null;
+    const side = requestedSide === "under" || (liveProp != null && liveProp.over.line == null && liveProp.under.line != null) ? "under" : "over";
     const [board, injuries, teams, statyx] = await Promise.all([
       getScoreboard(league).catch(() => null),
       getLeagueInjuries(league).catch(() => []),
@@ -82,16 +88,17 @@ export async function GET(request: NextRequest) {
         away: { id: "", abbr: "", name: "", shortName: "" },
         provenance: { kind: "MODEL", source: "HoneyHive" },
       } satisfies Game);
-    const model =
-      line != null
-        ? scorePropModel({
+    const evalRow = liveProp
+      ? { ...liveProp, espnPlayerId: id, playerName: name || log.player.name }
+      : null;
+    const sides = evalRow
+      ? evaluateRowSides(
+          evalRow,
+          {
             league,
             games,
-            values,
+            stat: statKey,
             marketKey: liveProp?.marketKey ?? defaultStat,
-            line,
-            side: "over",
-            empiricalPct: hitRates?.l10.pct ?? hitRates?.season.pct ?? null,
             playerName: name || log.player.name,
             game: stubGame,
             injuries: mergedInjuries,
@@ -99,16 +106,20 @@ export async function GET(request: NextRequest) {
               ? statyxOpponentAllowed(statyx, opponentAbbr, position ?? log.player.position, liveProp?.marketKey ?? defaultStat)
               : null,
             leagueAvgAllowed: statyxLeagueAllowed(statyx, liveProp?.marketKey ?? defaultStat) ?? fallbackAllowed(league),
-            memoKey: `prop:${league}:${id}:${defaultStat}`,
-            sideOdds: liveProp?.over.odds,
-            otherOdds:
-              liveProp?.over.line != null && liveProp?.under.line != null && liveProp.over.line === liveProp.under.line
-                ? liveProp.under.odds
-                : null,
+            opponentAbbr,
             teamHint: log.player.team,
             usageFactor: statyxUsageFactor(statyx, name || log.player.name, liveProp?.marketKey ?? defaultStat),
-          }).view
-        : null;
+            snapshotId: quoteIndex?.snapshotId,
+            modelVersion: PROP_MODEL_VERSION,
+            memoKey: `prop:${league}:${id}:${statKey}`,
+          },
+          quoteIndex ?? undefined,
+        )
+      : { over: null, under: null };
+    const selectedOffer = evalRow ? offerFromRow(evalRow, side) : null;
+    const selected = selectedOffer ? sides[side] : null;
+    const hitRates = selected?.hitRates ?? (finiteThreshold(line) ? computeHitRates(games, statKey, line, side, opponentAbbr) : null);
+    const model = selected?.model ?? null;
     return jsonOk(
       {
         player: { ...log.player, name: name || log.player.name, position: position ?? log.player.position, logo: teamRef?.logo, color: teamRef?.color, headshot: log.player.headshot },
@@ -124,6 +135,10 @@ export async function GET(request: NextRequest) {
             : { kind: "MODEL", source: "HoneyHive recent median", note: "No live prop line found; showing recent median as a reference line." },
         liveProp,
         hitRates,
+        side,
+        sides,
+        sampleUsed: selected?.sampleUsed ?? null,
+        marketReference: selected?.marketReference ?? "none",
         stats: seriesStats(values),
         model,
         marketStatMap: MARKET_STAT,

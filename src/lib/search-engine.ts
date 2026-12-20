@@ -5,10 +5,16 @@ import { cached, normalizeName } from "./http";
 import { LEAGUE_MAP } from "./leagues";
 import { getBoardWithLines } from "./lines";
 import { projectGame } from "./model/evaluate";
-import { modelHitProbability, projectDistribution } from "./model/distribution";
 import { findGameFromMatchup } from "./pick-legs";
 import { choosePlayerStat, requestedStat, resolveRole, shortStatLabel, withDerivedStats } from "./player-stats";
 import { getProps } from "./props";
+import { askCacheKey, HYPOTHETICAL_THRESHOLD, parsePlayerPropQuery, resolveTeamToken, routeAskIntent, summarizeLastFive, uniquePlayerMatch, usableStatMuse } from "./ask-prop";
+import { attachIndexQuotes, buildQuoteIndex, PROP_MODEL_VERSION } from "./prop-quotes";
+import { evaluateRowSides, offerFromRow } from "./prop-evaluation";
+import { fallbackAllowed } from "./model/evaluate";
+import { getLeagueInjuries } from "./model/injuries";
+import { getStatyxSlate, mergeStatyxInjuries, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "./statyx";
+import { filterPropForBook, parseBookParam } from "./sportsbooks";
 import { buildResearch } from "./research";
 import { searchAll } from "./search";
 import { getSplits } from "./splits";
@@ -164,47 +170,113 @@ function logRows(games: GameLogEntry[], stat: string, label: string, teams: Team
   };
 }
 
-async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer["hits"]): Promise<AskAnswer | null> {
-  const limit = windowSize(question);
-  const homeOnly = /\bhome\b/.test(normalizeName(question));
-  const awayOnly = /\baway\b|\broad\b/.test(normalizeName(question));
-  const cleaned = normalizeName(question)
+async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer["hits"], slate?: PropRow[]): Promise<AskAnswer | null> {
+  const intent = parsePlayerPropQuery(question);
+  const limit = intent.window ?? windowSize(question);
+  const homeOnly = intent.venue === "home" || /\bhome\b/.test(normalizeName(question));
+  const awayOnly = intent.venue === "away" || /\baway\b|\broad\b/.test(normalizeName(question));
+  const cleaned = (intent.player || normalizeName(question)
     .replace(/\blast \d+ games?\b/g, " ")
     .replace(/\b(home|away|road|season|games?|stats?|splits?)\b/g, " ")
     .replace(new RegExp(STAT_WORDS.flatMap((item) => item.keys).sort((a, b) => b.length - a.length).join("|"), "g"), " ")
-    .replace(/\b(nfl|nba|mlb|ncaaf|college football)\b/g, " ")
+    .replace(/\b(nfl|nba|mlb|ncaaf|college football)\b/g, " "))
     .trim();
   const searched = cleaned.length >= 2 ? await searchPlayers(cleaned, league).catch(() => []) : [];
+  const matched = uniquePlayerMatch(searched.map((player) => ({ id: player.id, name: player.name })), cleaned);
+  if (matched.status === "ambiguous") {
+    return nowAnswer(league, question, "HoneyHive search", `Several players match “${cleaned}”: ${matched.names.slice(0, 4).join(", ")}. Ask with the full player name.`, { hits });
+  }
   const playerHit = hits.find((hit) => hit.type === "player");
-  const playerId = searched[0]?.id ?? (playerHit?.type === "player" ? playerHit.id : null) ?? (cleaned ? await findPlayerId(league, cleaned) : null);
-  if (!playerId) return null;
+  const playerId = matched.id ?? (playerHit?.type === "player" ? playerHit.id : null) ?? (cleaned ? await findPlayerId(league, cleaned) : null);
+  if (!playerId) {
+    if (intent.isProp || intent.player) {
+      return nowAnswer(league, question, "HoneyHive search", `No unique player match for “${cleaned || question}”.`, { hits });
+    }
+    return null;
+  }
   const log = await getPlayerGameLog(league, playerId);
   const position = searched.find((player) => player.id === playerId)?.position ?? (await getPlayerPosition(league, playerId).catch(() => null));
   const games = withDerivedStats(log.games).filter((game) => (homeOnly ? game.home : awayOnly ? !game.home : true));
   const role = resolveRole(league, position, games);
-  const stat = choosePlayerStat(league, role, question, games);
+  const stat = intent.stat
+    ? { stat: intent.stat, label: intent.statLabel ?? intent.stat, marketKey: intent.market ?? undefined }
+    : choosePlayerStat(league, role, question, games);
   const teams = await getTeams(league).catch(() => [] as TeamRef[]);
   const resolvedStat = stat.stat;
   const table = logRows(games, resolvedStat, shortStatLabel(stat.label), teams, limit);
   const avg = table.values.length ? table.values.reduce((acc, value) => acc + value, 0) / table.values.length : null;
+  const lastFive = summarizeLastFive(valuesFor(games, resolvedStat));
   const playerName = /^\d+$/.test(log.player.name) ? searched[0]?.name || (playerHit?.type === "player" ? playerHit.title : "") || cleaned || log.player.name : log.player.name;
   const team = teams.find((item) => item.abbr === log.player.team);
-  const props = stat.marketKey ? await getProps(league, stat.marketKey).catch(() => ({ rows: [] as PropRow[] })) : { rows: [] as PropRow[] };
-  const live = props.rows.find((row) => normalizeName(row.playerName) === normalizeName(playerName));
-  const askedSide = /\bunder\b/i.test(question) ? "under" : "over";
-  const askedLineMatch = question.match(/\b(?:over|under)\s+(\d+(?:\.\d+)?)/i) ?? question.match(/\b(\d+(?:\.\d+)?)\s+(?:yards|yds|points|receptions|rebounds|assists)\b/i);
-  const askedLine = askedLineMatch ? Number(askedLineMatch[1]) : null;
-  const liveLine = askedSide === "under" ? live?.under.line ?? live?.over.line ?? null : live?.over.line ?? live?.under.line ?? null;
+  const props = slate
+    ? { rows: slate }
+    : stat.marketKey
+      ? await getProps(league, stat.marketKey).catch(() => ({ rows: [] as PropRow[] }))
+      : { rows: [] as PropRow[] };
+  const bookId = parseBookParam(intent.book);
+  const index = buildQuoteIndex(props.rows);
+  const indexed = attachIndexQuotes(props.rows, index);
+  const liveRaw = indexed.find((row) => normalizeName(row.playerName) === normalizeName(playerName) && (!stat.marketKey || row.marketKey === stat.marketKey));
+  const live = liveRaw ? filterPropForBook(liveRaw, bookId) ?? liveRaw : null;
+  const askedSide = intent.isProp || /\bunder\b/i.test(question) ? intent.side : "over";
+  const askedLine = intent.threshold;
+  const liveSide = live ? (askedSide === "under" ? live.under : live.over) : null;
+  const liveLine = liveSide?.line ?? null;
   const line = askedLine ?? liveLine;
-  const hypothetical = askedLine != null && (liveLine == null || Math.abs(askedLine - liveLine) > 0.001);
-  const opponentToken = question.match(/\b(?:vs\.?|versus|against)\s+([A-Za-z]{2,3})\b/i)?.[1];
-  const opponentAbbr = opponentToken ? normalizeTeamAbbr(opponentToken) : "";
+  const hypothetical = askedLine != null && (liveLine == null || Math.abs(askedLine - liveLine) > 0.001 || !liveSide?.odds || !liveSide.book);
+  const opponentAbbr = resolveTeamToken(intent.opponent, teams) ?? "";
   const opponentGames = opponentAbbr ? games.filter((game) => normalizeTeamAbbr(game.opponentAbbr) === opponentAbbr) : games;
   const h2hAmbiguous = Boolean(opponentAbbr && opponentGames.length === 0 && games.some((game) => !game.opponentAbbr));
-  const scoped = opponentAbbr && !h2hAmbiguous ? opponentGames : games;
+  const scoped = games;
   const rates = line == null ? null : computeHitRates(scoped, resolvedStat, line, askedSide, opponentAbbr || undefined);
-  const dist = projectDistribution(valuesFor(scoped, resolvedStat));
-  const modelHit = dist && line != null ? modelHitProbability(dist, line, askedSide) : null;
+  let modelHit: number | null = null;
+  let usedBook = liveSide?.book ?? null;
+  if (!hypothetical && live && liveLine != null) {
+    const [board, injuries, statyx] = await Promise.all([
+      getBoardWithLines(league).catch(() => null),
+      getLeagueInjuries(league).catch(() => []),
+      getStatyxSlate(league),
+    ]);
+    const matchedGame = findGameFromMatchup(board?.games ?? [], live.matchup);
+    const stubGame = matchedGame ?? {
+      id: live.eventId || live.id,
+      league,
+      name: live.matchup ?? playerName,
+      shortName: live.matchup ?? playerName,
+      startUtc: new Date().toISOString(),
+      status: "",
+      statusState: "pre" as const,
+      statusDetail: "",
+      completed: false,
+      home: { id: "", abbr: "", name: "", shortName: "" },
+      away: { id: "", abbr: "", name: "", shortName: "" },
+      provenance: { kind: "MODEL" as const, source: "HoneyHive" },
+    };
+    const sides = evaluateRowSides(
+      { ...live, espnPlayerId: playerId, eventId: live.eventId || matchedGame?.id },
+      {
+        league,
+        games,
+        stat: resolvedStat,
+        marketKey: live.marketKey,
+        playerName,
+        game: stubGame,
+        injuries: mergeStatyxInjuries(injuries, statyx.injuries),
+        opponentAllowed: opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, position ?? log.player.position, live.marketKey) : null,
+        leagueAvgAllowed: statyxLeagueAllowed(statyx, live.marketKey) ?? fallbackAllowed(league),
+        opponentAbbr: opponentAbbr || undefined,
+        teamHint: log.player.team,
+        usageFactor: statyxUsageFactor(statyx, playerName, live.marketKey),
+        snapshotId: index.snapshotId,
+        modelVersion: PROP_MODEL_VERSION,
+      },
+      index,
+      board?.games,
+    );
+    const offer = offerFromRow({ ...live, espnPlayerId: playerId, eventId: live.eventId || matchedGame?.id }, askedSide, board?.games);
+    modelHit = offer ? sides[askedSide]?.model?.hitProbability ?? null : null;
+    usedBook = offer?.book ?? usedBook;
+  }
   const windowLabel = limit === 99 ? "this season" : `the last ${Math.min(limit, table.values.length || limit)} games`;
   const splitLabel = homeOnly ? " at home" : awayOnly ? " on the road" : "";
   const seasonValues = games.map((game) => game.stats[resolvedStat]).filter((value): value is number => typeof value === "number");
@@ -218,19 +290,20 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
         ? ` Head-to-head vs ${opponentAbbr}: ${rates?.h2h.hits ?? 0}/${rates?.h2h.total ?? 0} decided from ${opponentGames.length} game${opponentGames.length === 1 ? "" : "s"}.`
         : ` Head-to-head vs ${opponentAbbr}: ${rates?.h2h.hits ?? 0}/${rates?.h2h.total ?? 0} decided.`
     : "";
+  const lastFiveText = lastFive.n ? ` Last 5 total ${fmt(lastFive.total)} and average ${fmt(lastFive.average ?? 0)}.` : "";
   const lineText =
     line == null
       ? "No live prop line is posted right now."
       : hypothetical
-        ? `Hypothetical ${askedSide} ${line} ${stat.label} is not a live posted price. ${playerName} hit that side in ${rates?.l10.hits ?? 0} of ${rates?.l10.total ?? 0} decided games (${sampleLabel}).${h2hText}`
-        : `The live line is ${line} ${stat.label}. ${playerName} hit the ${askedSide} in ${rates?.l10.hits ?? 0} of ${rates?.l10.total ?? 0} decided games (${sampleLabel})${modelHit == null ? "" : `, and the model hit chance is ${fmt(modelHit)}%`}.${h2hText}`;
+        ? `${HYPOTHETICAL_THRESHOLD}: ${askedSide} ${line} ${stat.label} is not a live posted price, so there is no live price or priced edge. ${playerName} hit that side in ${rates?.l10.hits ?? 0} of ${rates?.l10.total ?? 0} decided games (${sampleLabel}).${h2hText}`
+        : `The live line is ${askedSide} ${line} ${stat.label}${usedBook ? ` at ${usedBook}` : ""}. ${playerName} hit the ${askedSide} in ${rates?.l10.hits ?? 0} of ${rates?.l10.total ?? 0} decided games (${sampleLabel})${modelHit == null ? "" : `, and the model hit chance is ${fmt(modelHit)}%`}.${h2hText}`;
   return nowAnswer(
     league,
     question,
     "ESPN game log",
     avg == null
       ? `${playerName} does not have a recent ${stat.label} game log yet.`
-              : `${playerName} has averaged ${fmt(avg)} ${stat.label}${splitLabel} over ${windowLabel}.${seasonText} ${lineText}`,
+              : `${playerName} has ${fmt(table.values.reduce((acc, value) => acc + value, 0))} ${stat.label} and averaged ${fmt(avg)} ${stat.label}${splitLabel} over ${windowLabel}.${lastFiveText}${seasonText} ${lineText}`,
     {
       emblem: {
         name: playerName,
@@ -238,7 +311,7 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
         color: team?.color,
         image: log.player.headshot || resolveHeadshot(league, { playerId }),
       },
-      callout: rates?.l10.pct != null ? `Over hit rate ${fmt(rates.l10.pct)}% in the last 10` : undefined,
+      callout: rates?.l10.pct != null ? `${askedSide === "under" ? "Under" : "Over"} hit rate ${fmt(rates.l10.pct)}% in the last 10` : undefined,
       hits,
       columns: table.columns,
       rows: table.rows.map((row) => ({
@@ -527,8 +600,15 @@ async function answerProps(league: LeagueId, question: string, hits: AskAnswer["
     ? { stat: requested.stat, label: requested.label, marketKey: requested.marketKey }
     : detectStat(league, question);
   const props = await getProps(league, market.marketKey).catch(() => ({ rows: [] as PropRow[] }));
-  const sample = props.rows.slice(0, 10);
+  const index = buildQuoteIndex(props.rows);
+  const indexed = attachIndexQuotes(props.rows, index);
+  const sample = indexed.slice(0, 10);
   const scored = [];
+  const [board, injuries, statyx] = await Promise.all([
+    getBoardWithLines(league).catch(() => null),
+    getLeagueInjuries(league).catch(() => []),
+    getStatyxSlate(league),
+  ]);
   for (const row of sample) {
     const playerId = row.espnPlayerId ?? (await findPlayerId(league, row.playerName).catch(() => null));
     const sideKey = /\bunder\b/.test(text) ? "under" : "over";
@@ -536,9 +616,43 @@ async function answerProps(league: LeagueId, question: string, hits: AskAnswer["
     if (!playerId || line == null) continue;
     const log = await getPlayerGameLog(league, playerId).catch(() => null);
     if (!log) continue;
-    const rates = computeHitRates(log.games, market.stat, line, sideKey);
-    const dist = projectDistribution(valuesFor(log.games, market.stat));
-    const modelHit = dist ? modelHitProbability(dist, line, sideKey) : rates.l10.pct;
+    const matchedGame = findGameFromMatchup(board?.games ?? [], row.matchup);
+    const stubGame = matchedGame ?? {
+      id: row.eventId || row.id,
+      league,
+      name: row.matchup ?? row.playerName,
+      shortName: row.matchup ?? row.playerName,
+      startUtc: new Date().toISOString(),
+      status: "",
+      statusState: "pre" as const,
+      statusDetail: "",
+      completed: false,
+      home: { id: "", abbr: "", name: "", shortName: "" },
+      away: { id: "", abbr: "", name: "", shortName: "" },
+      provenance: { kind: "MODEL" as const, source: "HoneyHive" },
+    };
+    const sides = evaluateRowSides(
+      { ...row, espnPlayerId: playerId, eventId: row.eventId || matchedGame?.id },
+      {
+        league,
+        games: log.games,
+        stat: market.stat,
+        marketKey: row.marketKey,
+        playerName: row.playerName,
+        game: stubGame,
+        injuries: mergeStatyxInjuries(injuries, statyx.injuries),
+        opponentAllowed: null,
+        leagueAvgAllowed: statyxLeagueAllowed(statyx, row.marketKey) ?? fallbackAllowed(league),
+        teamHint: row.teamHint ?? undefined,
+        usageFactor: statyxUsageFactor(statyx, row.playerName, row.marketKey),
+        snapshotId: index.snapshotId,
+        modelVersion: PROP_MODEL_VERSION,
+      },
+      index,
+      board?.games,
+    );
+    const rates = sides[sideKey]?.hitRates ?? computeHitRates(log.games, market.stat, line, sideKey);
+    const modelHit = sides[sideKey]?.model?.hitProbability ?? null;
     scored.push({ row, playerId, log, rates, modelHit, line });
   }
   scored.sort((a, b) => (b.modelHit ?? -1) - (a.modelHit ?? -1) || (b.rates.l10.pct ?? -1) - (a.rates.l10.pct ?? -1));
@@ -577,23 +691,29 @@ async function answerProps(league: LeagueId, question: string, hits: AskAnswer["
 
 export async function runHoneyHiveSearch(leagueInput: LeagueId, question: string): Promise<AskAnswer> {
   const league = inferLeague(question, leagueInput);
-  return cached(`search-engine:${league}:${normalizeName(question)}`, 8 * 60_000, async () => {
+  const intent = routeAskIntent(question);
+  return cached(askCacheKey({ league, question, book: intent.book, modelVersion: PROP_MODEL_VERSION }), 8 * 60_000, async () => {
     const hits = await searchAll(question, league).catch(() => []);
     const text = normalizeName(question);
-    if (/lead|leader|most|rank/.test(text)) return answerLeaders(league, question, hits);
-    if (/streak|hot/.test(text)) return answerStreaks(league, question, hits);
-    if (/hit chance|best over|best under|highest hit|big money|edge|props?/.test(text) && !hits.some((hit) => hit.type === "player")) {
+    const slate = intent.market ? (await getProps(league, intent.market).catch(() => ({ rows: [] as PropRow[] }))).rows : undefined;
+    if (intent.route === "leaders" || /lead|leader|most|rank/.test(text)) return answerLeaders(league, question, hits);
+    if (intent.route === "streaks" || /streak|hot/.test(text)) return answerStreaks(league, question, hits);
+    if (intent.route === "player-prop" || intent.route === "player") {
+      const player = await answerPlayer(league, question, hits, slate);
+      if (player) return player;
+    }
+    if (/hit chance|best over|best under|highest hit|big money|edge|props?/.test(text) && !hits.some((hit) => hit.type === "player") && intent.route !== "player-prop") {
       return answerProps(league, question, hits);
     }
-    if (/\bvs\.?\b|\bversus\b|@/.test(question)) {
+    if ((intent.route === "matchup" || /\bvs\.?\b|\bversus\b|@/.test(question)) && intent.route !== "player-prop" && intent.route !== "player") {
       const matchup = await answerMatchup(league, question, hits);
       if (matchup) return matchup;
     }
-    if (/record|\bats\b|against the spread|home record|away record|over under|o\/u/.test(text)) {
+    if (intent.route === "team" || /record|\bats\b|against the spread|home record|away record|over under|o\/u/.test(text)) {
       const team = await answerTeam(league, question, hits);
       if (team) return team;
     }
-    const player = await answerPlayer(league, question, hits);
+    const player = await answerPlayer(league, question, hits, slate);
     if (player) return player;
     const team = await answerTeam(league, question, hits);
     if (team) return team;
@@ -645,7 +765,7 @@ function usefulHoneyNote(honey: AskAnswer, statmuse: AskAnswer) {
 }
 
 export function mergeAskAnswers(statmuse: AskAnswer | null, honey: AskAnswer): AskAnswer {
-  if (!statmuse) return honey;
+  if (!statmuse || !usableStatMuse(statmuse, honey.question)) return honey;
   const merged = enrichStatMuseRows(statmuse, honey);
   const honeyNote = usefulHoneyNote(honey, statmuse) ? ` HoneyHive adds: ${honey.answer}` : "";
   return {

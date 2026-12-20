@@ -1,5 +1,10 @@
+import { normalizeName } from "./http";
 import { marketAnchor, type MarketAnchor } from "./model/sharp";
-import type { PropRow, PropSide } from "./types";
+import { canonicalSportsbookId, formatBookName } from "./sportsbooks";
+import type { Game, PropRow, PropSide, Side } from "./types";
+
+export const PROP_MODEL_VERSION = "prop-eval-v1";
+export const QUOTE_STALE_MS = 6 * 60 * 60_000;
 
 export type PropQuote = {
   eventId: string;
@@ -10,23 +15,50 @@ export type PropQuote = {
   settlementRules: string;
   threshold: number;
   sportsbook: string;
-  side: "over" | "under";
+  side: Side;
   odds: number;
   provider: string;
   capturedAt: string;
+  sourceId?: string;
+  suspended?: boolean;
+};
+
+export type QuoteIndex = {
+  snapshotId: string;
+  snapshotAt: string;
+  quotes: PropQuote[];
+};
+
+const SOURCE_RANK: Record<string, number> = {
+  ScoresAndOdds: 0,
+  ActionNetwork: 1,
+  DraftKingsNetwork: 2,
 };
 
 export function quoteKey(quote: PropQuote) {
   return [
-    quote.eventId,
     quote.league,
+    quote.eventId,
     quote.playerId,
     quote.market,
     quote.period,
     quote.settlementRules,
-    quote.threshold,
-    quote.sportsbook,
+    normalizeThreshold(quote.threshold),
+    canonicalSportsbookId(quote.sportsbook) || quote.sportsbook,
     quote.side,
+  ].join("|");
+}
+
+export function pairingKey(quote: PropQuote) {
+  return [
+    quote.league,
+    quote.eventId,
+    quote.playerId,
+    quote.market,
+    quote.period,
+    quote.settlementRules,
+    normalizeThreshold(quote.threshold),
+    canonicalSportsbookId(quote.sportsbook) || quote.sportsbook,
   ].join("|");
 }
 
@@ -34,104 +66,209 @@ function finiteOdds(odds: number | null | undefined): odds is number {
   return odds != null && Number.isFinite(odds) && odds !== 0;
 }
 
-function sameThreshold(left: number | null | undefined, right: number | null | undefined) {
-  return left != null && right != null && Math.abs(left - right) < 0.001;
+function finiteThreshold(line: number | null | undefined): line is number {
+  return line != null && Number.isFinite(line);
 }
 
-export function quotesFromRow(row: PropRow): PropQuote[] {
-  const quotes: PropQuote[] = [...(row.quotes ?? [])];
-  const push = (side: "over" | "under", offer: PropSide) => {
-    if (offer.line == null || !finiteOdds(offer.odds) || !offer.book) return;
-    quotes.push({
-      eventId: row.id,
-      league: row.league,
-      playerId: row.espnPlayerId || row.saoPlayerId || row.playerName,
-      market: row.marketKey,
-      period: "game",
-      settlementRules: "standard",
-      threshold: offer.line,
-      sportsbook: offer.book,
-      side,
-      odds: offer.odds,
-      provider: row.provenance.source,
-      capturedAt: row.provenance.fetchedAt ?? "",
+function normalizeThreshold(value: number) {
+  return (Math.round(value * 1000) / 1000).toFixed(3);
+}
+
+function sameThreshold(left: number | null | undefined, right: number | null | undefined) {
+  return finiteThreshold(left) && finiteThreshold(right) && Math.abs(left - right) < 0.001;
+}
+
+export function canonicalPlayerId(row: Pick<PropRow, "espnPlayerId" | "saoPlayerId" | "playerName">) {
+  if (row.espnPlayerId) return `espn:${row.espnPlayerId}`;
+  return `name:${normalizeName(row.playerName)}`;
+}
+
+export function canonicalEventId(
+  row: Pick<PropRow, "id" | "eventId" | "league" | "matchup" | "playerName" | "espnPlayerId" | "saoPlayerId" | "marketKey">,
+  games?: Pick<Game, "id" | "away" | "home">[],
+) {
+  if (row.eventId) return row.eventId;
+  if (games?.length && row.matchup) {
+    const needle = row.matchup.toLowerCase();
+    const matches = games.filter((game) => {
+      const away = game.away.abbr.toLowerCase();
+      const home = game.home.abbr.toLowerCase();
+      return needle.includes(away) && needle.includes(home);
     });
-  };
-  push("over", row.over);
-  push("under", row.under);
+    if (matches.length === 1) return matches[0].id;
+    if (matches.length > 1) return "";
+  }
+  if (row.matchup) return `${row.league}:${normalizeName(row.matchup)}`;
+  return `local:${row.league}:${canonicalPlayerId(row)}:${row.marketKey}`;
+}
+
+function sourceRank(provider: string) {
+  return SOURCE_RANK[provider] ?? 9;
+}
+
+function betterQuote(left: PropQuote, right: PropQuote) {
+  const leftTime = Date.parse(left.capturedAt) || 0;
+  const rightTime = Date.parse(right.capturedAt) || 0;
+  if (leftTime !== rightTime) return leftTime > rightTime ? left : right;
+  const leftRank = sourceRank(left.provider);
+  const rightRank = sourceRank(right.provider);
+  if (leftRank !== rightRank) return leftRank < rightRank ? left : right;
+  return (left.sourceId ?? "") <= (right.sourceId ?? "") ? left : right;
+}
+
+function quoteEligible(quote: PropQuote, snapshotAt: string) {
+  if (!finiteThreshold(quote.threshold) || !finiteOdds(quote.odds) || !quote.sportsbook || quote.suspended) return false;
+  if (!quote.eventId || !quote.playerId) return false;
+  const captured = Date.parse(quote.capturedAt);
+  const snapshot = Date.parse(snapshotAt);
+  if (Number.isFinite(captured) && Number.isFinite(snapshot)) {
+    if (captured - snapshot > 120_000) return false;
+    if (snapshot - captured > QUOTE_STALE_MS) return false;
+  }
+  return true;
+}
+
+function pushQuote(
+  quotes: PropQuote[],
+  row: PropRow,
+  side: Side,
+  offer: PropSide,
+  eventId: string,
+  playerId: string,
+) {
+  if (!finiteThreshold(offer.line) || !finiteOdds(offer.odds) || !offer.book) return;
+  quotes.push({
+    eventId,
+    league: row.league,
+    playerId,
+    market: row.marketKey,
+    period: "game",
+    settlementRules: "standard",
+    threshold: offer.line,
+    sportsbook: formatBookName(offer.book) || offer.book,
+    side,
+    odds: offer.odds,
+    provider: row.provenance.source,
+    capturedAt: row.provenance.fetchedAt ?? "",
+    sourceId: `${row.id}:${side}:${offer.book}:${offer.line}`,
+    suspended: row.gameState === "post",
+  });
+}
+
+export function quotesFromRow(row: PropRow, games?: Pick<Game, "id" | "away" | "home">[]): PropQuote[] {
+  const eventId = canonicalEventId(row, games);
+  const playerId = canonicalPlayerId(row);
+  const quotes: PropQuote[] = (row.quotes ?? []).map((quote) => ({
+    ...quote,
+    eventId: quote.eventId && !quote.eventId.startsWith(row.id) ? quote.eventId : eventId || quote.eventId,
+    playerId: quote.playerId || playerId,
+    sportsbook: formatBookName(quote.sportsbook) || quote.sportsbook,
+  }));
+  pushQuote(quotes, row, "over", row.over, eventId, playerId);
+  pushQuote(quotes, row, "under", row.under, eventId, playerId);
   for (const [book, lines] of Object.entries(row.bookLines ?? {})) {
     if (!lines) continue;
-    if (lines.over.line != null && finiteOdds(lines.over.odds)) {
-      quotes.push({
-        eventId: row.id,
-        league: row.league,
-        playerId: row.espnPlayerId || row.saoPlayerId || row.playerName,
-        market: row.marketKey,
-        period: "game",
-        settlementRules: "standard",
-        threshold: lines.over.line,
-        sportsbook: lines.over.book || book,
-        side: "over",
-        odds: lines.over.odds,
-        provider: row.provenance.source,
-        capturedAt: row.provenance.fetchedAt ?? "",
-      });
-    }
-    if (lines.under.line != null && finiteOdds(lines.under.odds)) {
-      quotes.push({
-        eventId: row.id,
-        league: row.league,
-        playerId: row.espnPlayerId || row.saoPlayerId || row.playerName,
-        market: row.marketKey,
-        period: "game",
-        settlementRules: "standard",
-        threshold: lines.under.line,
-        sportsbook: lines.under.book || book,
-        side: "under",
-        odds: lines.under.odds,
-        provider: row.provenance.source,
-        capturedAt: row.provenance.fetchedAt ?? "",
-      });
+    pushQuote(quotes, row, "over", { ...lines.over, book: lines.over.book || book }, eventId, playerId);
+    pushQuote(quotes, row, "under", { ...lines.under, book: lines.under.book || book }, eventId, playerId);
+  }
+  return quotes;
+}
+
+export function buildQuoteIndex(
+  rows: PropRow[],
+  options?: { snapshotAt?: string; games?: Pick<Game, "id" | "away" | "home">[] },
+): QuoteIndex {
+  const snapshotAt = options?.snapshotAt ?? rows[0]?.provenance.fetchedAt ?? new Date().toISOString();
+  const chosen = new Map<string, PropQuote>();
+  for (const row of rows) {
+    for (const quote of quotesFromRow(row, options?.games)) {
+      if (!quoteEligible(quote, snapshotAt)) continue;
+      const key = quoteKey(quote);
+      const prev = chosen.get(key);
+      chosen.set(key, prev ? betterQuote(prev, quote) : quote);
     }
   }
-  const unique = new Map<string, PropQuote>();
-  for (const quote of quotes) unique.set(quoteKey(quote), quote);
-  return [...unique.values()];
+  const quotes = [...chosen.values()].sort((a, b) => quoteKey(a).localeCompare(quoteKey(b)));
+  const snapshotId = quotes.map((quote) => `${quoteKey(quote)}:${quote.odds}:${quote.capturedAt}`).join(";");
+  return { snapshotId: snapshotId || `empty:${snapshotAt}`, snapshotAt, quotes };
 }
 
 export function oppositeQuote(quotes: PropQuote[], offer: PropQuote) {
   const matches = quotes.filter(
     (quote) =>
-      quote.eventId === offer.eventId &&
       quote.league === offer.league &&
+      quote.eventId === offer.eventId &&
       quote.playerId === offer.playerId &&
       quote.market === offer.market &&
       quote.period === offer.period &&
       quote.settlementRules === offer.settlementRules &&
       sameThreshold(quote.threshold, offer.threshold) &&
-      quote.sportsbook === offer.sportsbook &&
+      (canonicalSportsbookId(quote.sportsbook) || quote.sportsbook) === (canonicalSportsbookId(offer.sportsbook) || offer.sportsbook) &&
       quote.side !== offer.side &&
       finiteOdds(quote.odds),
   );
-  matches.sort((a, b) => b.capturedAt.localeCompare(a.capturedAt) || a.provider.localeCompare(b.provider));
+  matches.sort(
+    (a, b) =>
+      (Date.parse(b.capturedAt) || 0) - (Date.parse(a.capturedAt) || 0) ||
+      sourceRank(a.provider) - sourceRank(b.provider) ||
+      (a.sourceId ?? "").localeCompare(b.sourceId ?? ""),
+  );
   return matches[0] ?? null;
 }
 
-export function pairedOtherOdds(row: PropRow, side: "over" | "under") {
-  const offerSide = side === "over" ? row.over : row.under;
-  if (offerSide.line == null || !finiteOdds(offerSide.odds) || !offerSide.book) return null;
-  const quotes = quotesFromRow(row);
-  const offer = quotes.find(
-    (quote) =>
-      quote.side === side &&
-      quote.sportsbook === offerSide.book &&
-      sameThreshold(quote.threshold, offerSide.line) &&
-      quote.odds === offerSide.odds,
-  );
+export function offerQuoteFromRow(row: PropRow, side: Side, games?: Pick<Game, "id" | "away" | "home">[]): PropQuote | null {
+  const posted = side === "over" ? row.over : row.under;
+  if (!finiteThreshold(posted.line) || !finiteOdds(posted.odds) || !posted.book) return null;
+  const eventId = canonicalEventId(row, games);
+  if (!eventId) return null;
+  return {
+    eventId,
+    league: row.league,
+    playerId: canonicalPlayerId(row),
+    market: row.marketKey,
+    period: "game",
+    settlementRules: "standard",
+    threshold: posted.line,
+    sportsbook: formatBookName(posted.book) || posted.book,
+    side,
+    odds: posted.odds,
+    provider: row.provenance.source,
+    capturedAt: row.provenance.fetchedAt ?? "",
+    sourceId: row.id,
+  };
+}
+
+export function pairedOtherOdds(row: PropRow, side: Side, index?: QuoteIndex, games?: Pick<Game, "id" | "away" | "home">[]) {
+  const offer = offerQuoteFromRow(row, side, games);
   if (!offer) return null;
+  const quotes = index?.quotes ?? quotesFromRow(row, games);
   return oppositeQuote(quotes, offer)?.odds ?? null;
+}
+
+export function pairedQuote(row: PropRow, side: Side, index?: QuoteIndex, games?: Pick<Game, "id" | "away" | "home">[]) {
+  const offer = offerQuoteFromRow(row, side, games);
+  if (!offer) return null;
+  const quotes = index?.quotes ?? quotesFromRow(row, games);
+  return oppositeQuote(quotes, offer);
 }
 
 export function evaluateQuotedSide(modelPct: number, sideOdds: number | null | undefined, otherOdds: number | null | undefined, cap = 0.08): MarketAnchor {
   return marketAnchor(modelPct, sideOdds, otherOdds, cap);
+}
+
+export function attachIndexQuotes(rows: PropRow[], index: QuoteIndex) {
+  return rows.map((row) => {
+    const eventId = canonicalEventId(row);
+    const playerId = canonicalPlayerId(row);
+    const quotes = index.quotes.filter(
+      (quote) => quote.eventId === eventId && quote.playerId === playerId && quote.market === row.marketKey && quote.league === row.league,
+    );
+    return { ...row, eventId: eventId || row.eventId, quotes };
+  });
+}
+
+export function marketReferenceLabel(reference?: "paired" | "single_price_estimate" | "none" | null) {
+  if (reference === "paired") return "Paired";
+  if (reference === "single_price_estimate") return "Single-price estimate";
+  return "Unanchored";
 }

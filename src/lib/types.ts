@@ -176,6 +176,8 @@ export type OverviewPick = {
   availability: string;
   why: string;
   provenance: Provenance[];
+  pushProb?: number | null;
+  settlement?: string;
 };
 
 export type GameOverviewCard = {
@@ -248,6 +250,35 @@ export type SplitSignal = {
   detail: string;
 };
 
+export type Side = "over" | "under";
+
+export type Offer = {
+  side: Side;
+  threshold: number;
+  odds: number;
+  book: string;
+  eventId: string;
+  playerId: string;
+  period: string;
+  market: string;
+  league: LeagueId;
+  settlementRules: string;
+};
+
+export type Evaluation = {
+  hitRates: HitRates;
+  model: PropModelView | null;
+  sampleUsed: "l10" | "season" | null;
+  marketReference?: "paired" | "single_price_estimate" | "none";
+  pairedOdds?: number | null;
+  sourceTimestamps?: string[];
+  snapshotId?: string;
+  modelVersion?: string;
+  fallbackReason?: string | null;
+};
+
+export type Sides = Record<Side, Evaluation | null>;
+
 export type PropSide = {
   line: number | null;
   odds: number | null;
@@ -256,6 +287,7 @@ export type PropSide = {
 
 export type PropRow = {
   id: string;
+  eventId?: string;
   league: LeagueId;
   playerName: string;
   playerSlug?: string;

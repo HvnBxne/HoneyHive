@@ -1,15 +1,15 @@
 import { applyPreferredBookToGames } from "./book-lines";
 import { findPlayerId, getPlayerGameLog } from "./espn";
 import { resolveHeadshot } from "./headshots";
-import { computeHitRates, valuesFor } from "./hit-rates";
 import { cached, nowIso } from "./http";
-import { LEAGUE_MAP, MARKET_STAT } from "./leagues";
+import { LEAGUE_MAP } from "./leagues";
 import { getBoardWithLines } from "./lines";
 import { getStatyxSlate, mergeStatyxInjuries, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor, type StatyxSlate } from "./statyx";
 import { noVigPair } from "./odds";
 import { findGameFromMatchup } from "./pick-legs";
 import { looksLikeAltPropLine, shortPropMarket, signedLine } from "./pick-label";
-import { pairedOtherOdds } from "./prop-quotes";
+import { attachIndexQuotes, buildQuoteIndex, PROP_MODEL_VERSION } from "./prop-quotes";
+import { evaluateRowSides, resolvePropStat } from "./prop-evaluation";
 import { getProps, uniquePropRows } from "./props";
 import { loadSnapshot, snapshotLeague } from "./snapshot";
 import { deriveSignals, getSplits, matchSplitToGame } from "./splits";
@@ -24,7 +24,6 @@ import {
   leagueAverageAllowed,
   pointsAllowed,
   projectGame,
-  scorePropModel,
   scoreTeamValues,
   sharpContextForGame,
   teamAvailability,
@@ -483,6 +482,7 @@ function propPick(
   homeAllowed: number | null,
   playerId?: string | null,
   statyx?: StatyxSlate,
+  index?: ReturnType<typeof buildQuoteIndex>,
 ): OverviewPick | null {
   const overLine = row.over.line;
   const underLine = row.under.line;
@@ -491,63 +491,45 @@ function propPick(
   const useOver = overLine != null && (!altPair || overLine === mainLine);
   const useUnder = underLine != null && (!altPair || underLine === mainLine);
   if (!useOver && !useUnder) return null;
-  const stat = MARKET_STAT[row.marketKey] ?? MARKET_STAT[row.market.toLowerCase()] ?? row.marketKey;
-  const overRates = useOver && overLine != null ? computeHitRates(log.games, stat, overLine, "over") : null;
-  const underRates = useUnder && underLine != null ? computeHitRates(log.games, stat, underLine, "under") : null;
-  const overWindow = overRates ? (overRates.l10.total >= MIN_SAMPLE ? overRates.l10 : overRates.season) : null;
-  const underWindow = underRates ? (underRates.l10.total >= MIN_SAMPLE ? underRates.l10 : underRates.season) : null;
-  const overLabel = overRates ? overRates.l10.label ?? sampleWindow(overRates.l10.total, 10) : "Season";
-  const underLabel = underRates ? underRates.l10.label ?? sampleWindow(underRates.l10.total, 10) : "Season";
+  const stat = resolvePropStat(row.marketKey, row.market);
+  if (!stat) return null;
   const unit = shortPropMarket(row.market, row.marketKey);
   const opponentAbbr = row.teamHint && game.home.abbr === row.teamHint ? game.away.abbr : row.teamHint && game.away.abbr === row.teamHint ? game.home.abbr : "";
   const dvpAllowed = statyx && opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, row.position, row.marketKey) : null;
   const opponentAllowed = dvpAllowed ?? opponentAllowedForProp(game, row, awayAllowed, homeAllowed);
   const usageFactor = statyx ? statyxUsageFactor(statyx, row.playerName, row.marketKey) : null;
   const dvpLeague = statyx ? statyxLeagueAllowed(statyx, row.marketKey) : null;
-  const overModel =
-    useOver && overLine != null
-      ? scorePropModel({
-          league: game.league,
-          games: log.games,
-          values: valuesFor(log.games, stat),
-          marketKey: row.marketKey,
-          line: overLine,
-          side: "over",
-          empiricalPct: overWindow?.pct ?? null,
-          playerName: row.playerName,
-          game,
-          injuries,
-          opponentAllowed,
-          leagueAvgAllowed: dvpLeague ?? leagueAvg,
-          memoKey: `prop:${game.league}:${row.playerName}:${stat}`,
-          sideOdds: row.over.odds,
-          otherOdds: pairedOtherOdds(row, "over"),
-          teamHint: row.teamHint ?? undefined,
-          usageFactor,
-        })
-      : null;
-  const underModel =
-    useUnder && underLine != null
-      ? scorePropModel({
-          league: game.league,
-          games: log.games,
-          values: valuesFor(log.games, stat),
-          marketKey: row.marketKey,
-          line: underLine,
-          side: "under",
-          empiricalPct: underWindow?.pct ?? null,
-          playerName: row.playerName,
-          game,
-          injuries,
-          opponentAllowed,
-          leagueAvgAllowed: dvpLeague ?? leagueAvg,
-          memoKey: `prop:${game.league}:${row.playerName}:${stat}`,
-          sideOdds: row.under.odds,
-          otherOdds: pairedOtherOdds(row, "under"),
-          teamHint: row.teamHint ?? undefined,
-          usageFactor,
-        })
-      : null;
+  const sides = evaluateRowSides(
+    { ...row, espnPlayerId: playerId ?? row.espnPlayerId, eventId: row.eventId || game.id },
+    {
+      league: game.league,
+      games: log.games,
+      stat,
+      marketKey: row.marketKey,
+      playerName: row.playerName,
+      game,
+      injuries,
+      opponentAllowed,
+      leagueAvgAllowed: dvpLeague ?? leagueAvg,
+      opponentAbbr: opponentAbbr || undefined,
+      teamHint: row.teamHint ?? undefined,
+      usageFactor,
+      snapshotId: index?.snapshotId,
+      modelVersion: PROP_MODEL_VERSION,
+      memoKey: `prop:${game.league}:${row.playerName}:${stat}`,
+    },
+    index,
+  );
+  const overEval = useOver ? sides.over : null;
+  const underEval = useUnder ? sides.under : null;
+  const overModel = overEval?.model ? { blocked: !overEval.model.eligible, view: overEval.model, projection: { mean: overEval.model.mean, median: overEval.model.median, p10: overEval.model.p10, p90: overEval.model.p90, hitProbability: overEval.model.hitProbability, sample: overEval.model.sample }, sharpNotes: [] as string[] } : null;
+  const underModel = underEval?.model ? { blocked: !underEval.model.eligible, view: underEval.model, projection: { mean: underEval.model.mean, median: underEval.model.median, p10: underEval.model.p10, p90: underEval.model.p90, hitProbability: underEval.model.hitProbability, sample: underEval.model.sample }, sharpNotes: [] as string[] } : null;
+  const overRates = overEval?.hitRates ?? null;
+  const underRates = underEval?.hitRates ?? null;
+  const overWindow = overRates ? (overRates.l10.total >= MIN_SAMPLE ? overRates.l10 : overRates.season) : null;
+  const underWindow = underRates ? (underRates.l10.total >= MIN_SAMPLE ? underRates.l10 : underRates.season) : null;
+  const overLabel = overRates ? overRates.l10.label ?? sampleWindow(overRates.l10.total, 10) : "Season";
+  const underLabel = underRates ? underRates.l10.label ?? sampleWindow(underRates.l10.total, 10) : "Season";
   if ((!overModel || overModel.blocked) && (!underModel || underModel.blocked)) return null;
   const over =
     overModel && !overModel.blocked && overLine != null && row.over.odds != null && overWindow?.pct != null
@@ -663,7 +645,7 @@ async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Pro
 
   const [splitsPayload, props, injuries, statyx] = await Promise.all([
     getSplits(league).catch(() => ({ games: saved?.splits ?? [] })),
-    propsForLeague(league, saved?.props ?? []).catch(() => saved?.props ?? []).then((rows) => propsForBook(rows, bookId)),
+    propsForLeague(league, saved?.props ?? []).catch(() => saved?.props ?? []),
     getLeagueInjuries(league).catch(() => []),
     getStatyxSlate(league),
   ]);
@@ -676,7 +658,10 @@ async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Pro
   const results = new Map([...seasonResults.entries()].map(([teamId, rows]) => [teamId, rows.slice(0, 10)] as const));
   const leagueAvg = leagueAverageAllowed(results, fallbackAllowed(league));
 
-  const matchedProps = props.filter((row) => slate.some((game) => findGameFromMatchup([game], row.matchup)));
+  const quoteIndex = buildQuoteIndex(props, { games: slate });
+  const indexedProps = attachIndexQuotes(props, quoteIndex);
+  const visibleProps = propsForBook(indexedProps, bookId);
+  const matchedProps = visibleProps.filter((row) => slate.some((game) => findGameFromMatchup([game], row.matchup)));
   const playerNames = [...new Set(matchedProps.map((row) => row.playerName))];
   const playerIds = await mapPool(playerNames, 6, async (name) => [name, await findPlayerId(league, name).catch(() => null)] as const);
   const idByName = new Map(playerIds);
@@ -699,7 +684,7 @@ async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Pro
         const id = idByName.get(row.playerName);
         const log = id ? logById.get(id) : null;
         return log
-          ? propPick(game, row, log, mergedInjuries, leagueAvg, pointsAllowed(awayResults), pointsAllowed(homeResults), id, statyx)
+          ? propPick(game, row, log, mergedInjuries, leagueAvg, pointsAllowed(awayResults), pointsAllowed(homeResults), id, statyx, quoteIndex)
           : null;
       })
       .filter((pick): pick is OverviewPick => Boolean(pick));

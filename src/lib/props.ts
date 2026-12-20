@@ -1,7 +1,7 @@
 import { getActionNetworkProps } from "./action-props";
 import { LEAGUE_MAP } from "./leagues";
 import { cached, fetchText, normalizeName, nowIso, parseAmerican } from "./http";
-import { quotesFromRow } from "./prop-quotes";
+import { attachIndexQuotes, buildQuoteIndex } from "./prop-quotes";
 import type { LeagueId, PropRow, PropSide } from "./types";
 
 const PROPS_TTL = 6 * 60_000;
@@ -120,7 +120,16 @@ function sideScore(side: PropSide) {
 
 function mergeBookLines(left?: PropRow["bookLines"], right?: PropRow["bookLines"]) {
   if (!left && !right) return undefined;
-  return { ...(left ?? {}), ...(right ?? {}) };
+  const out: NonNullable<PropRow["bookLines"]> = { ...(left ?? {}) };
+  for (const [book, lines] of Object.entries(right ?? {})) {
+    if (!lines) continue;
+    const prev = out[book];
+    out[book] = {
+      over: lines.over.odds != null || lines.over.line != null ? lines.over : prev?.over ?? lines.over,
+      under: lines.under.odds != null || lines.under.line != null ? lines.under : prev?.under ?? lines.under,
+    };
+  }
+  return out;
 }
 
 function sameLine(left: number | null, right: number | null) {
@@ -156,28 +165,31 @@ export function uniquePropRows(rows: PropRow[]) {
 }
 
 function mergePropRows(primary: PropRow[], extra: PropRow[]) {
+  const raw = [...primary, ...extra];
+  const index = buildQuoteIndex(raw);
   const merged = new Map<string, PropRow>();
   for (const row of [...dedupePrimary(primary), ...extra]) {
     const key = `${row.league}:${(row.matchup ?? "").toLowerCase()}:${normalizeName(row.playerName)}:${row.marketKey}:${row.over.line ?? row.under.line ?? ""}`;
     const prev = merged.get(key);
     if (!prev) {
-      merged.set(key, { ...row, quotes: quotesFromRow(row) });
+      merged.set(key, row);
       continue;
     }
     const lockedLine = prev.over.line ?? prev.under.line;
-    const next = {
+    merged.set(key, {
       ...prev,
       playerName: prev.playerName || row.playerName,
       matchup: prev.matchup || row.matchup,
+      espnPlayerId: prev.espnPlayerId || row.espnPlayerId,
+      eventId: prev.eventId || row.eventId,
       over: pickSide(prev.over, row.over, lockedLine),
       under: pickSide(prev.under, row.under, lockedLine),
       bookLines: mergeBookLines(prev.bookLines, row.bookLines),
       gameState: prev.gameState ?? row.gameState,
       provenance: prev.provenance.source === "ScoresAndOdds" ? prev.provenance : row.provenance.source === "ScoresAndOdds" ? row.provenance : prev.provenance,
-    };
-    merged.set(key, { ...next, quotes: quotesFromRow({ ...next, quotes: [...(prev.quotes ?? []), ...(row.quotes ?? [])] }) });
+    });
   }
-  return [...merged.values()];
+  return attachIndexQuotes([...merged.values()], index);
 }
 
 async function withActionNetwork(league: LeagueId, marketKey: string, marketLabel: string, saoRows: PropRow[]) {
