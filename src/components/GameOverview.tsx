@@ -15,7 +15,6 @@ import { LiveGamePickActions } from "./LivePicksPanel";
 import { DeepStatSearch } from "./DeepStatSearch";
 import { api, formatWhen } from "@/lib/client";
 import { isPregameLocked } from "@/lib/game-lock";
-import { formatOdds } from "@/lib/http";
 import { useLoad } from "@/lib/use-load";
 import type { GameOverviewCard, LivePicksPayload, OverviewPick } from "@/lib/types";
 
@@ -55,9 +54,7 @@ function PickCard({
         {pick.playerName ? (
           <PlayerHeadshot name={pick.playerName} league={pick.league} playerId={pick.playerId} headshot={pick.headshot} />
         ) : null}
-        <div className="font-semibold">
-          {pick.label} ({formatOdds(pick.odds)})
-        </div>
+        <div className="font-semibold tracking-tight">{pick.label}</div>
         <span className="rounded-full bg-gold/15 px-2 py-0.5 text-[11px] font-bold text-honey">
           {pick.hitRate.pct == null ? "—" : `${Math.round(pick.hitRate.pct)}%`} Hit Rate · {pick.hitRate.hits}/{pick.hitRate.total}
         </span>

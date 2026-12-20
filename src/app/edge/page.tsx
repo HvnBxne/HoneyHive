@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
+import { BetSlipHint } from "@/components/BetSlipHint";
 import { ParlayButton } from "@/components/ParlayButton";
 import { PregameLock } from "@/components/PregameLock";
 import { TermLabel } from "@/components/InfoTip";
@@ -36,6 +37,7 @@ export default function EdgePage() {
       </div>
       <LeaguePills value={league} onChange={setLeague} />
       <SportsbookFilter />
+      <BetSlipHint />
       {league === "mlb" && (
         <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
           MLB live moneylines are paused for the offseason. Switch leagues or research last-season logs from Props.

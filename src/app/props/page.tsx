@@ -4,14 +4,15 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { ProvenanceBadge } from "@/components/Badges";
+import { BetSlipHint } from "@/components/BetSlipHint";
 import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
 import { FavoritePlayerStar } from "@/components/FavoriteStar";
 import { ParlayButton } from "@/components/ParlayButton";
 import { HitPill } from "@/components/HitPill";
 import { TermLabel } from "@/components/InfoTip";
 import { api } from "@/lib/client";
-import { formatOdds } from "@/lib/http";
 import { useLoad } from "@/lib/use-load";
+import type { ParlayLeg } from "@/lib/parlay";
 import { bookDisplayName, bookQuery, PREFERRED_BOOKS, savePreferredBook } from "@/lib/sportsbooks";
 import { noteSport } from "@/lib/traffic-client";
 import { usePreferredBook } from "@/lib/use-preferred-book";
@@ -87,6 +88,52 @@ function propSelection(row: Row, side: "over" | "under") {
   const line = side === "over" ? (row.over.line ?? row.under.line) : (row.under.line ?? row.over.line);
   const unit = shortPropMarket(row.market, row.marketKey);
   return `${side === "over" ? "Over" : "Under"} ${line ?? ""} ${unit}`.trim();
+}
+
+function propLeg(row: Row, side: "over" | "under", href: string, matched: Game | null): ParlayLeg {
+  const line = side === "over" ? (row.over.line ?? row.under.line) : (row.under.line ?? row.over.line);
+  const odds = side === "over" ? row.over.odds : row.under.odds;
+  const book = side === "over" ? row.over.book : row.under.book;
+  return {
+    id: `${row.id}:${side}`,
+    league: row.league,
+    kind: "prop",
+    title: `${row.playerName} ${row.market}`,
+    matchup: row.matchup ?? row.playerName,
+    selection: propSelection(row, side),
+    line,
+    odds,
+    book,
+    playerName: row.playerName,
+    playerId: row.espnPlayerId,
+    headshot: row.headshot,
+    href,
+    side,
+    statType: row.stat ?? MARKET_STAT[row.marketKey] ?? row.marketKey,
+    eventId: matched?.id,
+    homeAbbr: matched?.home.abbr,
+    awayAbbr: matched?.away.abbr,
+  };
+}
+
+function PropSideTiles({
+  row,
+  href,
+  matched,
+  locked,
+}: {
+  row: Row;
+  href: string;
+  matched: Game | null;
+  locked: Game | null;
+}) {
+  if (locked) return <PregameLock statusState={locked.statusState} completed={locked.completed} />;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {row.over.line != null && row.over.odds != null ? <ParlayButton compact leg={propLeg(row, "over", href, matched)} /> : null}
+      {row.under.line != null && row.under.odds != null ? <ParlayButton compact leg={propLeg(row, "under", href, matched)} /> : null}
+    </div>
+  );
 }
 
 function historicalHitRate(row: Row) {
@@ -258,6 +305,7 @@ function PropsInner() {
           noteSport("nfl");
         }}
       />
+      <BetSlipHint />
       {league === "mlb" && (
         <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
           MLB is in the offseason, so live prop lines are not posted. Search a player to open 2026 game logs and model reference lines.
@@ -277,13 +325,49 @@ function PropsInner() {
       {book !== "all" && !loading && !rows.length && !unavailable && (
         <MissingBookNote bookName={bookDisplayName(book)} noun="player props" onShowAll={() => savePreferredBook("all")} />
       )}
-      <p className="text-xs text-muted md:hidden">Swipe the table sideways to see Last 10, Last 20, Season, and Head-to-Head.</p>
-      <div className="overflow-x-auto rounded-2xl border border-white/5">
+      <div className="grid gap-3 md:hidden">
+        {sortedRows.map((row) => {
+          const href = row.espnPlayerId
+            ? `/props/${row.league}/${row.espnPlayerId}?stat=${encodeURIComponent(row.stat ?? "")}&line=${row.over.line ?? row.under.line ?? ""}&name=${encodeURIComponent(row.playerName)}`
+            : `/props?league=${row.league}&q=${encodeURIComponent(row.playerName)}`;
+          const matched = gameForMatchup(games, row.matchup);
+          const locked = lockedGameForMatchup(games, row.matchup);
+          const tdNote = touchdownHitNote(row);
+          return (
+            <article key={row.id} className="rounded-2xl border border-white/5 bg-surface p-3">
+              <Link href={href} className="inline-flex items-center gap-2 font-semibold tracking-tight hover:text-gold">
+                <PlayerHeadshot name={row.playerName} league={row.league} playerId={row.espnPlayerId} headshot={row.headshot} />
+                {row.playerName}
+              </Link>
+              <div className="mt-1 text-xs text-muted">
+                {row.teamHint || row.position ? `${[row.teamHint, row.position].filter(Boolean).join(" · ")} · ` : ""}
+                {row.matchup} · {row.market}
+              </div>
+              {tdNote && <div className="mt-1 text-[11px] text-honey">{tdNote}</div>}
+              {row.model && row.model.sample >= 5 && (
+                <div className="mt-1 text-[11px] tabular-nums text-muted">
+                  Model hit {row.model.hitProbability}% · Score {row.model.compositeScore}
+                </div>
+              )}
+              <div className="mt-2">
+                <PropSideTiles row={row} href={href} matched={matched} locked={locked} />
+              </div>
+              <div className="mt-2 grid grid-cols-5 gap-1">
+                <HitPill label="L5" window={row.hitRates?.l5} />
+                <HitPill label="L10" window={row.hitRates?.l10} />
+                <HitPill label="L20" window={row.hitRates?.l20} />
+                <HitPill label="Season" window={row.hitRates?.season} />
+                <HitPill label="H2H" window={row.hitRates?.h2h} />
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      <div className="hidden overflow-x-auto rounded-2xl border border-white/5 md:block">
         <table className="min-w-full text-left text-sm">
           <thead className="bg-surface-2 text-xs tracking-wide text-muted">
             <tr>
               <th className="px-3 py-2">Player</th>
-              <th className="px-3 py-2">Line</th>
               <th className="px-3 py-2">
                 <TermLabel term="overUnder">Best Over / Under</TermLabel>
               </th>
@@ -345,73 +429,8 @@ function PropsInner() {
                       <DeepStatSearch league={row.league} query={`${row.playerName} last 5 games`} />
                     </div>
                   </td>
-                  <td className="px-3 py-3 tabular">
-                    {row.marketKey === "touchdowns" ? "Anytime TD" : `o${row.over.line ?? "—"} / u${row.under.line ?? "—"}`}
-                  </td>
                   <td className="px-3 py-3 text-xs">
-                    <div className="flex flex-col gap-1">
-                      <div>
-                        {formatOdds(row.over.odds)} {row.over.book ?? ""}
-                        {!locked && row.over.line != null && row.over.odds != null && (
-                          <div className="mt-1">
-                            <ParlayButton
-                              compact
-                              leg={{
-                                id: `${row.id}:over`,
-                                league: row.league,
-                                kind: "prop",
-                                title: `${row.playerName} ${row.market}`,
-                                matchup: row.matchup ?? row.playerName,
-                                selection: propSelection(row, "over"),
-                                line: row.over.line ?? row.under.line,
-                                odds: row.over.odds,
-                                playerName: row.playerName,
-                                playerId: row.espnPlayerId,
-                                headshot: row.headshot,
-                                href,
-                                side: "over",
-                                statType: row.stat ?? MARKET_STAT[row.marketKey] ?? row.marketKey,
-                                eventId: matched?.id,
-                                homeAbbr: matched?.home.abbr,
-                                awayAbbr: matched?.away.abbr,
-                              }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                      <div>
-                        {formatOdds(row.under.odds)} {row.under.book ?? ""}
-                        {!locked && row.under.line != null && row.under.odds != null && (
-                          <div className="mt-1">
-                            <ParlayButton
-                              compact
-                              leg={{
-                                id: `${row.id}:under`,
-                                league: row.league,
-                                kind: "prop",
-                                title: `${row.playerName} ${row.market}`,
-                                matchup: row.matchup ?? row.playerName,
-                                selection: propSelection(row, "under"),
-                                line: row.under.line ?? row.over.line,
-                                odds: row.under.odds,
-                                playerName: row.playerName,
-                                playerId: row.espnPlayerId,
-                                headshot: row.headshot,
-                                href,
-                                side: "under",
-                                statType: row.stat ?? MARKET_STAT[row.marketKey] ?? row.marketKey,
-                                eventId: matched?.id,
-                                homeAbbr: matched?.home.abbr,
-                                awayAbbr: matched?.away.abbr,
-                              }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                      {locked && (
-                        <PregameLock statusState={locked.statusState} completed={locked.completed} />
-                      )}
-                    </div>
+                    <PropSideTiles row={row} href={href} matched={matched} locked={locked} />
                   </td>
                   <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.l5} /></td>
                   <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.l10} /></td>

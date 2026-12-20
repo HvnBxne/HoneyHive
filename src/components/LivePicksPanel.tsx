@@ -8,7 +8,6 @@ import { TeamScoreboard } from "./TeamScoreboard";
 import { ParlayButton } from "./ParlayButton";
 import { PlayerHeadshot } from "./PlayerHeadshot";
 import { formatWhen } from "@/lib/client";
-import { formatOdds } from "@/lib/http";
 import type { LiveGameCard, LivePick, LivePicksPayload } from "@/lib/types";
 
 export function liveLeg(pick: LivePick) {
@@ -101,7 +100,6 @@ export function LivePickCard({ pick }: { pick: LivePick }) {
           <PlayerHeadshot name={pick.playerName} league={pick.league} playerId={playerId} headshot={pick.headshot} />
         ) : null}
         <span className="min-w-0">{pick.selection}</span>
-        {pick.odds != null ? <span className="text-sm font-medium text-muted">{formatOdds(pick.odds)}</span> : null}
       </div>
       <MiniScoreboard pick={pick} />
       <p className="mt-2 text-sm leading-5 text-muted">

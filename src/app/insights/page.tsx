@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ProvenanceBadge } from "@/components/Badges";
+import { BetSlipHint } from "@/components/BetSlipHint";
 import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
 import { GameOverviewSection } from "@/components/GameOverview";
 import { ResearchModules } from "@/components/ResearchModules";
@@ -126,6 +127,7 @@ export default function InsightsPage() {
           noteSport("nfl");
         }}
       />
+      <BetSlipHint />
       {mode === "for-you" && !user && (
         <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
           Sign in to see insights for your favorite teams and players.

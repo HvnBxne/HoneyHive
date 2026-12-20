@@ -7,6 +7,7 @@ import { ProvenanceBadge } from "@/components/Badges";
 import { HeroAnswer } from "@/components/HeroAnswer";
 import { StatTable } from "@/components/StatTable";
 import { FavoritePlayerStar } from "@/components/FavoriteStar";
+import { BetSlipHint } from "@/components/BetSlipHint";
 import { ParlayButton } from "@/components/ParlayButton";
 import { PregameLock } from "@/components/PregameLock";
 import { DeepStatSearch } from "@/components/DeepStatSearch";
@@ -189,6 +190,9 @@ function PropDetailInner() {
               {params.league.toUpperCase()} · {data.season ?? "Current season"} · {stat}
             </p>
             <div className="mt-2">
+              <BetSlipHint />
+            </div>
+            <div className="mt-2">
               <DeepStatSearch league={params.league} query={`${data.player.name} last 5 games`} />
             </div>
           </div>
@@ -203,12 +207,7 @@ function PropDetailInner() {
             <FavoritePlayerStar player={{ league: params.league as LeagueId, id: params.id, name: data.player.name }} />
           </div>
         </div>
-        {data.liveProp && (
-          <p className="mt-2 text-sm text-muted">
-            Live line o{data.liveProp.over.line} {data.liveProp.over.odds} ({data.liveProp.over.book}) / u{data.liveProp.under.line}{" "}
-            {data.liveProp.under.odds} ({data.liveProp.under.book}) · {data.liveProp.matchup}
-          </p>
-        )}
+        {data.liveProp?.matchup && <p className="mt-2 text-sm text-muted">{data.liveProp.matchup}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
           {data.names.slice(0, 8).map((name) => (
             <button
@@ -295,6 +294,7 @@ function PropDetailInner() {
                   selection: `${data.player.name} Over ${line} ${unit}`,
                   line,
                   odds: data.liveProp && data.liveProp.over.line === line ? data.liveProp.over.odds : null,
+                  book: data.liveProp && data.liveProp.over.line === line ? data.liveProp.over.book : null,
                   playerName: data.player.name,
                   playerId: data.player.id,
                   headshot: data.player.headshot,
@@ -315,6 +315,7 @@ function PropDetailInner() {
                   selection: `${data.player.name} Under ${line} ${unit}`,
                   line,
                   odds: data.liveProp && data.liveProp.under.line === line ? data.liveProp.under.odds : null,
+                  book: data.liveProp && data.liveProp.under.line === line ? data.liveProp.under.book : null,
                   playerName: data.player.name,
                   playerId: data.player.id,
                   headshot: data.player.headshot,

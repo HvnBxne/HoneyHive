@@ -35,6 +35,7 @@ export type ParlayLeg = {
   homeAbbr?: string;
   awayAbbr?: string;
   live?: boolean;
+  book?: string | null;
 };
 
 export type SportsbookLink = {

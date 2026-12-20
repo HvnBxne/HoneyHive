@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
+import { BetSlipHint } from "@/components/BetSlipHint";
 import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
 import { noteSport } from "@/lib/traffic-client";
 import { LivePicksBoard } from "@/components/LivePicksPanel";
@@ -73,6 +74,7 @@ function LiveInner() {
           setLoading(true);
         }}
       />
+      <BetSlipHint />
       <LivePicksBoard data={data} loading={loading} error={error} onRefresh={() => void load(true)} refreshing={refreshing} />
     </div>
   );

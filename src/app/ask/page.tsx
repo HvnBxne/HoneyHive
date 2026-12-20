@@ -3,13 +3,19 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo } from "react";
+import { BetSlipHint } from "@/components/BetSlipHint";
+import { GameMarketStrip } from "@/components/GameParlayButtons";
 import { HeroAnswer } from "@/components/HeroAnswer";
+import { ParlayButton } from "@/components/ParlayButton";
 import { SearchChips } from "@/components/SearchChips";
 import { PlayerHeadshot } from "@/components/PlayerHeadshot";
 import { StatTable } from "@/components/StatTable";
 import { api } from "@/lib/client";
+import { lockedGameForMatchup } from "@/lib/game-lock";
+import { MARKET_STAT } from "@/lib/leagues";
 import { useLoad } from "@/lib/use-load";
 import type { AskAnswer } from "@/lib/ask-types";
+import type { Game, PropRow } from "@/lib/types";
 
 function AskInner() {
   const params = useSearchParams();
@@ -21,6 +27,25 @@ function AskInner() {
       : Promise.resolve(null),
   );
   const hits = useMemo(() => data?.hits ?? [], [data]);
+  const propHit = hits.find((hit) => hit.type === "prop" || hit.type === "player") ?? null;
+  const gameHit = hits.find((hit) => hit.type === "game") ?? null;
+  const askProps = useLoad(propHit ? `ask-props:${league}:${propHit.title}` : "ask-props:skip", () =>
+    propHit
+      ? api<{ rows: PropRow[] }>(`/api/props?league=${league}&market=all&q=${encodeURIComponent(propHit.title)}&enrich=0`)
+      : Promise.resolve(null),
+  );
+  const askGames = useLoad(gameHit || propHit ? `ask-games:${league}` : "ask-games:skip", () =>
+    gameHit || propHit ? api<{ games: Game[] }>(`/api/scoreboard?league=${league}&splits=0`) : Promise.resolve(null),
+  );
+  const askGamesList = askGames.data?.games ?? [];
+  const askPropRows = (askProps.data?.rows ?? [])
+    .filter((row) => !propHit || row.playerName.toLowerCase() === propHit.title.toLowerCase())
+    .filter((row) => !lockedGameForMatchup(askGamesList, row.matchup))
+    .slice(0, 4);
+  const askGame = askGamesList.find((game) => gameHit && (game.id === gameHit.id || `${game.away.abbr} @ ${game.home.abbr}` === gameHit.title)) ?? null;
+  const askHasLegs =
+    Boolean(askGame && askGame.statusState !== "post" && !askGame.completed && askGame.odds) ||
+    askPropRows.some((row) => (row.over.line != null && row.over.odds != null) || (row.under.line != null && row.under.odds != null));
 
   return (
     <div className="space-y-4">
@@ -34,7 +59,74 @@ function AskInner() {
       {error && <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">{error}</div>}
       {data && (
         <>
+          {askHasLegs ? <BetSlipHint /> : null}
           <HeroAnswer answer={data} />
+          {askHasLegs ? (
+            <div className="rounded-2xl border border-white/5 bg-surface p-3">
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted">Addable lines</div>
+              {askGame ? (
+                <div className="mt-2">
+                  <div className="text-sm font-semibold">
+                    {askGame.away.abbr} @ {askGame.home.abbr}
+                  </div>
+                  <GameMarketStrip game={askGame} />
+                </div>
+              ) : null}
+              {askPropRows.map((row) => {
+                return (
+                  <div key={row.id} className="mt-2">
+                    <div className="text-sm font-semibold">{row.playerName} · {row.market}</div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {row.over.line != null && row.over.odds != null ? (
+                        <ParlayButton
+                          compact
+                          leg={{
+                            id: `ask:${row.id}:over`,
+                            league: row.league,
+                            kind: "prop",
+                            title: `${row.playerName} ${row.market}`,
+                            matchup: row.matchup ?? row.playerName,
+                            selection: row.marketKey === "touchdowns" ? "Anytime TD" : `Over ${row.over.line} ${row.market}`,
+                            line: row.over.line,
+                            odds: row.over.odds,
+                            book: row.over.book,
+                            playerName: row.playerName,
+                            playerId: row.espnPlayerId,
+                            headshot: row.headshot,
+                            href: row.espnPlayerId ? `/props/${row.league}/${row.espnPlayerId}` : `/props?q=${encodeURIComponent(row.playerName)}`,
+                            side: "over",
+                            statType: MARKET_STAT[row.marketKey] ?? row.marketKey,
+                          }}
+                        />
+                      ) : null}
+                      {row.under.line != null && row.under.odds != null ? (
+                        <ParlayButton
+                          compact
+                          leg={{
+                            id: `ask:${row.id}:under`,
+                            league: row.league,
+                            kind: "prop",
+                            title: `${row.playerName} ${row.market}`,
+                            matchup: row.matchup ?? row.playerName,
+                            selection: `Under ${row.under.line} ${row.market}`,
+                            line: row.under.line,
+                            odds: row.under.odds,
+                            book: row.under.book,
+                            playerName: row.playerName,
+                            playerId: row.espnPlayerId,
+                            headshot: row.headshot,
+                            href: row.espnPlayerId ? `/props/${row.league}/${row.espnPlayerId}` : `/props?q=${encodeURIComponent(row.playerName)}`,
+                            side: "under",
+                            statType: MARKET_STAT[row.marketKey] ?? row.marketKey,
+                          }}
+                        />
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
           <StatTable columns={data.columns} rows={data.rows} average={data.average} total={data.total} league={data.league} />
           {!!hits.length && (
             <div className="rounded-2xl border border-white/10 bg-surface p-3">

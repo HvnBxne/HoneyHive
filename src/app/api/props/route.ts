@@ -33,6 +33,7 @@ export async function GET(request: NextRequest) {
   const market = request.nextUrl.searchParams.get("market") ?? LEAGUE_MAP[league].propMarkets[0].key;
   const enrich = request.nextUrl.searchParams.get("enrich") !== "0";
   const q = (request.nextUrl.searchParams.get("q") ?? "").toLowerCase();
+  const eventId = request.nextUrl.searchParams.get("eventId");
   const book = parseBookParam(request.nextUrl.searchParams.get("book"));
   try {
     let payload = await getProps(league, market);
@@ -62,6 +63,11 @@ export async function GET(request: NextRequest) {
         (r) => r.playerName.toLowerCase().includes(q) || (r.matchup ?? "").toLowerCase().includes(q),
       );
     }
+    if (eventId) {
+      const board = await getBoardWithLines(league).catch(() => null);
+      const game = board?.games.find((item) => item.id === eventId);
+      if (game) rows = rows.filter((row) => Boolean(findGameFromMatchup([game], row.matchup)));
+    }
     const enriched: (PropRow & {
       hitRates?: HitRates | null;
       espnPlayerId?: string;
@@ -74,7 +80,7 @@ export async function GET(request: NextRequest) {
         getBoardWithLines(league).catch(() => null),
       ]);
       const games = board?.games ?? [];
-      const limit = Math.min(rows.length, 36);
+      const limit = Math.min(rows.length, eventId ? 80 : 36);
       const head = rows.slice(0, limit);
       const tail = rows.slice(limit);
       const mapped = await mapPool(head, 6, async (row) => {

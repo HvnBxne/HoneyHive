@@ -16,6 +16,8 @@ function sharedLeg(game: Game) {
     eventId: game.id,
     homeAbbr: game.home.abbr,
     awayAbbr: game.away.abbr,
+    live: game.statusState === "in",
+    book: game.odds?.provider,
   };
 }
 

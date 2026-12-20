@@ -12,6 +12,7 @@ import { LiveBadge } from "@/components/LiveBadge";
 import { TeamScoreboard } from "@/components/TeamScoreboard";
 import { LiveGamePickActions } from "@/components/LivePicksPanel";
 import { DeepStatSearch } from "@/components/DeepStatSearch";
+import { BetSlipHint } from "@/components/BetSlipHint";
 import { GameMarketStrip } from "@/components/GameParlayButtons";
 import { WatchlistButton } from "@/components/WatchlistButton";
 import { SportsbookFilter } from "@/components/SportsbookFilter";
@@ -97,6 +98,7 @@ function GameDetailInner() {
         ← Games
       </Link>
       <SportsbookFilter />
+      <BetSlipHint />
       <div className={`rounded-2xl border bg-surface p-4 ${game.statusState === "in" ? "border-miss/40" : "border-white/5"}`}>
         <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div className="min-w-0 w-full md:flex-1">

@@ -36,6 +36,35 @@ export function bookDisplayName(id: PreferredBookId) {
   return bookById(id).name;
 }
 
+const EXTRA_BOOK_NAMES: { name: string; aliases: string[] }[] = [
+  { name: "Pinnacle", aliases: ["pinnacle", "pinny"] },
+  { name: "BetRivers", aliases: ["betrivers", "bet rivers"] },
+  { name: "Hard Rock Bet", aliases: ["hard rock", "hardrock", "hard rock bet"] },
+];
+
+export function formatBookName(raw?: string | null) {
+  if (!raw) return "";
+  const needle = normalizeBook(raw);
+  if (!needle) return "";
+  for (const book of PREFERRED_BOOKS) {
+    if (book.id === "all") continue;
+    if (normalizeBook(book.name) === needle || book.aliases.some((alias) => needle === alias || needle.includes(alias))) {
+      return book.name;
+    }
+  }
+  for (const book of EXTRA_BOOK_NAMES) {
+    if (normalizeBook(book.name) === needle || book.aliases.some((alias) => needle === alias || needle.includes(alias))) {
+      return book.name;
+    }
+  }
+  if (needle === "bet365") return "bet365";
+  return raw
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(" ");
+}
+
 function normalizeBook(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
