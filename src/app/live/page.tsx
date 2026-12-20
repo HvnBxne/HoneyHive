@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { LeaguePills } from "@/components/Badges";
+import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
 import { noteSport } from "@/lib/traffic-client";
 import { LivePicksBoard } from "@/components/LivePicksPanel";
 import { api } from "@/lib/client";
@@ -51,26 +51,28 @@ function LiveInner() {
           Best live research leans for games in progress. Scores, clocks, and pace update automatically. HoneyHive does not place wagers.
         </p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            setLeague("all");
-            noteSport(null);
-            setLoading(true);
-          }}
-          className={`rounded-full px-3 py-1.5 text-sm font-semibold ${league === "all" ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
-        >
-          All
-        </button>
-        <LeaguePills
-          value={league}
-          onChange={(next) => {
-            setLeague(next);
-            setLoading(true);
-          }}
-        />
-      </div>
+      <FiltersMenu
+        summary={`Filters · ${league === "all" ? "All leagues" : league.toUpperCase()}`}
+        activeCount={Number(league !== "all")}
+        sections={[
+          {
+            id: "league",
+            label: "League",
+            value: league,
+            options: [{ id: "all", label: "All" }, ...LEAGUE_OPTIONS],
+            onChange: (id) => {
+              setLeague(id);
+              noteSport(id === "all" ? null : id);
+              setLoading(true);
+            },
+          },
+        ]}
+        onReset={() => {
+          setLeague("all");
+          noteSport(null);
+          setLoading(true);
+        }}
+      />
       <LivePicksBoard data={data} loading={loading} error={error} onRefresh={() => void load(true)} refreshing={refreshing} />
     </div>
   );

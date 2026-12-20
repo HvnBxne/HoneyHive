@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
+import { useEffect, useMemo, useState } from "react";
+import { ProvenanceBadge } from "@/components/Badges";
+import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
 import { GameOverviewSection } from "@/components/GameOverview";
 import { ResearchModules } from "@/components/ResearchModules";
 import { TermLabel } from "@/components/InfoTip";
 import { LivePicksLink } from "@/components/LivePicksLink";
-import { MissingBookNote, SportsbookFilter } from "@/components/SportsbookFilter";
+import { MissingBookNote } from "@/components/SportsbookFilter";
 import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/client";
 import { hasFavorites } from "@/lib/favorites";
@@ -15,7 +16,8 @@ import { lockedGameForMatchup } from "@/lib/game-lock";
 import { normalizeName } from "@/lib/http";
 import { eventIdFromHref } from "@/lib/pick-legs";
 import { useLoad } from "@/lib/use-load";
-import { bookDisplayName, bookQuery, savePreferredBook } from "@/lib/sportsbooks";
+import { bookDisplayName, bookQuery, PREFERRED_BOOKS, savePreferredBook } from "@/lib/sportsbooks";
+import { noteSport } from "@/lib/traffic-client";
 import { usePreferredBook } from "@/lib/use-preferred-book";
 import type { Favorites, GameOverviewCard, GameOverviewPayload, InsightCard } from "@/lib/types";
 
@@ -24,6 +26,9 @@ export default function InsightsPage() {
   const [modeOverride, setModeOverride] = useState<"for-you" | "all" | null>(null);
   const [league, setLeague] = useState("nfl");
   const book = usePreferredBook();
+  useEffect(() => {
+    noteSport(league);
+  }, [league]);
   const personalized = user != null && hasFavorites(favorites);
   const mode = modeOverride ?? (personalized ? "for-you" : "all");
 
@@ -76,22 +81,51 @@ export default function InsightsPage() {
           <LivePicksLink />
         </div>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => setModeOverride("for-you")}
-          className={`rounded-full px-4 py-2 text-sm font-semibold ${mode === "for-you" ? "bg-gold text-bg" : "bg-surface-2 text-text"}`}
-        >
-          For You
-        </button>
-        <button
-          type="button"
-          onClick={() => setModeOverride("all")}
-          className={`rounded-full px-4 py-2 text-sm font-semibold ${mode === "all" ? "bg-gold text-bg" : "bg-surface-2 text-text"}`}
-        >
-          All Insights
-        </button>
-      </div>
+      <FiltersMenu
+        summary={["Filters", mode === "for-you" ? "For You" : "All Insights", mode === "all" ? league.toUpperCase() : null, book !== "all" ? bookDisplayName(book) : null]
+          .filter(Boolean)
+          .join(" · ")}
+        activeCount={Number(modeOverride != null) + Number(mode === "all" && league !== "nfl") + Number(book !== "all")}
+        sections={[
+          {
+            id: "feed",
+            label: "Feed",
+            value: mode,
+            options: [
+              { id: "for-you", label: "For You" },
+              { id: "all", label: "All Insights" },
+            ],
+            onChange: (id) => setModeOverride(id as "for-you" | "all"),
+          },
+          ...(mode === "all"
+            ? [
+                {
+                  id: "league",
+                  label: "League",
+                  value: league,
+                  options: LEAGUE_OPTIONS,
+                  onChange: (id: string) => {
+                    setLeague(id);
+                    noteSport(id);
+                  },
+                },
+              ]
+            : []),
+          {
+            id: "sportsbook",
+            label: "Sportsbook",
+            value: book,
+            options: PREFERRED_BOOKS.map((item) => ({ id: item.id, label: item.name })),
+            onChange: (id) => savePreferredBook(id as typeof book),
+          },
+        ]}
+        onReset={() => {
+          setModeOverride(null);
+          setLeague("nfl");
+          savePreferredBook("all");
+          noteSport("nfl");
+        }}
+      />
       {mode === "for-you" && !user && (
         <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
           Sign in to see insights for your favorite teams and players.
@@ -115,8 +149,6 @@ export default function InsightsPage() {
           </div>
         </div>
       )}
-      {mode === "all" && <LeaguePills value={league} onChange={setLeague} />}
-      <SportsbookFilter />
       <div className="md:hidden">
         <ResearchModules league={league} />
       </div>

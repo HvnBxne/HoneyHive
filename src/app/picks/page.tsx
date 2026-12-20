@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
+import { ProvenanceBadge } from "@/components/Badges";
+import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
 import { TermLabel } from "@/components/InfoTip";
 import { PlayerHeadshot } from "@/components/PlayerHeadshot";
-import { MissingBookNote, SportsbookFilter } from "@/components/SportsbookFilter";
+import { MissingBookNote } from "@/components/SportsbookFilter";
 import { useAuth } from "@/components/AuthProvider";
 import { storageScope } from "@/lib/auth";
 import { formatWhen } from "@/lib/client";
@@ -20,7 +21,8 @@ import {
   saveLocalPicks,
   syncServerStore,
 } from "@/lib/user-store";
-import { bookDisplayName, pickMatchesBook, savePreferredBook } from "@/lib/sportsbooks";
+import { bookDisplayName, pickMatchesBook, PREFERRED_BOOKS, savePreferredBook } from "@/lib/sportsbooks";
+import { noteSport } from "@/lib/traffic-client";
 import { usePreferredBook } from "@/lib/use-preferred-book";
 import type { LeagueId, PickResult, UserPick, WatchItem } from "@/lib/types";
 
@@ -281,17 +283,36 @@ export default function PicksPage() {
         </button>
       </form>
 
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => setLeagueFilter("all")}
-          className={`rounded-full px-3 py-1.5 text-sm font-semibold ${leagueFilter === "all" ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
-        >
-          All
-        </button>
-        <LeaguePills value={leagueFilter} onChange={setLeagueFilter} />
-      </div>
-      <SportsbookFilter />
+      <FiltersMenu
+        summary={["Filters", leagueFilter === "all" ? "All leagues" : leagueFilter.toUpperCase(), book !== "all" ? bookDisplayName(book) : null]
+          .filter(Boolean)
+          .join(" · ")}
+        activeCount={Number(leagueFilter !== "all") + Number(book !== "all")}
+        sections={[
+          {
+            id: "league",
+            label: "League",
+            value: leagueFilter,
+            options: [{ id: "all", label: "All" }, ...LEAGUE_OPTIONS],
+            onChange: (id) => {
+              setLeagueFilter(id);
+              noteSport(id === "all" ? null : id);
+            },
+          },
+          {
+            id: "sportsbook",
+            label: "Sportsbook",
+            value: book,
+            options: PREFERRED_BOOKS.map((item) => ({ id: item.id, label: item.name })),
+            onChange: (id) => savePreferredBook(id as typeof book),
+          },
+        ]}
+        onReset={() => {
+          setLeagueFilter("all");
+          savePreferredBook("all");
+          noteSport(null);
+        }}
+      />
       {book !== "all" && !!leagueVisible.length && !visible.length && (
         <MissingBookNote bookName={bookDisplayName(book)} noun="saved picks" onShowAll={() => savePreferredBook("all")} />
       )}

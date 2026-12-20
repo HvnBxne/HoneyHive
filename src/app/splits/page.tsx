@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
+import { useEffect, useState } from "react";
+import { ProvenanceBadge } from "@/components/Badges";
+import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
+import { noteSport } from "@/lib/traffic-client";
 import { TermLabel } from "@/components/InfoTip";
 import { SplitPanel } from "@/components/SplitPanel";
 import { api } from "@/lib/client";
@@ -14,6 +16,9 @@ type Row = { split: SplitGame; game: Game | null; signals: SplitSignal[] };
 export default function SplitsPage() {
   const [league, setLeague] = useState("nfl");
   const [source, setSource] = useState("auto");
+  useEffect(() => {
+    noteSport(league);
+  }, [league]);
   const { data, error, loading } = useLoad(`splits:${league}:${source}`, () =>
     api<{ rows: Row[]; source: string | null; error: string | null; offseason: boolean }>(
       `/api/splits?league=${league}&source=${source}`,
@@ -36,24 +41,41 @@ export default function SplitsPage() {
           % of Bets versus % of Money on the spread, total, and moneyline. Bets % = how many people picked this side. Money % = share of total dollars placed on this side. Sources measure different groups of bets, so HoneyHive never averages them.
         </p>
       </div>
-      <LeaguePills value={league} onChange={setLeague} />
-      <div className="flex flex-wrap gap-2">
-        {[
-          ["auto", "Auto"],
-          ["ActionNetwork", "Action Network"],
-          ["DraftKingsNetwork", "DraftKings Network"],
-          ["ScoresAndOdds", "ScoresAndOdds"],
-        ].map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setSource(id)}
-            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${source === id ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <FiltersMenu
+        summary={["Filters", league.toUpperCase(), source === "auto" ? null : source === "ActionNetwork" ? "Action Network" : source === "DraftKingsNetwork" ? "DraftKings Network" : "ScoresAndOdds"]
+          .filter(Boolean)
+          .join(" · ")}
+        activeCount={Number(league !== "nfl") + Number(source !== "auto")}
+        sections={[
+          {
+            id: "league",
+            label: "League",
+            value: league,
+            options: LEAGUE_OPTIONS,
+            onChange: (id) => {
+              setLeague(id);
+              noteSport(id);
+            },
+          },
+          {
+            id: "source",
+            label: "Source",
+            value: source,
+            options: [
+              { id: "auto", label: "Auto" },
+              { id: "ActionNetwork", label: "Action Network" },
+              { id: "DraftKingsNetwork", label: "DraftKings Network" },
+              { id: "ScoresAndOdds", label: "ScoresAndOdds" },
+            ],
+            onChange: setSource,
+          },
+        ]}
+        onReset={() => {
+          setLeague("nfl");
+          setSource("auto");
+          noteSport("nfl");
+        }}
+      />
       {meta.offseason && league === "mlb" && (
         <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
           MLB is in the offseason. Live public splits are not posted. Use Games and Props to research last season.

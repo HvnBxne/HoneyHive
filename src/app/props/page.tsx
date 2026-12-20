@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
-import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { ProvenanceBadge } from "@/components/Badges";
+import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
 import { FavoritePlayerStar } from "@/components/FavoriteStar";
 import { ParlayButton } from "@/components/ParlayButton";
 import { HitPill } from "@/components/HitPill";
@@ -11,12 +12,13 @@ import { TermLabel } from "@/components/InfoTip";
 import { api } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
 import { useLoad } from "@/lib/use-load";
-import { bookDisplayName, bookQuery, savePreferredBook } from "@/lib/sportsbooks";
+import { bookDisplayName, bookQuery, PREFERRED_BOOKS, savePreferredBook } from "@/lib/sportsbooks";
+import { noteSport } from "@/lib/traffic-client";
 import { usePreferredBook } from "@/lib/use-preferred-book";
 import { PregameLock } from "@/components/PregameLock";
 import { DeepStatSearch } from "@/components/DeepStatSearch";
 import { PlayerHeadshot } from "@/components/PlayerHeadshot";
-import { MissingBookNote, SportsbookFilter } from "@/components/SportsbookFilter";
+import { MissingBookNote } from "@/components/SportsbookFilter";
 import { gameForMatchup, lockedGameForMatchup } from "@/lib/game-lock";
 import { MARKET_STAT } from "@/lib/leagues";
 import { looksLikeAltPropLine, shortPropMarket } from "@/lib/pick-label";
@@ -139,6 +141,9 @@ function PropsInner() {
   const [sort, setSort] = useState<PropSort>("default");
   const [position, setPosition] = useState("All");
   const book = usePreferredBook();
+  useEffect(() => {
+    noteSport(league);
+  }, [league]);
   const activeMarket = MARKETS[league].some((m) => m.key === market) ? market : MARKETS[league][0].key;
   const { data, error, loading } = useLoad(`props:${league}:${activeMarket}:${q}:${book}`, () =>
     api<{ rows: Row[]; unavailable: string | null }>(
@@ -179,59 +184,80 @@ function PropsInner() {
           Live player lines with hit rates from recent games: Last 5, Last 10, Last 20, Season, and Head-to-Head. Star a player to add them to your favorites.
         </p>
       </div>
-      <SportsbookFilter />
-      <LeaguePills
-        value={league}
-        onChange={(id) => {
-          const next = id as LeagueId;
-          setLeague(next);
-          setMarket(MARKETS[next][0].key);
+      <FiltersMenu
+        summary={[
+          "Filters",
+          league.toUpperCase(),
+          MARKETS[league].find((item) => item.key === activeMarket)?.label,
+          activePosition !== "All" ? activePosition : null,
+          sort !== "default" ? SORTS.find((item) => item.key === sort)?.label : null,
+          book !== "all" ? bookDisplayName(book) : null,
+          q.trim() ? q.trim() : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        activeCount={
+          Number(league !== "nfl") +
+          Number(activeMarket !== MARKETS[league][0].key) +
+          Number(activePosition !== "All") +
+          Number(sort !== "default") +
+          Number(book !== "all") +
+          Number(Boolean(q.trim()))
+        }
+        sections={[
+          {
+            id: "league",
+            label: "League",
+            value: league,
+            options: LEAGUE_OPTIONS,
+            onChange: (id) => {
+              const next = id as LeagueId;
+              setLeague(next);
+              setMarket(MARKETS[next][0].key);
+              setPosition("All");
+              noteSport(next);
+            },
+          },
+          {
+            id: "stat",
+            label: "Stat",
+            value: activeMarket,
+            options: MARKETS[league].map((item) => ({ id: item.key, label: item.label })),
+            onChange: setMarket,
+          },
+          {
+            id: "position",
+            label: "Position",
+            value: activePosition,
+            options: POSITIONS[league].map((item) => ({ id: item, label: item })),
+            onChange: setPosition,
+          },
+          {
+            id: "sort",
+            label: "Sort",
+            value: sort,
+            options: SORTS.map((item) => ({ id: item.key, label: item.label })),
+            onChange: (id) => setSort(id as PropSort),
+          },
+          {
+            id: "sportsbook",
+            label: "Sportsbook",
+            value: book,
+            options: PREFERRED_BOOKS.map((item) => ({ id: item.id, label: item.name })),
+            onChange: (id) => savePreferredBook(id as typeof book),
+          },
+        ]}
+        search={{ value: q, onChange: setQ, placeholder: "Filter players or matchups" }}
+        onReset={() => {
+          setLeague("nfl");
+          setMarket(MARKETS.nfl[0].key);
           setPosition("All");
+          setSort("default");
+          setQ("");
+          savePreferredBook("all");
+          noteSport("nfl");
         }}
       />
-      <div className="flex flex-wrap gap-2">
-        {MARKETS[league].map((m) => (
-          <button
-            key={m.key}
-            type="button"
-            onClick={() => setMarket(m.key)}
-            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${activeMarket === m.key ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
-          >
-            {m.label}
-          </button>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {POSITIONS[league].map((item) => (
-          <button
-            key={item}
-            type="button"
-            onClick={() => setPosition(item)}
-            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${activePosition === item ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
-          >
-            {item}
-          </button>
-        ))}
-      </div>
-      <input
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder="Filter players or matchups"
-        className="w-full rounded-full border border-white/10 bg-surface px-4 py-2 text-sm outline-none"
-      />
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold text-muted">Sort</span>
-        {SORTS.map((option) => (
-          <button
-            key={option.key}
-            type="button"
-            onClick={() => setSort(option.key)}
-            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${sort === option.key ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
       {league === "mlb" && (
         <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
           MLB is in the offseason, so live prop lines are not posted. Search a player to open 2026 game logs and model reference lines.

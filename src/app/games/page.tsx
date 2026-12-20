@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
-import { LeaguePills, LineSourceBadge, SignalBadgeTip } from "@/components/Badges";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { LineSourceBadge, SignalBadgeTip } from "@/components/Badges";
+import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
 import { FavoriteTeamStar } from "@/components/FavoriteStar";
 import { GameMarketStrip } from "@/components/GameParlayButtons";
 import { LineSummary } from "@/components/LineSummary";
@@ -12,13 +13,14 @@ import { TeamScoreboard } from "@/components/TeamScoreboard";
 import { LiveGamePickActions } from "@/components/LivePicksPanel";
 import { LivePicksLink } from "@/components/LivePicksLink";
 import { DeepStatSearch } from "@/components/DeepStatSearch";
-import { MissingBookNote, SportsbookFilter } from "@/components/SportsbookFilter";
+import { MissingBookNote } from "@/components/SportsbookFilter";
 import { TermLabel } from "@/components/InfoTip";
 import { SplitPanel } from "@/components/SplitPanel";
 import { api, formatWhen } from "@/lib/client";
 import { uniqueSignals } from "@/lib/signal-utils";
 import { useLoad } from "@/lib/use-load";
-import { bookDisplayName, bookQuery, savePreferredBook } from "@/lib/sportsbooks";
+import { bookDisplayName, bookQuery, PREFERRED_BOOKS, savePreferredBook } from "@/lib/sportsbooks";
+import { noteSport } from "@/lib/traffic-client";
 import { usePreferredBook } from "@/lib/use-preferred-book";
 import type { Game, LivePicksPayload, SplitGame, SplitSignal } from "@/lib/types";
 
@@ -29,6 +31,9 @@ function GamesInner() {
   const [league, setLeague] = useState(params.get("league") || "nfl");
   const [q, setQ] = useState(params.get("q") || "");
   const book = usePreferredBook();
+  useEffect(() => {
+    noteSport(league);
+  }, [league]);
   const { data, error, loading } = useLoad(`scoreboard:${league}:${book}`, () =>
     api<{
       games: GameRow[];
@@ -68,13 +73,35 @@ function GamesInner() {
           <LivePicksLink />
         </div>
       </div>
-      <LeaguePills value={league} onChange={setLeague} />
-      <SportsbookFilter />
-      <input
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder="Filter by team, matchup, bowl…"
-        className="w-full rounded-full border border-white/10 bg-surface px-4 py-2 text-sm outline-none"
+      <FiltersMenu
+        summary={["Filters", league.toUpperCase(), book !== "all" ? bookDisplayName(book) : null, q.trim() || null].filter(Boolean).join(" · ")}
+        activeCount={Number(league !== "nfl") + Number(book !== "all") + Number(Boolean(q.trim()))}
+        sections={[
+          {
+            id: "league",
+            label: "League",
+            value: league,
+            options: LEAGUE_OPTIONS,
+            onChange: (id) => {
+              setLeague(id);
+              noteSport(id);
+            },
+          },
+          {
+            id: "sportsbook",
+            label: "Sportsbook",
+            value: book,
+            options: PREFERRED_BOOKS.map((item) => ({ id: item.id, label: item.name })),
+            onChange: (id) => savePreferredBook(id as typeof book),
+          },
+        ]}
+        search={{ value: q, onChange: setQ, placeholder: "Filter by team, matchup, bowl…" }}
+        onReset={() => {
+          setLeague("nfl");
+          setQ("");
+          savePreferredBook("all");
+          noteSport("nfl");
+        }}
       />
       {offseason && league === "mlb" && (
         <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
