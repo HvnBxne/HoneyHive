@@ -129,6 +129,14 @@ export function parlayLinkMatchesBook(linkId: string, linkName: string, bookId: 
 
 export function filterPropForBook(row: PropRow, bookId: PreferredBookId): PropRow | null {
   if (bookId === "all") return row;
+  const posted = row.bookLines?.[bookId];
+  if (posted && (posted.over.odds != null || posted.under.odds != null)) {
+    return {
+      ...row,
+      over: posted.over.odds != null ? posted.over : { line: null, odds: null, book: null },
+      under: posted.under.odds != null ? posted.under : { line: null, odds: null, book: null },
+    };
+  }
   const overOk = bookNameMatches(row.over.book, bookId) && row.over.odds != null;
   const underOk = bookNameMatches(row.under.book, bookId) && row.under.odds != null;
   if (!overOk && !underOk) return null;

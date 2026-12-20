@@ -4,6 +4,7 @@ import { cached, fetchJson, normalizeName, nowIso } from "./http";
 import { LEAGUE_MAP, MARKET_STAT } from "./leagues";
 import { enrichGameLines } from "./lines";
 import { findGameFromMatchup } from "./pick-legs";
+import { shortPropMarket } from "./pick-label";
 import { getProps } from "./props";
 import { getSplits, matchSplitToGame } from "./splits";
 import type { Game, LeagueId, LiveGameCard, LivePick, LivePicksPayload, PropRow, SplitGame } from "./types";
@@ -243,64 +244,64 @@ function asWinProb(value: number | null) {
   return value > 1 ? value / 100 : value;
 }
 
+function propSelection(row: PropRow, side: "over" | "under", line: number) {
+  if (row.marketKey === "touchdowns") return `Live ${row.playerName} Anytime TD`;
+  const unit = shortPropMarket(row.market, row.marketKey);
+  return `Live ${row.playerName} ${side === "over" ? "Over" : "Under"} ${line} ${unit}`.trim();
+}
+
 function propPicks(game: Game, rows: PropRow[], players: LiveSummary["players"], elapsed: number): LivePick[] {
   const regulation = regulationMinutes(game.league);
-  const paceShare = Math.min(1, elapsed / regulation);
-  if (paceShare < 0.2) return [];
+  const paceShare = Math.min(1, Math.max(elapsed / regulation, 0.01));
   const picks: LivePick[] = [];
   for (const row of rows) {
     if (!findGameFromMatchup([game], row.matchup)) continue;
     const player = players.find((item) => normalizeName(item.name) === normalizeName(row.playerName));
-    if (!player) continue;
     const stat = propStat(row);
-    const actual = livePropActual(player, stat);
+    const actual = player ? livePropActual(player, stat) : undefined;
     const overLine = row.over.line;
     const underLine = row.under.line;
-    const line = overLine ?? underLine;
-    if (actual == null || line == null) continue;
-    const expected = line * paceShare;
-    const gap = actual - expected;
     const touchdownMarket = stat === "anytimeTouchdowns" || stat === "passingTouchdowns";
-    if (Math.abs(gap) < (touchdownMarket ? 0.35 : Math.max(2, line * 0.18))) continue;
-    const side = gap > 0 ? "over" : "under";
-    const sideLine = side === "over" ? (overLine ?? line) : (underLine ?? line);
-    if (side === "over" && actual >= sideLine) continue;
-    if (side === "under" && actual > sideLine) continue;
-    const score = Math.min(90, 50 + Math.abs(gap) * (sideLine >= 20 ? 1.2 : 4));
-    const conviction = convictionFor(score);
-    if (!conviction) continue;
-    const playerId = player.id || row.espnPlayerId;
-    const headshot = player.headshot || row.headshot || espnHeadshotUrl(game.league, playerId);
-    picks.push(
-      basePick(game, {
-        id: `live:${game.id}:prop:${normalizeName(row.playerName)}:${stat}:${side}`,
-        kind: "prop",
-        conviction,
-        score,
-        title: `Live Player Momentum Prop · ${row.playerName}`,
-        why: `${row.playerName} has ${actual} ${row.market} so far, ${gap > 0 ? "ahead of" : "behind"} the pace needed for ${sideLine}. Live ${side === "over" ? "Over" : "Under"} lean.`,
-        selection:
-          row.marketKey === "touchdowns"
-            ? `Live ${row.playerName} Anytime TD`
-            : row.marketKey === "passing-tds"
-              ? `Live ${row.playerName} ${side === "over" ? "Over" : "Under"} ${sideLine} Pass TDs`
-              : `Live ${row.playerName} ${side === "over" ? "Over" : "Under"} ${sideLine}`,
-        side,
-        line: sideLine,
-        odds: side === "over" ? row.over.odds : row.under.odds,
-        playerName: row.playerName,
-        playerId,
-        espnPlayerId: playerId,
-        headshot,
-        statType: stat,
-      }),
-    );
+    if (actual != null && overLine != null && actual >= overLine) continue;
+    if (actual != null && touchdownMarket && actual >= 0.5) continue;
+    const sides: Array<"over" | "under"> = [];
+    if (row.over.line != null && row.over.odds != null) sides.push("over");
+    if (row.under.line != null && row.under.odds != null && !(actual != null && underLine != null && actual > underLine)) sides.push("under");
+    for (const side of sides) {
+      const sideLine = side === "over" ? (overLine ?? underLine) : (underLine ?? overLine);
+      if (sideLine == null) continue;
+      const expected = sideLine * paceShare;
+      const gap = actual == null ? 0 : actual - expected;
+      const score = actual == null ? 50 : Math.min(90, 50 + Math.abs(gap) * (sideLine >= 20 ? 1.2 : 4));
+      const conviction = convictionFor(score) ?? "Medium";
+      const playerId = player?.id || row.espnPlayerId;
+      const headshot = player?.headshot || row.headshot || espnHeadshotUrl(game.league, playerId);
+      const progress =
+        actual == null
+          ? `${row.playerName} has a posted live ${row.market} line of ${sideLine}.`
+          : `${row.playerName} has ${actual} ${row.market} so far, ${gap > 0 ? "ahead of" : "behind"} the pace needed for ${sideLine}.`;
+      picks.push(
+        basePick(game, {
+          id: `live:${game.id}:prop:${normalizeName(row.playerName)}:${stat}:${side}`,
+          kind: "prop",
+          conviction,
+          score,
+          title: `Live Player Prop · ${row.playerName}`,
+          why: `${progress} Live ${side === "over" ? "Over" : "Under"} ${sideLine} is still open.`,
+          selection: propSelection(row, side, sideLine),
+          side,
+          line: sideLine,
+          odds: side === "over" ? row.over.odds : row.under.odds,
+          playerName: row.playerName,
+          playerId,
+          espnPlayerId: playerId,
+          headshot,
+          statType: stat,
+        }),
+      );
+    }
   }
-  const ranked = picks.sort((a, b) => b.score - a.score);
-  const top = ranked.slice(0, 2);
-  const touchdown = ranked.find((pick) => pick.statType === "anytimeTouchdowns" || pick.statType === "passingTouchdowns");
-  if (touchdown && !top.some((pick) => pick.id === touchdown.id)) top.push(touchdown);
-  return top;
+  return picks.sort((a, b) => b.score - a.score);
 }
 
 async function propsForLeague(league: LeagueId) {
@@ -372,7 +373,10 @@ async function computeLivePicks(leagueParam: string, eventId?: string | null): P
     )
   ).flat();
 
-  const picks = cards.flatMap((card) => card.picks).sort((a, b) => b.score - a.score);
+  const picks = cards
+    .flatMap((card) => card.picks)
+    .filter((pick) => pick.kind !== "prop" || pick.score >= 58)
+    .sort((a, b) => b.score - a.score);
   return {
     league: leagueParam || "all",
     updatedAt: nowIso(),

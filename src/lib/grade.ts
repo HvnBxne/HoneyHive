@@ -28,11 +28,11 @@ export type GradeBox = {
 };
 
 const STAT_ALIASES: Record<string, string[]> = {
-  passingYards: ["passingYards", "passing-yards", "passing yards", "pass yds", "pass yards"],
-  rushingYards: ["rushingYards", "rushing-yards", "rushing yards", "rush yds"],
-  receivingYards: ["receivingYards", "receiving-yards", "receiving yards", "rec yds"],
+  passingYards: ["passingYards", "passing-yards", "passing_yards", "passing yards", "pass yds", "pass yards"],
+  rushingYards: ["rushingYards", "rushing-yards", "rushing_yards", "rushing yards", "rush yds"],
+  receivingYards: ["receivingYards", "receiving-yards", "receiving_yards", "receiving yards", "rec yds"],
   receptions: ["receptions", "reception"],
-  passingTouchdowns: ["passingTouchdowns", "passing-tds", "passing tds", "passing touchdowns", "pass tds"],
+  passingTouchdowns: ["passingTouchdowns", "passing-tds", "passing_tds", "passing tds", "passing touchdowns", "pass tds"],
   anytimeTouchdowns: ["anytimeTouchdowns", "touchdowns", "anytime touchdown", "anytime td"],
   points: ["points", "pts"],
   totalRebounds: ["totalRebounds", "rebounds", "reb", "rebound"],

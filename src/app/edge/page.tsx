@@ -84,7 +84,12 @@ export default function EdgePage() {
                 <td className={`px-3 py-2 tabular ${row.edge >= 0 ? "text-hit" : "text-miss"}`}>{row.edge.toFixed(2)}%</td>
                 <td className="px-3 py-2">
                   {locked ? (
-                    <PregameLock statusState={locked.statusState} completed={locked.completed} />
+                    <PregameLock
+                      statusState={locked.statusState}
+                      completed={locked.completed}
+                      league={locked.league}
+                      eventId={locked.id}
+                    />
                   ) : (
                     <ParlayButton
                       compact

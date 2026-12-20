@@ -56,13 +56,22 @@ export function ParlayDrawer() {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="fixed bottom-6 right-6 z-30 hidden rounded-full bg-gold px-3 py-1.5 text-xs font-bold text-bg shadow-lg md:inline-flex"
-      >
-        {legs.length ? `Parlay · ${legs.length}` : "Parlay"}
-      </button>
+      {legs.length > 0 && !open ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={`Open parlay slip, ${legs.length} ${legs.length === 1 ? "leg" : "legs"}, ${formatOdds(combined.american)}`}
+          className="parlay-bubble fixed bottom-20 right-4 z-50 flex items-center gap-2 rounded-full border border-gold/50 bg-surface/95 px-3 py-2 text-left shadow-[0_0_18px_rgba(245,179,1,0.28)] backdrop-blur md:bottom-6 md:right-6"
+        >
+          <span className="flex items-center gap-1.5">
+            <span className="text-sm font-semibold tracking-tight text-text">Parlay</span>
+            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-gold px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-bg">
+              {legs.length}
+            </span>
+          </span>
+          <span className="text-xs font-semibold tabular-nums text-honey">{formatOdds(combined.american)}</span>
+        </button>
+      ) : null}
       {open && (
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/55 p-3 md:items-center">
           <div className="max-h-[88vh] w-full max-w-lg overflow-auto rounded-3xl border border-white/10 bg-surface p-4 shadow-2xl">

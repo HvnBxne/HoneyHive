@@ -24,9 +24,9 @@ export function inferRole(league: LeagueId, games: GameLogEntry[], marketKey: st
   const attempts = avgStat(games, "passingAttempts") ?? 0;
   const carries = avgStat(games, "rushingAttempts") ?? 0;
   const targets = avgStat(games, "receivingTargets") ?? 0;
-  if (marketKey.includes("passing")) return "QB";
-  if (marketKey.includes("rushing")) return attempts >= 15 ? "QB" : "RB";
-  if (marketKey.includes("receiving") || marketKey.includes("reception")) return "WR";
+  if (marketKey === "passing-yards" || marketKey === "passing-tds" || marketKey === "passingYards" || marketKey === "passingTouchdowns") return "QB";
+  if (marketKey === "rushing-yards" || marketKey === "rushingYards") return attempts >= 15 ? "QB" : "RB";
+  if (marketKey === "receiving-yards" || marketKey === "receptions" || marketKey === "receivingYards") return "WR";
   if (attempts >= 15) return "QB";
   if (carries >= 6 && targets < 4) return "RB";
   if (targets >= 3) return "WR";
@@ -34,15 +34,15 @@ export function inferRole(league: LeagueId, games: GameLogEntry[], marketKey: st
 }
 
 function isPassingMarket(marketKey: string) {
-  return marketKey.includes("passing");
+  return marketKey === "passing-yards" || marketKey === "passing-tds" || marketKey === "passingYards" || marketKey === "passingTouchdowns";
 }
 
 function isRushingMarket(marketKey: string) {
-  return marketKey.includes("rushing");
+  return marketKey === "rushing-yards" || marketKey === "rushingYards";
 }
 
 function isReceivingMarket(marketKey: string) {
-  return marketKey.includes("receiving") || marketKey.includes("reception");
+  return marketKey === "receiving-yards" || marketKey === "receptions" || marketKey === "receivingYards" || marketKey === "receptions";
 }
 
 export function checkEligibility(league: LeagueId, games: GameLogEntry[], marketKey: string): Eligibility {
@@ -80,16 +80,17 @@ export function checkEligibility(league: LeagueId, games: GameLogEntry[], market
             : `A quarterback rushing prop needs a starting role and about 4 carries per game. Recent carries: ${carries.toFixed(1)}.`,
         };
       }
-      const floor = marketKey.includes("touchdown") ? 9 : 8;
-      const volume = marketKey.includes("touchdown") ? carries + targets : carries;
+      const anytime = marketKey === "touchdowns" || marketKey === "anytimeTouchdowns";
+      const floor = anytime ? 9 : 8;
+      const volume = anytime ? carries + targets : carries;
       const ok = volume >= floor;
       return {
         ok,
         role: "RB",
         workload: volume,
         reason: ok
-          ? `Backfield workload: about ${volume.toFixed(1)} ${marketKey.includes("touchdown") ? "carries plus targets" : "carries"} per game.`
-          : `Needs at least ${floor} ${marketKey.includes("touchdown") ? "carries plus targets" : "carries"} per game. Recent average is ${volume.toFixed(1)}.`,
+          ? `Backfield workload: about ${volume.toFixed(1)} ${anytime ? "carries plus targets" : "carries"} per game.`
+          : `Needs at least ${floor} ${anytime ? "carries plus targets" : "carries"} per game. Recent average is ${volume.toFixed(1)}.`,
       };
     }
     const targets = avgStat(games, "receivingTargets");

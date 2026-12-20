@@ -13,7 +13,7 @@ function livePrefix(leg: ParlayLeg) {
 export function parlayTilePick(leg: ParlayLeg) {
   const live = livePrefix(leg);
   if (leg.kind === "prop") {
-    if (leg.statType === "touchdowns" || /anytime td/i.test(leg.selection)) return `${live}Anytime TD`;
+    if (leg.statType === "anytimeTouchdowns" || leg.statType === "touchdowns" || /anytime td/i.test(leg.selection)) return `${live}Anytime TD`;
     const under = leg.side === "under" || /\bunder\b/i.test(leg.selection);
     return `${live}${under ? "U" : "O"} ${leg.line ?? ""}`.trim();
   }

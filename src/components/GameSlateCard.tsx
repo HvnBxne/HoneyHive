@@ -13,7 +13,7 @@ import { TeamScoreboard } from "./TeamScoreboard";
 import { formatWhen } from "@/lib/client";
 import { americanToImplied, formatOdds } from "@/lib/http";
 import { findGameFromMatchup } from "@/lib/pick-legs";
-import { signedLine } from "@/lib/pick-label";
+import { shortPropMarket, signedLine } from "@/lib/pick-label";
 import { uniqueSignals } from "@/lib/signal-utils";
 import type { ParlayLeg } from "@/lib/parlay";
 import type { Game, HitRates, LiveGameCard, LivePick, OverviewPick, PropModelView, PropRow, SplitGame, SplitSignal } from "@/lib/types";
@@ -201,7 +201,7 @@ function propWhy(row: PropHitRow, side: "over" | "under", line: number) {
 }
 
 function propLegs(game: Game, rows: PropHitRow[]): LegCard[] {
-  if (game.statusState !== "pre") return [];
+  if (game.statusState === "post" || game.completed) return [];
   const matchup = `${game.away.abbr} @ ${game.home.abbr}`;
   const legs: LegCard[] = [];
   for (const row of rows) {
@@ -212,7 +212,7 @@ function propLegs(game: Game, rows: PropHitRow[]): LegCard[] {
     ];
     for (const side of sides) {
       if (side.line == null || side.odds == null) continue;
-      const unit = row.marketKey === "touchdowns" ? "Anytime TD" : row.market;
+      const unit = shortPropMarket(row.market, row.marketKey);
       const title =
         row.marketKey === "touchdowns"
           ? `${row.playerName} Anytime TD`

@@ -11,6 +11,8 @@ import type { LivePicksPayload } from "@/lib/types";
 
 function LiveInner() {
   const params = useSearchParams();
+  const focusEventId = params.get("eventId");
+  const focusPlayer = params.get("player");
   const [league, setLeague] = useState(params.get("league") || "all");
   const [data, setData] = useState<LivePicksPayload | null>(null);
   const [error, setError] = useState("");
@@ -44,6 +46,13 @@ function LiveInner() {
     };
   }, [load]);
 
+  useEffect(() => {
+    if (!data || loading) return;
+    const playerId = focusPlayer ? `live-prop-${focusPlayer.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : "";
+    const target = (playerId && document.getElementById(playerId)) || (focusEventId ? document.getElementById(`live-game-${focusEventId}`) : null);
+    target?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [data, loading, focusEventId, focusPlayer]);
+
   return (
     <div className="space-y-4">
       <div>
@@ -75,7 +84,15 @@ function LiveInner() {
         }}
       />
       <BetSlipHint />
-      <LivePicksBoard data={data} loading={loading} error={error} onRefresh={() => void load(true)} refreshing={refreshing} />
+      <LivePicksBoard
+        data={data}
+        loading={loading}
+        error={error}
+        onRefresh={() => void load(true)}
+        refreshing={refreshing}
+        highlightEventId={focusEventId}
+        highlightPlayer={focusPlayer}
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
+import { getActionNetworkProps } from "./action-props";
 import { LEAGUE_MAP } from "./leagues";
-import { cached, fetchText, nowIso, parseAmerican } from "./http";
-import type { LeagueId, PropRow } from "./types";
+import { cached, fetchText, normalizeName, nowIso, parseAmerican } from "./http";
+import type { LeagueId, PropRow, PropSide } from "./types";
 
 const PROPS_TTL = 6 * 60_000;
 
@@ -32,12 +33,13 @@ export function parsePropsHtml(html: string, league: LeagueId, marketKey: string
     const display =
       chunk.match(/props-name">\s*<a href="\/prop-bets\/(\d+)\/([^"]+)">([^<]+)<\/a>/) ??
       chunk.match(/<a href="\/prop-bets\/(\d+)\/([^"]+)">([^<]+)<\/a>/);
+    const spanName = chunk.match(/props-name">\s*<span>([^<]+)<\/span>/)?.[1]?.trim();
     const matchup = chunk.match(/class="bold small gray">([^<]+)</)?.[1]?.trim();
     const market = chunk.match(/data-market="([^"]+)"/g)?.map((m) => m.replace(/data-market="|"/g, "")).find((m) => /[a-z]/i.test(m));
     const over = parseSide(chunk, "o");
     const under = parseSide(chunk, "u");
     if (over.line === null && under.line === null) continue;
-    const name = display?.[3] ?? playerName.replace(/\b\w/g, (c) => c.toUpperCase());
+    const name = display?.[3] ?? spanName ?? playerName.replace(/\b\w/g, (c) => c.toUpperCase());
     rows.push({
       id: `${league}-${marketKey}-${display?.[1] ?? name}-${over.line ?? under.line}`,
       league,
@@ -72,12 +74,13 @@ function parseAnytimeTouchdowns(html: string, league: LeagueId): PropRow[] {
     const display =
       chunk.match(/props-name">\s*<a href="\/prop-bets\/(\d+)\/([^"]+)">([^<]+)<\/a>/) ??
       chunk.match(/<a href="\/prop-bets\/(\d+)\/([^"]+)">([^<]+)<\/a>/);
+    const spanName = chunk.match(/props-name">\s*<span>([^<]+)<\/span>/)?.[1]?.trim();
     const matchup = chunk.match(/class="bold small gray">([^<]+)</)?.[1]?.trim();
     const oddsMatch = chunk.match(/<span class="data-moneyline">([^<]+)<\/span>/);
     const book = chunk.match(/sportsbooks\/icn-[^"]+" alt="([^"]+)"/)?.[1] ?? chunk.match(/alt="([^"]+)"/)?.[1] ?? null;
     const odds = parseAmerican(oddsMatch?.[1] ?? "");
     if (odds == null) continue;
-    const name = display?.[3] ?? playerName.replace(/\b\w/g, (c) => c.toUpperCase());
+    const name = display?.[3] ?? spanName ?? playerName.replace(/\b\w/g, (c) => c.toUpperCase());
     rows.push({
       id: `${league}-touchdowns-${display?.[1] ?? name}-0.5`,
       league,
@@ -110,20 +113,81 @@ async function fetchMarketRows(league: LeagueId, marketKey: string) {
   return { rows };
 }
 
+function sideScore(side: PropSide) {
+  return side.odds == null ? Number.NEGATIVE_INFINITY : side.odds;
+}
+
+function mergeBookLines(left?: PropRow["bookLines"], right?: PropRow["bookLines"]) {
+  if (!left && !right) return undefined;
+  return { ...(left ?? {}), ...(right ?? {}) };
+}
+
+function sameLine(left: number | null, right: number | null) {
+  return left != null && right != null && Math.abs(left - right) < 0.01;
+}
+
+function pickSide(current: PropSide, next: PropSide, lockedLine: number | null) {
+  if (next.line == null || next.odds == null) return current;
+  if (lockedLine != null && !sameLine(next.line, lockedLine) && current.line != null) return current;
+  if (current.line != null && !sameLine(current.line, next.line)) return current;
+  return sideScore(next) > sideScore(current) ? next : current;
+}
+
+function dedupePrimary(rows: PropRow[]) {
+  const seen = new Map<string, PropRow>();
+  for (const row of rows) {
+    const key = `${normalizeName(row.playerName)}:${row.marketKey}`;
+    if (!seen.has(key)) seen.set(key, row);
+  }
+  return [...seen.values()];
+}
+
+function mergePropRows(primary: PropRow[], extra: PropRow[]) {
+  const merged = new Map<string, PropRow>();
+  for (const row of [...dedupePrimary(primary), ...extra]) {
+    const key = `${normalizeName(row.playerName)}:${row.marketKey}`;
+    const prev = merged.get(key);
+    if (!prev) {
+      merged.set(key, row);
+      continue;
+    }
+    const lockedLine = prev.over.line ?? prev.under.line;
+    merged.set(key, {
+      ...prev,
+      playerName: prev.playerName || row.playerName,
+      matchup: prev.matchup || row.matchup,
+      over: pickSide(prev.over, row.over, lockedLine),
+      under: pickSide(prev.under, row.under, prev.over.line ?? lockedLine),
+      bookLines: mergeBookLines(prev.bookLines, row.bookLines),
+      provenance: prev.provenance.source === "ScoresAndOdds" ? prev.provenance : row.provenance.source === "ScoresAndOdds" ? row.provenance : prev.provenance,
+    });
+  }
+  return [...merged.values()];
+}
+
+async function withActionNetwork(league: LeagueId, marketKey: string, marketLabel: string, saoRows: PropRow[]) {
+  const actionRows = await getActionNetworkProps(league, marketKey, marketLabel).catch(() => [] as PropRow[]);
+  return mergePropRows(saoRows, actionRows);
+}
+
 async function loadPropMarket(league: LeagueId, marketKey: string) {
   const meta = LEAGUE_MAP[league];
-  if (marketKey === "all" && league === "nfl") {
+  if (marketKey === "all") {
     const groups = await Promise.all(meta.propMarkets.map((market) => getProps(league, market.key)));
     const rows = groups.flatMap((group) => group.rows);
     return {
       rows,
       fetchedAt: nowIso(),
-      unavailable: rows.length ? undefined : "Live NFL prop lines were not available from ScoresAndOdds.",
+      unavailable: rows.length ? undefined : `Live ${meta.label} prop lines were not available.`,
     };
   }
   if (marketKey === "touchdowns" && league === "nfl") {
     const [anytime, passing] = await Promise.all([fetchMarketRows(league, "touchdowns"), fetchMarketRows(league, "passing-tds")]);
-    const rows = [...passing.rows, ...anytime.rows];
+    const [anytimeRows, passingRows] = await Promise.all([
+      withActionNetwork(league, "touchdowns", "Anytime Touchdown", anytime.rows),
+      withActionNetwork(league, "passing-tds", "Passing Touchdowns", passing.rows),
+    ]);
+    const rows = [...passingRows, ...anytimeRows];
     return {
       rows,
       fetchedAt: nowIso(),
@@ -131,7 +195,9 @@ async function loadPropMarket(league: LeagueId, marketKey: string) {
     };
   }
   const fetched = await fetchMarketRows(league, marketKey);
-  if (!fetched.rows.length) {
+  const market = meta.propMarkets.find((item) => item.key === marketKey);
+  const rows = await withActionNetwork(league, marketKey, market?.label ?? marketKey, fetched.rows);
+  if (!rows.length) {
     return {
       rows: [],
       fetchedAt: nowIso(),
@@ -139,10 +205,10 @@ async function loadPropMarket(league: LeagueId, marketKey: string) {
         fetched.unavailable ??
         (league === "mlb"
           ? "MLB is in the offseason, so live player-prop lines are not posted."
-          : "Live prop lines were not available from ScoresAndOdds for this market."),
+          : "Live prop lines were not available for this market."),
     };
   }
-  return { rows: fetched.rows, fetchedAt: nowIso() };
+  return { rows, fetchedAt: nowIso() };
 }
 
 export async function getProps(league: LeagueId, marketKey: string): Promise<{
@@ -152,10 +218,10 @@ export async function getProps(league: LeagueId, marketKey: string): Promise<{
 }> {
   const meta = LEAGUE_MAP[league];
   const resolved =
-    marketKey === "all" && league === "nfl"
+    marketKey === "all"
       ? "all"
       : marketKey === "touchdowns" && league === "nfl"
         ? "touchdowns"
         : (meta.propMarkets.find((market) => market.key === marketKey) ?? meta.propMarkets[0]).key;
-  return cached(`sao:props:${league}:${resolved}`, PROPS_TTL, () => loadPropMarket(league, resolved));
+  return cached(`props:${league}:${resolved}`, PROPS_TTL, () => loadPropMarket(league, resolved));
 }

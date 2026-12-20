@@ -117,7 +117,13 @@ export function LivePickCard({ pick }: { pick: LivePick }) {
   );
 }
 
-export function LiveGameHeader({ card }: { card: LiveGameCard }) {
+export function LiveGameHeader({
+  card,
+  highlightPlayer,
+}: {
+  card: LiveGameCard;
+  highlightPlayer?: string | null;
+}) {
   const { game } = card;
   const homeWp = card.winProbHome == null ? null : Math.round(card.winProbHome * 100);
   const awayWp = card.winProbAway == null ? null : Math.round(card.winProbAway * 100);
@@ -131,6 +137,7 @@ export function LiveGameHeader({ card }: { card: LiveGameCard }) {
         </Link>
       </div>
       <TeamScoreboard game={game} />
+      <div id={`live-game-${game.id}`} />
       <div className="mt-1 text-sm text-gold">{game.statusDetail}</div>
       {game.situation && <div className="mt-1 text-xs text-muted">{game.situation}</div>}
       <div className="mt-2 text-xs text-muted">
@@ -138,6 +145,7 @@ export function LiveGameHeader({ card }: { card: LiveGameCard }) {
         {card.projectedTotal != null ? ` · pace projects ${card.projectedTotal}` : ""}
         {awayWp != null && homeWp != null ? ` · Live win chance ${game.away.abbr} ${awayWp}% / ${game.home.abbr} ${homeWp}%` : ""}
       </div>
+      <LiveGamePickActions picks={card.picks} highlightPlayer={highlightPlayer} />
     </div>
   );
 }
@@ -145,9 +153,11 @@ export function LiveGameHeader({ card }: { card: LiveGameCard }) {
 export function LiveGamePickActions({
   picks,
   loading = false,
+  highlightPlayer,
 }: {
   picks: LivePick[];
   loading?: boolean;
+  highlightPlayer?: string | null;
 }) {
   const props = picks.filter((pick) => pick.kind === "prop" && pick.odds != null && pick.selection);
   const leans = picks.filter((pick) => pick.kind !== "prop");
@@ -161,9 +171,18 @@ export function LiveGamePickActions({
         <div>
           <div className="text-[11px] font-medium uppercase tracking-wider text-muted">Live player props</div>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {props.map((pick) => (
-              <ParlayButton key={pick.id} compact leg={liveLeg(pick)} />
-            ))}
+            {props.map((pick) => {
+              const highlighted = Boolean(highlightPlayer && pick.playerName && pick.playerName.toLowerCase() === highlightPlayer.toLowerCase());
+              return (
+                <span
+                  key={pick.id}
+                  id={pick.playerName ? `live-prop-${pick.playerName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : undefined}
+                  className={highlighted ? "rounded-xl ring-2 ring-gold" : undefined}
+                >
+                  <ParlayButton compact leg={liveLeg(pick)} />
+                </span>
+              );
+            })}
           </div>
         </div>
       )}
@@ -190,12 +209,16 @@ export function LivePicksBoard({
   error,
   onRefresh,
   refreshing,
+  highlightEventId,
+  highlightPlayer,
 }: {
   data: LivePicksPayload | null;
   loading: boolean;
   error: string;
   onRefresh: () => void;
   refreshing: boolean;
+  highlightEventId?: string | null;
+  highlightPlayer?: string | null;
 }) {
   return (
     <div className="space-y-4">
@@ -237,7 +260,9 @@ export function LivePicksBoard({
         <div className="space-y-3">
           <h2 className="font-semibold">Live games</h2>
           {data.games.map((card) => (
-            <LiveGameHeader key={card.game.id} card={card} />
+            <div key={card.game.id} className={highlightEventId === card.game.id ? "rounded-2xl ring-2 ring-gold" : undefined}>
+              <LiveGameHeader card={card} highlightPlayer={highlightPlayer} />
+            </div>
           ))}
         </div>
       )}

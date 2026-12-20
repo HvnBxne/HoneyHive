@@ -1,3 +1,4 @@
+import { knownStatLabel } from "./pick-label";
 import type { GameLogEntry, LeagueId } from "./types";
 
 export type PlayerRole = "QB" | "RB" | "WR" | "DEF" | "PITCHER" | "BATTER" | "NBA" | "OTHER";
@@ -296,10 +297,15 @@ export function positionMatchesFilter(league: LeagueId, position: string | undef
 }
 
 export function shortStatLabel(key: string) {
+  const known = knownStatLabel(key, "short");
+  if (known) return known;
   const normalized = key.trim().toUpperCase().replace(/[_\s]+/g, "-");
   if (COLUMN_LABELS[normalized]) return COLUMN_LABELS[normalized];
   if (COLUMN_LABELS[normalized.replace(/-/g, "")]) return COLUMN_LABELS[normalized.replace(/-/g, "")];
+  const camel = key.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toUpperCase();
+  if (COLUMN_LABELS[camel]) return COLUMN_LABELS[camel];
   return key
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/[-_]+/g, " ")
     .toLowerCase()
     .replace(/\b\w/g, (char) => char.toUpperCase());

@@ -36,14 +36,20 @@ const TEAM_ALIASES: Record<string, string[]> = {
 };
 
 const STAT_WORDS: { keys: string[]; stat: string; label: string; market?: string }[] = [
+  { keys: ["passing touchdowns", "passing tds", "pass tds", "pass td"], stat: "passingTouchdowns", label: "passing touchdowns", market: "passing-tds" },
   { keys: ["passing yards", "pass yards", "pass yds", "passing"], stat: "passingYards", label: "passing yards", market: "passing-yards" },
   { keys: ["rushing yards", "rush yards", "rush yds", "rushing"], stat: "rushingYards", label: "rushing yards", market: "rushing-yards" },
   { keys: ["receiving yards", "rec yards", "rec yds", "receiving"], stat: "receivingYards", label: "receiving yards", market: "receiving-yards" },
   { keys: ["receptions", "catches"], stat: "receptions", label: "receptions", market: "receptions" },
+  { keys: ["anytime touchdown", "anytime td"], stat: "anytimeTouchdowns", label: "anytime touchdown", market: "touchdowns" },
+  { keys: ["points rebounds assists", "pts reb ast", "pra"], stat: "pra", label: "pts + reb + ast", market: undefined },
+  { keys: ["3-pointers made", "3 pointers made", "three pointers made", "3pm"], stat: "threePointersMade", label: "3-pointers made" },
   { keys: ["points", "scoring", "pts"], stat: "points", label: "points", market: "points" },
   { keys: ["rebounds", "boards"], stat: "totalRebounds", label: "rebounds", market: "rebounds" },
   { keys: ["assists"], stat: "assists", label: "assists", market: "assists" },
   { keys: ["home runs", "homers", "hrs", "hr"], stat: "homeRuns", label: "home runs", market: "home-runs" },
+  { keys: ["total bases"], stat: "totalBases", label: "total bases" },
+  { keys: ["earned runs"], stat: "earnedRuns", label: "earned runs" },
   { keys: ["strikeouts", "ks", "k's"], stat: "strikeouts", label: "strikeouts", market: "strikeouts" },
   { keys: ["rbis", "rbi"], stat: "RBIs", label: "RBIs", market: "rbis" },
   { keys: ["hits"], stat: "hits", label: "hits", market: "hits" },
@@ -79,7 +85,8 @@ export function inferLeague(question: string, fallback: LeagueId): LeagueId {
 function detectStat(league: LeagueId, question: string) {
   const text = normalizeName(question);
   const markets = LEAGUE_MAP[league].propMarkets;
-  for (const item of STAT_WORDS) {
+  const ranked = [...STAT_WORDS].sort((a, b) => Math.max(...b.keys.map((key) => key.length)) - Math.max(...a.keys.map((key) => key.length)));
+  for (const item of ranked) {
     if (!item.keys.some((key) => text.includes(key))) continue;
     const market = markets.find((entry) => entry.stat === item.stat || entry.key === item.market);
     if (market || league === "nfl" || league === "ncaaf" || league === "nba" || league === "mlb") {
@@ -164,7 +171,7 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
   const cleaned = normalizeName(question)
     .replace(/\blast \d+ games?\b/g, " ")
     .replace(/\b(home|away|road|season|games?|stats?|splits?)\b/g, " ")
-    .replace(new RegExp(STAT_WORDS.flatMap((item) => item.keys).join("|"), "g"), " ")
+    .replace(new RegExp(STAT_WORDS.flatMap((item) => item.keys).sort((a, b) => b.length - a.length).join("|"), "g"), " ")
     .replace(/\b(nfl|nba|mlb|ncaaf|college football)\b/g, " ")
     .trim();
   const searched = cleaned.length >= 2 ? await searchPlayers(cleaned, league).catch(() => []) : [];

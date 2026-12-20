@@ -80,12 +80,10 @@ export async function GET(request: NextRequest) {
         getBoardWithLines(league).catch(() => null),
       ]);
       const games = board?.games ?? [];
-      const limit = Math.min(rows.length, eventId ? 80 : 36);
-      const head = rows.slice(0, limit);
-      const tail = rows.slice(limit);
-      const mapped = await mapPool(head, 6, async (row) => {
+      const mapped = await mapPool(rows, 8, async (row) => {
         try {
-          const playerId = await findPlayerId(league, row.playerName);
+          const indexed = positions[normalizeName(row.playerName)];
+          const playerId = row.espnPlayerId || indexed?.id || (await findPlayerId(league, row.playerName));
           const overLine = row.over.line;
           const underLine = row.under.line;
           const altPair = looksLikeAltPropLine(overLine, underLine);
@@ -97,7 +95,7 @@ export async function GET(request: NextRequest) {
               ? "anytimeTouchdowns"
               : row.marketKey === "passing-tds"
                 ? "passingTouchdowns"
-                : (MARKET_STAT[row.market] ?? MARKET_STAT[row.marketKey] ?? LEAGUE_MAP[league].propMarkets[0].stat);
+                : (MARKET_STAT[row.marketKey] ?? MARKET_STAT[row.market] ?? LEAGUE_MAP[league].propMarkets[0].stat);
           if (!playerId || line == null) {
             return { ...row, espnPlayerId: playerId ?? undefined, hitRates: null, stat, model: null };
           }
@@ -151,7 +149,7 @@ export async function GET(request: NextRequest) {
           return { ...row, hitRates: null, model: null };
         }
       });
-      enriched.push(...mapped, ...tail);
+      enriched.push(...mapped);
     }
     return jsonOk(
       {

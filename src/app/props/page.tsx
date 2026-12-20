@@ -39,17 +39,20 @@ const MARKETS: Record<LeagueId, { key: string; label: string }[]> = {
     { key: "passing-yards", label: "Pass Yds" },
     { key: "rushing-yards", label: "Rush Yds" },
     { key: "receiving-yards", label: "Rec Yds" },
+    { key: "all", label: "All" },
   ],
   nba: [
     { key: "points", label: "Points" },
     { key: "rebounds", label: "Rebounds" },
     { key: "assists", label: "Assists" },
+    { key: "all", label: "All" },
   ],
   mlb: [
     { key: "hits", label: "Hits" },
     { key: "home-runs", label: "HR" },
     { key: "strikeouts", label: "Ks" },
     { key: "rbis", label: "RBIs" },
+    { key: "all", label: "All" },
   ],
 };
 
@@ -127,7 +130,17 @@ function PropSideTiles({
   matched: Game | null;
   locked: Game | null;
 }) {
-  if (locked) return <PregameLock statusState={locked.statusState} completed={locked.completed} />;
+  if (locked) {
+    return (
+      <PregameLock
+        statusState={locked.statusState}
+        completed={locked.completed}
+        league={locked.league}
+        eventId={locked.id}
+        player={row.playerName}
+      />
+    );
+  }
   return (
     <div className="flex flex-wrap gap-1.5">
       {row.over.line != null && row.over.odds != null ? <ParlayButton compact leg={propLeg(row, "over", href, matched)} /> : null}
@@ -321,6 +334,12 @@ function PropsInner() {
         </div>
       )}
       {loading && <div className="text-sm text-muted">Loading props and hit rates…</div>}
+      {!loading && !unavailable && (
+        <p className="text-sm text-muted">
+          Showing {sortedRows.length} prop{sortedRows.length === 1 ? "" : "s"}
+          {book !== "all" ? ` with a posted ${bookDisplayName(book)} line` : " for the current slate"}.
+        </p>
+      )}
       {unavailable && <div className="rounded-xl bg-surface p-3 text-sm text-muted">{unavailable}</div>}
       {book !== "all" && !loading && !rows.length && !unavailable && (
         <MissingBookNote bookName={bookDisplayName(book)} noun="player props" onShowAll={() => savePreferredBook("all")} />

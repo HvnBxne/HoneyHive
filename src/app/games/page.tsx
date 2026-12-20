@@ -59,9 +59,9 @@ function GamesInner() {
     expandedGame ? api<GameOverviewPayload>(`/api/game-overview?league=${league}${bookQuery(book)}`) : Promise.resolve(null),
   );
   const propsLoad = useLoad(
-    expandedGame && expandedGame.statusState === "pre" ? `games-props:${league}:${expandedGame.id}:${book}` : "games-props:skip",
+    expandedGame && expandedGame.statusState !== "post" ? `games-props:${league}:${expandedGame.id}:${book}` : "games-props:skip",
     () =>
-      expandedGame && expandedGame.statusState === "pre"
+      expandedGame && expandedGame.statusState !== "post"
         ? api<{ rows: PropHitRow[] }>(`/api/props?league=${league}&market=all&eventId=${encodeURIComponent(expandedGame.id)}${bookQuery(book)}`)
         : Promise.resolve(null),
   );
@@ -138,7 +138,7 @@ function GamesInner() {
               expanded={expanded}
               onToggle={() => setExpandedId(expanded ? null : game.id)}
               legs={legs}
-              legsLoading={expanded && (overview.loading || (game.statusState === "pre" && propsLoad.loading) || (game.statusState === "in" && liveBoard.loading))}
+              legsLoading={expanded && (overview.loading || (game.statusState !== "post" && propsLoad.loading) || (game.statusState === "in" && liveBoard.loading))}
             />
           );
         })}

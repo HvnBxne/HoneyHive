@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ProvenanceBadge } from "@/components/Badges";
 import { BetSlipHint } from "@/components/BetSlipHint";
+import { CollapsedPickCard } from "@/components/CollapsedPickCard";
 import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
 import { GameOverviewSection } from "@/components/GameOverview";
 import { ResearchModules } from "@/components/ResearchModules";
@@ -11,16 +11,17 @@ import { TermLabel } from "@/components/InfoTip";
 import { LivePicksLink } from "@/components/LivePicksLink";
 import { MissingBookNote } from "@/components/SportsbookFilter";
 import { useAuth } from "@/components/AuthProvider";
-import { api } from "@/lib/client";
+import { api, formatWhen } from "@/lib/client";
 import { hasFavorites } from "@/lib/favorites";
-import { lockedGameForMatchup } from "@/lib/game-lock";
+import { gameForMatchup } from "@/lib/game-lock";
 import { normalizeName } from "@/lib/http";
+import type { ParlayLeg } from "@/lib/parlay";
 import { eventIdFromHref } from "@/lib/pick-legs";
 import { useLoad } from "@/lib/use-load";
 import { bookDisplayName, bookQuery, PREFERRED_BOOKS, savePreferredBook } from "@/lib/sportsbooks";
 import { noteSport } from "@/lib/traffic-client";
 import { usePreferredBook } from "@/lib/use-preferred-book";
-import type { Favorites, GameOverviewCard, GameOverviewPayload, InsightCard } from "@/lib/types";
+import type { Favorites, Game, GameOverviewCard, GameOverviewPayload, InsightCard, OverviewPick } from "@/lib/types";
 
 export default function InsightsPage() {
   const { user, favorites, openAuth } = useAuth();
@@ -67,6 +68,10 @@ export default function InsightsPage() {
     const ids = new Set(overviewCards.map((card) => card.game.id));
     return reserve.filter((pick) => ids.has(pick.eventId)).slice(0, 5);
   }, [overview.data, overviewCards]);
+  const overviewPicks = useMemo(() => {
+    const cardsForMode = overview.data?.games ?? [];
+    return [...cardsForMode.flatMap((card) => card.picks), ...(overview.data?.reserve ?? [])];
+  }, [overview.data]);
 
   return (
     <div className="space-y-4">
@@ -82,22 +87,28 @@ export default function InsightsPage() {
           <LivePicksLink />
         </div>
       </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setModeOverride("for-you")}
+          className={`rounded-full px-4 py-2 text-sm font-semibold ${mode === "for-you" ? "bg-gold text-bg" : "bg-surface-2 text-text"}`}
+        >
+          For You
+        </button>
+        <button
+          type="button"
+          onClick={() => setModeOverride("all")}
+          className={`rounded-full px-4 py-2 text-sm font-semibold ${mode === "all" ? "bg-gold text-bg" : "bg-surface-2 text-text"}`}
+        >
+          All Insights
+        </button>
+      </div>
       <FiltersMenu
-        summary={["Filters", mode === "for-you" ? "For You" : "All Insights", mode === "all" ? league.toUpperCase() : null, book !== "all" ? bookDisplayName(book) : null]
+        summary={["Filters", mode === "all" ? league.toUpperCase() : null, book !== "all" ? bookDisplayName(book) : null]
           .filter(Boolean)
           .join(" · ")}
-        activeCount={Number(modeOverride != null) + Number(mode === "all" && league !== "nfl") + Number(book !== "all")}
+        activeCount={Number(mode === "all" && league !== "nfl") + Number(book !== "all")}
         sections={[
-          {
-            id: "feed",
-            label: "Feed",
-            value: mode,
-            options: [
-              { id: "for-you", label: "For You" },
-              { id: "all", label: "All Insights" },
-            ],
-            onChange: (id) => setModeOverride(id as "for-you" | "all"),
-          },
           ...(mode === "all"
             ? [
                 {
@@ -171,28 +182,31 @@ export default function InsightsPage() {
       {error && <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">{error}</div>}
       <div className="grid gap-3 md:grid-cols-2">
         {cards.map((card) => {
-          const locked = lockedGameForMatchup(games, card.title, eventIdFromHref(card.href));
+          const view = insightCardView(card, games, overviewPicks);
           return (
-          <div key={`${card.id}-${card.reason ?? ""}`} className="rounded-2xl border border-white/5 bg-surface p-4 hover:border-gold/40">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wide text-gold">{card.league}</span>
-                {card.reason && (
-                  <span className="max-w-full rounded-full bg-gold px-2 py-0.5 text-[11px] font-bold text-bg">{card.reason}</span>
-                )}
-              </div>
-              <ProvenanceBadge provenance={card.provenance} />
-            </div>
-            <Link href={card.href} className="block">
-              <h2 className="text-base font-semibold">{card.title}</h2>
-              <p className="mt-2 text-sm text-muted">{card.body}</p>
-            </Link>
-            {locked?.statusState === "in" && (
-              <Link href={`${card.href}${card.href.includes("?") ? "&" : "?"}live=1`} className="mt-3 inline-flex text-xs font-semibold text-gold">
-                Open Live Picks
-              </Link>
-            )}
-          </div>
+            <CollapsedPickCard
+              key={`${card.id}-${card.reason ?? ""}`}
+              league={card.league}
+              playerName={view.playerName}
+              playerId={view.playerId}
+              headshot={view.headshot}
+              matchup={view.matchup}
+              timeLabel={view.timeLabel}
+              pickTitle={view.pickTitle}
+              hitPct={view.hitPct}
+              hitLabel={view.hitLabel}
+              modelHitPct={view.modelHitPct}
+              score={view.score}
+              leg={view.leg}
+              lockedGame={view.game}
+              why={view.why}
+              projection={view.projection}
+              availability={view.availability}
+              provenance={view.provenance}
+              askQuery={view.askQuery}
+              href={card.href}
+              eyebrow={[card.league.toUpperCase(), card.reason].filter(Boolean).join(" · ")}
+            />
           );
         })}
       </div>
@@ -204,6 +218,129 @@ export default function InsightsPage() {
       )}
     </div>
   );
+}
+
+function playerIdFromHref(href?: string) {
+  return href?.match(/\/props\/(?:ncaaf|nba|mlb|nfl)\/(\d+)/)?.[1];
+}
+
+function compactOverviewTitle(pick: OverviewPick) {
+  if (pick.playerName && pick.label.toLowerCase().startsWith(pick.playerName.toLowerCase())) {
+    return pick.label.slice(pick.playerName.length).trim() || pick.label;
+  }
+  return pick.label;
+}
+
+function overviewPickLeg(pick: OverviewPick): ParlayLeg {
+  return {
+    id: `overview:${pick.id}`,
+    league: pick.league,
+    kind: pick.kind,
+    title: pick.label,
+    matchup: pick.matchup,
+    selection: pick.selection,
+    line: pick.line,
+    odds: pick.odds,
+    playerName: pick.playerName,
+    playerId: pick.playerId,
+    headshot: pick.headshot,
+    eventId: pick.eventId,
+    side: pick.side,
+    statType: pick.statType,
+    homeAbbr: pick.homeAbbr,
+    awayAbbr: pick.awayAbbr,
+    href: `/games/${pick.league}/${pick.eventId}`,
+  };
+}
+
+function matchOverviewPick(card: InsightCard, picks: OverviewPick[]) {
+  const playerId = card.playerId ?? playerIdFromHref(card.href);
+  if (playerId) {
+    const byId = picks.find((pick) => pick.playerId === playerId && (card.line == null || pick.line === card.line));
+    if (byId) return byId;
+  }
+  if (card.playerName) {
+    const byName = picks.find(
+      (pick) =>
+        pick.playerName &&
+        normalizeName(pick.playerName) === normalizeName(card.playerName!) &&
+        (card.line == null || pick.line === card.line),
+    );
+    if (byName) return byName;
+  }
+  const eventId = card.eventId ?? eventIdFromHref(card.href);
+  if (eventId && card.kind && card.side) {
+    return picks.find((pick) => pick.eventId === eventId && pick.kind === card.kind && pick.side === card.side) ?? null;
+  }
+  return null;
+}
+
+function insightLeg(card: InsightCard, game: Game | null, matched: OverviewPick | null): ParlayLeg | null {
+  if (matched) return overviewPickLeg(matched);
+  if (!card.kind || card.odds == null) return null;
+  if (card.kind !== "moneyline" && card.line == null) return null;
+  const matchup = card.matchup ?? (game ? `${game.away.abbr} @ ${game.home.abbr}` : card.title);
+  const selection = card.pickLabel ?? card.title;
+  return {
+    id: `insight:${card.id}`,
+    league: card.league,
+    kind: card.kind,
+    title: selection,
+    matchup,
+    selection,
+    line: card.line,
+    odds: card.odds,
+    href: card.href,
+    playerName: card.playerName,
+    playerId: card.playerId,
+    headshot: card.headshot,
+    eventId: card.eventId ?? game?.id,
+    side: card.side,
+    statType: card.statType,
+    homeAbbr: card.homeAbbr ?? game?.home.abbr,
+    awayAbbr: card.awayAbbr ?? game?.away.abbr,
+    book: card.book,
+  };
+}
+
+function insightCardView(card: InsightCard, games: Game[], picks: OverviewPick[]) {
+  const matched = matchOverviewPick(card, picks);
+  const eventId = card.eventId ?? matched?.eventId ?? eventIdFromHref(card.href);
+  const game = gameForMatchup(games, card.matchup ?? card.title, eventId);
+  const playerName = card.playerName ?? matched?.playerName;
+  const matchup =
+    card.matchup ??
+    matched?.matchup ??
+    (game ? `${game.away.abbr} @ ${game.home.abbr}` : undefined);
+  const timeLabel = game
+    ? game.statusState === "pre"
+      ? formatWhen(game.startUtc)
+      : game.statusDetail
+    : card.startUtc
+      ? formatWhen(card.startUtc)
+      : null;
+  const pickTitle = matched
+    ? compactOverviewTitle(matched)
+    : card.pickLabel ?? card.title;
+  return {
+    playerName,
+    playerId: card.playerId ?? matched?.playerId ?? playerIdFromHref(card.href),
+    headshot: card.headshot ?? matched?.headshot,
+    matchup,
+    timeLabel,
+    pickTitle,
+    hitPct: matched?.hitRate.pct ?? card.hitPct ?? null,
+    hitLabel: matched ? `Hit Rate · ${matched.hitRate.hits}/${matched.hitRate.total}` : "Hit Rate",
+    modelHitPct: matched?.projection?.hitProbability ?? card.modelHitPct ?? null,
+    score: matched?.compositeScore ?? card.score ?? null,
+    leg: insightLeg(card, game, matched),
+    game,
+    why: matched?.why ?? card.body,
+    projection: matched?.projection ?? card.projection ?? null,
+    availability: matched?.availability ?? card.availability,
+    provenance: matched?.provenance?.length ? matched.provenance : [card.provenance],
+    askQuery: playerName ? `${playerName} last 5 games` : matchup ? matchup.replace(" @ ", " vs ") : card.title,
+  };
 }
 
 function overviewMatchesFavorites(card: GameOverviewCard, favorites: Favorites) {

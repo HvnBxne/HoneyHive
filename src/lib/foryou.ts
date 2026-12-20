@@ -42,6 +42,11 @@ async function cardsForGame(game: Game, reason: string): Promise<InsightCard[]> 
         href: `/games/${game.league}/${game.id}`,
         tags: ["matchup"],
         provenance: { kind: "LIVE", source: "ESPN", fetchedAt: game.provenance.fetchedAt },
+        matchup: `${game.away.abbr} @ ${game.home.abbr}`,
+        startUtc: game.startUtc,
+        eventId: game.id,
+        homeAbbr: game.home.abbr,
+        awayAbbr: game.away.abbr,
       },
       reason,
     ),
@@ -62,6 +67,17 @@ async function cardsForGame(game: Game, reason: string): Promise<InsightCard[]> 
             href: `/games/${game.league}/${game.id}`,
             tags: ["line-move"],
             provenance: { kind: "LIVE", source: "ESPN / DraftKings", fetchedAt: game.provenance.fetchedAt },
+            matchup: `${game.away.abbr} @ ${game.home.abbr}`,
+            startUtc: game.startUtc,
+            eventId: game.id,
+            homeAbbr: game.home.abbr,
+            awayAbbr: game.away.abbr,
+            kind: "spread",
+            side: game.away.abbr,
+            line: close,
+            odds: game.odds.spreadAway.odds ?? null,
+            pickLabel: `${game.away.abbr} ${close > 0 ? "+" : ""}${close}`,
+            book: game.odds.provider ?? null,
           },
           reason,
         ),
@@ -89,6 +105,11 @@ async function cardsForGame(game: Game, reason: string): Promise<InsightCard[]> 
             href: `/games/${game.league}/${game.id}`,
             tags: [featured.type, "splits"],
             provenance: { kind: "MODEL", source: "HoneyHive", fetchedAt: nowIso(), note: "Derived from live splits and ESPN lines" },
+            matchup: `${game.away.abbr} @ ${game.home.abbr}`,
+            startUtc: game.startUtc,
+            eventId: game.id,
+            homeAbbr: game.home.abbr,
+            awayAbbr: game.away.abbr,
           },
           reason,
         ),
@@ -130,7 +151,7 @@ async function cardsForPlayer(player: FavoritePlayer): Promise<InsightCard[]> {
     }
     const log = logForRole ?? (await getPlayerGameLog(player.league, playerId));
     const line = row?.over.line ?? row?.under.line ?? null;
-    const stat = row ? MARKET_STAT[row.market] ?? MARKET_STAT[market.key] ?? market.stat : chosen.stat;
+    const stat = row ? MARKET_STAT[row.marketKey] ?? MARKET_STAT[row.market] ?? MARKET_STAT[market.key] ?? market.stat : chosen.stat;
     if (line != null) {
       const rates = computeHitRates(log.games, stat, line, "over");
       cards.push({
@@ -138,10 +159,22 @@ async function cardsForPlayer(player: FavoritePlayer): Promise<InsightCard[]> {
         league: player.league,
         title: `${player.name} ${row?.market ?? market.label} Over ${line}`,
         body: `${player.name} has cleared ${line} in ${rates.l10.hits} of the last ${rates.l10.total} games. That is a Last 10 hit rate of ${rates.l10.pct ?? "—"}%.`,
-        href: `/props/${player.league}/${playerId}?stat=${encodeURIComponent(stat)}&line=${line}&name=${encodeURIComponent(player.name)}`,
+            href: `/props/${player.league}/${playerId}?stat=${encodeURIComponent(stat)}&line=${line}&name=${encodeURIComponent(player.name)}`,
         tags: ["hit-rate", "prop"],
         provenance: { kind: "MODEL", source: "HoneyHive + ESPN gamelog", fetchedAt: nowIso() },
         reason,
+        playerName: player.name,
+        playerId,
+        headshot: row?.headshot,
+        matchup: row?.matchup,
+        pickLabel: `Over ${line}`,
+        hitPct: rates.l10.pct,
+        line,
+        odds: row?.over.odds ?? null,
+        side: "over",
+        statType: row?.marketKey ?? market.key,
+        book: row?.over.book ?? null,
+        kind: "prop",
       });
     } else {
       cards.push({

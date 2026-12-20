@@ -23,7 +23,8 @@ import { isPregameLocked } from "@/lib/game-lock";
 import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
 import { blendedHitProbability, modelHitProbability, projectDistribution } from "@/lib/model/distribution";
 import { findGameFromMatchup } from "@/lib/pick-legs";
-import { shortPropMarket } from "@/lib/pick-label";
+import { fullPropMarket, shortPropMarket, statDisplayLabel } from "@/lib/pick-label";
+import { shortStatLabel } from "@/lib/player-stats";
 import { bookQuery } from "@/lib/sportsbooks";
 import { usePreferredBook } from "@/lib/use-preferred-book";
 import type { Game, GameLogEntry, LeagueId, PlayerProfile, PropModelView, PropRow } from "@/lib/types";
@@ -114,7 +115,8 @@ function PropDetailInner() {
     findGameFromMatchup(data.gamesToday, data.liveProp?.matchup) ??
     data.gamesToday.find((game) => game.home.abbr === data.player.team || game.away.abbr === data.player.team);
   const locked = todayGame ? isPregameLocked(todayGame.statusState, todayGame.completed) : false;
-  const unit = shortPropMarket(data.liveProp?.market, data.liveProp?.marketKey ?? stat);
+  const unit = fullPropMarket(null, stat);
+  const unitShort = shortPropMarket(null, stat);
 
   const recent = data.games.slice(0, 10);
   const recentValues = recent.map((game) => game.stats[stat]).filter((value): value is number => typeof value === "number");
@@ -132,10 +134,12 @@ function PropDetailInner() {
 
   return (
     <div className="space-y-4">
-      <Link href={`/props?league=${params.league}`} className="text-sm text-gold">
-        ← Props
-      </Link>
-      <SportsbookFilter />
+      <div className="flex items-center justify-between gap-3">
+        <Link href={`/props?league=${params.league}`} className="shrink-0 text-sm text-gold">
+          ← Props
+        </Link>
+        <SportsbookFilter />
+      </div>
       {recentAvg != null && (
         <>
           <HeroAnswer
@@ -161,7 +165,7 @@ function PropDetailInner() {
               { key: "date", label: "Date" },
               { key: "opp", label: "Opp" },
               { key: "result", label: "Result" },
-              { key: "stat", label: unit },
+              { key: "stat", label: unitShort },
             ]}
             rows={recent.map((game) => ({
               id: game.eventId,
@@ -187,7 +191,7 @@ function PropDetailInner() {
               {data.player.name}
             </h1>
             <p className="text-sm text-muted">
-              {params.league.toUpperCase()} · {data.season ?? "Current season"} · {stat}
+              {params.league.toUpperCase()} · {data.season ?? "Current season"} · {statDisplayLabel(stat, "full")}
             </p>
             <div className="mt-2">
               <BetSlipHint />
@@ -226,7 +230,7 @@ function PropDetailInner() {
               }}
               className={`rounded-full px-3 py-1 text-xs font-semibold ${stat === name ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
             >
-              {name}
+              {shortStatLabel(name)}
             </button>
           ))}
         </div>
@@ -281,7 +285,13 @@ function PropDetailInner() {
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           {locked && todayGame ? (
-            <PregameLock statusState={todayGame.statusState} completed={todayGame.completed} />
+            <PregameLock
+              statusState={todayGame.statusState}
+              completed={todayGame.completed}
+              league={todayGame.league}
+              eventId={todayGame.id}
+              player={data.player.name}
+            />
           ) : (
             <>
               <ParlayButton

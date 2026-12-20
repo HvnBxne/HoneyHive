@@ -260,6 +260,7 @@ export type PropRow = {
   marketKey: string;
   over: PropSide;
   under: PropSide;
+  bookLines?: Partial<Record<string, { over: PropSide; under: PropSide }>>;
   provenance: Provenance;
 };
 
@@ -386,6 +387,26 @@ export type InsightCard = {
   tags: string[];
   provenance: Provenance;
   reason?: string;
+  playerName?: string;
+  playerId?: string;
+  headshot?: string;
+  matchup?: string;
+  startUtc?: string;
+  pickLabel?: string;
+  hitPct?: number | null;
+  modelHitPct?: number | null;
+  score?: number | null;
+  line?: number | null;
+  odds?: number | null;
+  side?: string;
+  statType?: string;
+  book?: string | null;
+  eventId?: string;
+  homeAbbr?: string;
+  awayAbbr?: string;
+  kind?: "spread" | "total" | "moneyline" | "prop";
+  projection?: PickProjection | null;
+  availability?: string;
 };
 
 export type FavoriteTeam = {

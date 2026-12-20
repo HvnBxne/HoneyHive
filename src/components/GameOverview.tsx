@@ -1,13 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ProvenanceBadge } from "./Badges";
-import { GameProjectionStrip, ModelStrip } from "./ModelStrip";
+import { CollapsedPickCard } from "./CollapsedPickCard";
+import { GameProjectionStrip } from "./ModelStrip";
 import { LiveBadge } from "./LiveBadge";
 import { TeamScoreboard } from "./TeamScoreboard";
-import { ParlayButton } from "./ParlayButton";
-import { PlayerHeadshot } from "./PlayerHeadshot";
-import { PregameLock } from "./PregameLock";
 import { TermLabel } from "./InfoTip";
 import { LineSummary } from "./LineSummary";
 import { GameMarketStrip } from "./GameParlayButtons";
@@ -40,6 +37,13 @@ function pickLeg(pick: OverviewPick) {
   };
 }
 
+function compactPickTitle(pick: OverviewPick) {
+  if (pick.playerName && pick.label.toLowerCase().startsWith(pick.playerName.toLowerCase())) {
+    return pick.label.slice(pick.playerName.length).trim() || pick.label;
+  }
+  return pick.label;
+}
+
 function PickCard({
   pick,
   game,
@@ -47,44 +51,29 @@ function PickCard({
   pick: OverviewPick;
   game: GameOverviewCard["game"] | null;
 }) {
-  const locked = game ? isPregameLocked(game.statusState, game.completed) : false;
+  const timeLabel = game ? (game.statusState === "pre" ? formatWhen(game.startUtc) : game.statusDetail) : null;
   return (
-    <div className="rounded-xl bg-surface-2 p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        {pick.playerName ? (
-          <PlayerHeadshot name={pick.playerName} league={pick.league} playerId={pick.playerId} headshot={pick.headshot} />
-        ) : null}
-        <div className="font-semibold tracking-tight">{pick.label}</div>
-        <span className="rounded-full bg-gold/15 px-2 py-0.5 text-[11px] font-bold text-honey">
-          {pick.hitRate.pct == null ? "—" : `${Math.round(pick.hitRate.pct)}%`} Hit Rate · {pick.hitRate.hits}/{pick.hitRate.total}
-        </span>
-        <span className="text-[10px] uppercase tracking-wide text-muted">
-          {pick.basis === "player-log" ? "Player log" : "Team trend"} · {pick.hitRate.window}
-        </span>
-      </div>
-      <ModelStrip
-        projection={pick.projection}
-        kind={pick.kind}
-        compositeScore={pick.compositeScore}
-        unit={pick.kind === "prop" ? "projected result" : undefined}
-      />
-      <p className="mt-2 text-sm text-muted">
-        <span className="font-semibold text-text">Why this pick: </span>
-        {pick.why}
-      </p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {pick.provenance.map((item) => (
-          <ProvenanceBadge key={`${pick.id}-${item.kind}`} provenance={item} />
-        ))}
-      </div>
-      <div className="mt-2">
-        {locked && game ? (
-          <PregameLock statusState={game.statusState} completed={game.completed} />
-        ) : (
-          <ParlayButton compact leg={pickLeg(pick)} />
-        )}
-      </div>
-    </div>
+    <CollapsedPickCard
+      league={pick.league}
+      playerName={pick.playerName}
+      playerId={pick.playerId}
+      headshot={pick.headshot}
+      matchup={pick.matchup}
+      timeLabel={timeLabel}
+      pickTitle={compactPickTitle(pick)}
+      hitPct={pick.hitRate.pct}
+      hitLabel={`Hit Rate · ${pick.hitRate.hits}/${pick.hitRate.total}`}
+      modelHitPct={pick.projection?.hitProbability ?? null}
+      score={pick.compositeScore}
+      leg={pickLeg(pick)}
+      lockedGame={game}
+      why={pick.why}
+      projection={pick.projection}
+      availability={pick.availability}
+      provenance={pick.provenance}
+      askQuery={pick.playerName ? `${pick.playerName} last 5 games` : `${pick.awayAbbr} vs ${pick.homeAbbr}`}
+      href={`/games/${pick.league}/${pick.eventId}`}
+    />
   );
 }
 
@@ -157,7 +146,7 @@ export function GameOverviewSection({
                   <LineSummary game={game} />
                   <GameMarketStrip game={game} />
                   <LiveGamePickActions
-                    picks={(liveBoard.data?.picks ?? []).filter((pick) => pick.eventId === game.id)}
+                    picks={liveBoard.data?.games.find((card) => card.game.id === game.id)?.picks ?? (liveBoard.data?.picks ?? []).filter((pick) => pick.eventId === game.id)}
                     loading={liveBoard.loading}
                   />
                 </div>

@@ -6,6 +6,7 @@ import { getPlayerGameLog, findPlayerId } from "./espn";
 import { LEAGUE_MAP, MARKET_STAT } from "./leagues";
 import { americanToImplied, nowIso } from "./http";
 import { noVigPair } from "./odds";
+import { findGameFromMatchup } from "./pick-legs";
 import { getProps } from "./props";
 import { deriveSignals, getSplits, matchSplitToGame } from "./splits";
 import type { EdgeRow, InsightCard, LeagueId } from "./types";
@@ -43,6 +44,11 @@ async function insightsForLeague(lg: LeagueId): Promise<InsightCard[]> {
         href: `/games/${lg}/${game.id}`,
         tags: [featured.type, "splits"],
         provenance: { kind: "MODEL", source: "HoneyHive", fetchedAt: nowIso(), note: "Derived from live splits and ESPN lines" },
+        matchup: `${game.away.abbr} @ ${game.home.abbr}`,
+        startUtc: game.startUtc,
+        eventId: game.id,
+        homeAbbr: game.home.abbr,
+        awayAbbr: game.away.abbr,
       });
     }
     if (game.statusState === "pre" && game.odds?.spreadAway?.openLine != null && game.odds.spreadAway.line != null) {
@@ -58,6 +64,17 @@ async function insightsForLeague(lg: LeagueId): Promise<InsightCard[]> {
           href: `/games/${lg}/${game.id}`,
           tags: ["line-move"],
           provenance: { kind: "LIVE", source: "ESPN / DraftKings", fetchedAt: board.fetchedAt },
+          matchup: `${game.away.abbr} @ ${game.home.abbr}`,
+          startUtc: game.startUtc,
+          eventId: game.id,
+          homeAbbr: game.home.abbr,
+          awayAbbr: game.away.abbr,
+          kind: "spread",
+          side: game.away.abbr,
+          line: close,
+          odds: game.odds.spreadAway.odds ?? null,
+          pickLabel: `${game.away.abbr} ${close > 0 ? "+" : ""}${close}`,
+          book: game.odds.provider ?? null,
         });
       }
     }
@@ -74,9 +91,10 @@ async function insightsForLeague(lg: LeagueId): Promise<InsightCard[]> {
         const playerId = await findPlayerId(lg, prop.playerName);
         if (!playerId) return null;
         const log = await getPlayerGameLog(lg, playerId);
-        const stat = MARKET_STAT[prop.market] ?? MARKET_STAT[market.key] ?? market.stat;
+        const stat = MARKET_STAT[prop.marketKey] ?? MARKET_STAT[prop.market] ?? MARKET_STAT[market.key] ?? market.stat;
         const rates = computeHitRates(log.games, stat, line, "over");
         if ((rates.l10.pct ?? 0) >= 80 && rates.l10.total >= 8) {
+          const game = findGameFromMatchup(board.games, prop.matchup);
           const card: InsightCard = {
             id: `${prop.id}-l10`,
             league: lg,
@@ -85,6 +103,22 @@ async function insightsForLeague(lg: LeagueId): Promise<InsightCard[]> {
             href: `/props/${lg}/${playerId}?stat=${encodeURIComponent(stat)}&line=${line}&name=${encodeURIComponent(prop.playerName)}`,
             tags: ["hit-rate", "prop"],
             provenance: { kind: "MODEL", source: "HoneyHive + ESPN gamelog", fetchedAt: nowIso() },
+            playerName: prop.playerName,
+            playerId,
+            headshot: prop.headshot,
+            matchup: prop.matchup ?? (game ? `${game.away.abbr} @ ${game.home.abbr}` : undefined),
+            startUtc: game?.startUtc,
+            eventId: game?.id,
+            homeAbbr: game?.home.abbr,
+            awayAbbr: game?.away.abbr,
+            pickLabel: `Over ${line}`,
+            hitPct: rates.l10.pct,
+            line,
+            odds: prop.over.odds,
+            side: "over",
+            statType: prop.marketKey,
+            book: prop.over.book,
+            kind: "prop",
           };
           return card;
         }

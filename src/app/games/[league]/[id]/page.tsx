@@ -132,7 +132,7 @@ function GameDetailInner() {
         <LineSummary game={game} />
         <GameMarketStrip game={game} />
         {showLive && game.statusState === "in" && (
-          <LiveGamePickActions picks={live?.picks ?? []} loading={!live && !liveError} />
+          <LiveGamePickActions picks={live?.games.find((card) => card.game.id === params.id)?.picks ?? live?.picks ?? []} loading={!live && !liveError} />
         )}
         {liveError && game.statusState === "in" && (
           <div className="mt-2 rounded-xl bg-miss/10 p-3 text-sm text-miss">Live picks unavailable. {liveError}</div>

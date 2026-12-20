@@ -9,6 +9,7 @@ import { getProps } from "@/lib/props";
 import { filterPropForBook, parseBookParam } from "@/lib/sportsbooks";
 import { median } from "@/lib/http";
 import { choosePlayerStat, resolveRole, statAllowed, withDerivedStats } from "@/lib/player-stats";
+import { resolveStatKey } from "@/lib/pick-label";
 import type { Game } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -30,26 +31,19 @@ export async function GET(request: NextRequest) {
     const position = await getPlayerPosition(league, id).catch(() => null);
     const role = resolveRole(league, position, games);
     const chosen = choosePlayerStat(league, role, statParam ?? "", games);
-    const requestedStat =
-      statParam === "touchdowns" || statParam === "anytimeTouchdowns"
-        ? "anytimeTouchdowns"
-        : statParam === "passing-tds" || statParam === "passingTouchdowns"
-          ? "passingTouchdowns"
-          : statParam;
+    const requestedStat = resolveStatKey(statParam) ?? statParam;
     const defaultStat = requestedStat && statAllowed(role, requestedStat) ? requestedStat : chosen.stat;
     let liveLine: number | null = lineParam ? Number(lineParam) : null;
     let liveProp = null;
     if (name) {
-      const markets = [...LEAGUE_MAP[league].propMarkets].sort((a, b) => Number(b.stat === chosen.stat) - Number(a.stat === chosen.stat));
-      for (const market of markets) {
-        if (!statAllowed(role, market.stat)) continue;
+      const market = LEAGUE_MAP[league].propMarkets.find((item) => item.stat === defaultStat);
+      if (market && statAllowed(role, market.stat)) {
         const props = await getProps(league, market.key);
         const match = props.rows.find((r) => r.playerName.toLowerCase() === name.toLowerCase());
         const filtered = match ? filterPropForBook(match, book) : null;
         if (filtered) {
           liveProp = filtered;
           if (liveLine == null) liveLine = filtered.over.line ?? filtered.under.line;
-          break;
         }
       }
     }
