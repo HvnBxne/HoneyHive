@@ -1,0 +1,269 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { BetSlipHint } from "@/components/BetSlipHint";
+import { ParlayButton } from "@/components/ParlayButton";
+import { PlayerHeadshot } from "@/components/PlayerHeadshot";
+import { api } from "@/lib/client";
+import { MARKET_STAT } from "@/lib/leagues";
+import type { AskAnswer } from "@/lib/ask-types";
+import type { GameBreakdown, BreakdownProp } from "@/lib/breakdown-types";
+import type { ParlayLeg } from "@/lib/parlay";
+
+function TeamLogo({ src, label }: { src?: string; label: string }) {
+  if (!src) return <span className="text-xs font-semibold text-muted">{label}</span>;
+  return (
+    // ESPN logo URLs come from the cached scoreboard.
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt={label} className="h-6 w-6 object-contain" />
+  );
+}
+
+function signed(value: number | null | undefined) {
+  if (value == null || !Number.isFinite(value)) return "—";
+  const rounded = Math.round(value * 10) / 10;
+  return rounded > 0 ? `+${rounded}` : `${rounded}`;
+}
+
+function score(value: number | null | undefined) {
+  if (value == null || !Number.isFinite(value)) return "—";
+  return (Math.round(value * 10) / 10).toFixed(1);
+}
+
+function propLeg(item: GameBreakdown, prop: BreakdownProp, side: "over" | "under"): ParlayLeg {
+  const odds = side === "over" ? prop.overOdds : prop.underOdds;
+  const label = side === "over" ? "Over" : "Under";
+  return {
+    id: `${prop.id}:${side}`,
+    league: item.league,
+    kind: "prop",
+    title: `${prop.playerName} ${prop.market}`,
+    matchup: item.matchup,
+    selection: `${label} ${prop.line ?? ""} ${prop.market}`.trim(),
+    line: prop.line,
+    odds,
+    book: prop.book,
+    playerName: prop.playerName,
+    playerId: prop.playerId,
+    headshot: prop.headshot,
+    href: `/games/${item.league}/${item.id}`,
+    side,
+    statType: MARKET_STAT[prop.marketKey] ?? prop.marketKey,
+    eventId: item.id,
+    homeAbbr: item.home.abbr,
+    awayAbbr: item.away.abbr,
+    live: item.statusState === "in",
+  };
+}
+
+function PropRow({ item, prop }: { item: GameBreakdown; prop: BreakdownProp }) {
+  return (
+    <div className="rounded-xl border border-white/10 bg-surface-2 px-3 py-2">
+      <div className="flex items-start gap-2">
+        <PlayerHeadshot name={prop.playerName} league={item.league} playerId={prop.playerId} headshot={prop.headshot} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            {prop.teamLogo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={prop.teamLogo} alt={prop.teamAbbr ?? ""} className="h-4 w-4 object-contain" />
+            ) : null}
+            <div className="truncate text-sm font-semibold">{prop.playerName}</div>
+            {prop.position ? <span className="text-[10px] font-semibold uppercase text-muted">{prop.position}</span> : null}
+          </div>
+          <div className="text-xs text-muted">{prop.market}</div>
+          <div className="mt-1 text-xs text-text">
+            Live line {prop.line ?? "—"}
+            {prop.book ? ` · ${prop.book}` : ""}
+          </div>
+          <div className="text-xs text-honey">
+            HoneyHive projection {prop.projection ?? "—"}
+            {prop.hitChance != null ? ` · ${prop.hitChance}% hit chance` : ""}
+            {prop.lean ? ` · leans ${prop.lean}` : ""}
+          </div>
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {prop.overOdds != null ? <ParlayButton compact leg={propLeg(item, prop, "over")} /> : null}
+        {prop.underOdds != null ? <ParlayButton compact leg={propLeg(item, prop, "under")} /> : null}
+      </div>
+    </div>
+  );
+}
+
+function StatMuseAsk({ league, query, label }: { league: string; query: string; label: string }) {
+  const [answer, setAnswer] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  return (
+    <div className="mt-1">
+      <button
+        type="button"
+        onClick={() => {
+          if (answer || loading) return;
+          setLoading(true);
+          setError("");
+          api<AskAnswer>(`/api/statmuse/ask?league=${encodeURIComponent(league)}&q=${encodeURIComponent(query)}`)
+            .then((payload) => setAnswer(payload.answer || "No usage answer came back for that check."))
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+            .finally(() => setLoading(false));
+        }}
+        className="rounded-full border border-gold/40 bg-gold/10 px-2.5 py-1 text-[11px] font-semibold text-honey"
+      >
+        {loading ? "Checking usage…" : label}
+      </button>
+      {answer ? <p className="mt-1 text-xs leading-5 text-muted">{answer}</p> : null}
+      {error ? <p className="mt-1 text-xs text-miss">{error}</p> : null}
+    </div>
+  );
+}
+
+function SchemeContext({ item }: { item: GameBreakdown }) {
+  const [notes, setNotes] = useState<string[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all(
+      item.schemeQueries.map((entry) =>
+        api<AskAnswer>(`/api/statmuse/ask?league=${encodeURIComponent(item.league)}&q=${encodeURIComponent(entry.query)}`)
+          .then((payload) => `${entry.label}: ${payload.answer}`)
+          .catch(() => ""),
+      ),
+    ).then((rows) => {
+      if (!cancelled) setNotes(rows.filter(Boolean));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [item]);
+  if (!notes.length) return <p className="text-xs text-muted">Checking sack and pass-defense context…</p>;
+  return (
+    <div className="space-y-1">
+      {notes.map((note) => (
+        <p key={note} className="text-xs leading-5 text-muted">{note}</p>
+      ))}
+    </div>
+  );
+}
+
+export function GameBreakdownCard({
+  item,
+  defaultExpanded = false,
+}: {
+  item: GameBreakdown;
+  defaultExpanded?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultExpanded);
+  const projectedSpread = item.projection.spreadHome;
+  return (
+    <article className="rounded-2xl border border-white/5 bg-surface p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-gold">{item.league}</span>
+            {item.divisionLabel ? (
+              <span className="rounded-full bg-gold/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-gold">{item.divisionLabel}</span>
+            ) : null}
+            {item.stakesLabel ? (
+              <span className="rounded-full bg-hit/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-hit">{item.stakesLabel}</span>
+            ) : null}
+          </div>
+          <div className="mt-2 flex items-center gap-2">
+            <TeamLogo src={item.away.logo} label={item.away.abbr} />
+            <TeamLogo src={item.home.logo} label={item.home.abbr} />
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold">{item.matchup}</div>
+              <div className="text-xs text-muted">
+                {item.away.record ?? "—"} · {item.home.record ?? "—"}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+        <div className="rounded-xl bg-surface-2 px-3 py-2">
+          <div className="font-semibold text-muted">Market line</div>
+          <div className="mt-1 text-text">
+            {item.home.abbr} {signed(item.market.spreadHome)} · Total {item.market.total ?? "—"}
+          </div>
+        </div>
+        <div className="rounded-xl bg-surface-2 px-3 py-2">
+          <div className="font-semibold text-gold">Coaching-adjusted projection</div>
+          <div className="mt-1 text-text">
+            {item.away.abbr} {score(item.projection.awayScore)} · {item.home.abbr} {score(item.projection.homeScore)}
+          </div>
+          <div className="text-muted">
+            Spread {signed(projectedSpread)} · Total {score(item.projection.total)}
+          </div>
+          {item.projection.winProbHome != null ? (
+            <div className="text-muted">
+              Win chance {item.away.abbr} {item.projection.winProbAway}% · {item.home.abbr} {item.projection.winProbHome}%
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="mt-3 flex w-full items-center justify-between rounded-xl bg-surface-2 px-3 py-2 text-left text-sm font-semibold text-text"
+      >
+        <span>{open ? "Hide breakdown" : "Full Breakdown"}</span>
+        <span aria-hidden className="text-gold">{open ? "▴" : "▾"}</span>
+      </button>
+
+      {open ? (
+        <div className="mt-3 space-y-3">
+          <section>
+            <h3 className="text-sm font-semibold">Game narrative</h3>
+            <p className="mt-1 text-sm leading-5 text-muted">{item.narrative}</p>
+            <p className="mt-2 text-sm leading-5 text-text">{item.howItCouldGo}</p>
+          </section>
+          <section>
+            <h3 className="text-sm font-semibold">Coaching DNA and the projection</h3>
+            <p className="mt-1 text-sm leading-5 text-muted">{item.projection.explanation}</p>
+            <div className="mt-2 grid gap-2">
+              {[item.coaching.away, item.coaching.home].map((side) => (
+                <div key={side.teamAbbr} className="rounded-xl bg-surface-2 px-3 py-2">
+                  <div className="text-xs font-semibold text-gold">{side.staff}</div>
+                  <p className="mt-1 text-xs leading-5 text-text">Offense: {side.offense}</p>
+                  <p className="mt-1 text-xs leading-5 text-text">Defense: {side.defense}</p>
+                  {side.notes.map((note) => (
+                    <p key={note} className="mt-1 text-xs leading-5 text-muted">{note}</p>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="space-y-2">
+            <h3 className="text-sm font-semibold">Injury and scheme context</h3>
+            <p className="text-sm leading-5 text-muted">{item.injurySummary}</p>
+            <SchemeContext item={item} />
+            {item.injuries.length ? (
+              item.injuries.map((injury) => (
+                <div key={`${injury.teamAbbr}-${injury.playerName}`} className="rounded-xl bg-surface-2 px-3 py-2">
+                  <div className="text-xs font-semibold text-text">
+                    {injury.teamAbbr} · {injury.playerName} · {injury.position || "Player"} · {injury.status}
+                  </div>
+                  <p className="mt-1 text-xs leading-5 text-muted">{injury.note}</p>
+                  <StatMuseAsk league={item.league} query={injury.askQuery} label="Check usage" />
+                </div>
+              ))
+            ) : (
+              <p className="text-sm text-muted">No key injuries are listed for this matchup.</p>
+            )}
+          </section>
+          <section className="space-y-2">
+            <h3 className="text-sm font-semibold">Projected player props</h3>
+            <BetSlipHint />
+            {item.props.length ? (
+              item.props.map((prop) => <PropRow key={prop.id} item={item} prop={prop} />)
+            ) : (
+              <p className="text-sm text-muted">No live player props are posted for this matchup yet.</p>
+            )}
+          </section>
+        </div>
+      ) : null}
+    </article>
+  );
+}

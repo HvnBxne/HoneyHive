@@ -14,6 +14,7 @@ import { LiveGamePickActions } from "@/components/LivePicksPanel";
 import { DeepStatSearch } from "@/components/DeepStatSearch";
 import { BetSlipHint } from "@/components/BetSlipHint";
 import { GameMarketStrip } from "@/components/GameParlayButtons";
+import { GameBreakdownLoader } from "@/components/GameBreakdownLoader";
 import { WatchlistButton } from "@/components/WatchlistButton";
 import { SportsbookFilter } from "@/components/SportsbookFilter";
 import { api, formatWhen } from "@/lib/client";
@@ -148,6 +149,8 @@ function GameDetailInner() {
           </div>
         )}
       </div>
+
+      <GameBreakdownLoader league={game.league} eventId={game.id} defaultExpanded />
 
       <div className="flex gap-2">
         <button type="button" onClick={() => setSource("primary")} className={`rounded-full px-3 py-1 text-xs font-semibold ${source === "primary" ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}>

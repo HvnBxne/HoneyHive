@@ -23,6 +23,7 @@ const NAV = [
   { href: "/ask", label: "Ask" },
   { href: "/live", label: "Live" },
   { href: "/games", label: "Games" },
+  { href: "/breakdowns", label: "Breakdowns" },
   { href: "/props", label: "Props" },
   { href: "/arbitrage", label: "Arbitrage" },
   { href: "/splits", label: "Splits" },
@@ -34,6 +35,7 @@ const NAV = [
 const MOBILE_NAV = [
   { href: "/insights", label: "Insights", icon: "insights" },
   { href: "/games", label: "Games", icon: "games" },
+  { href: "/breakdowns", label: "Breaks", icon: "breakdowns" },
   { href: "/props", label: "Props", icon: "props" },
   { href: "/arbitrage", label: "Arb", icon: "arb" },
   { href: "/splits", label: "Splits", icon: "splits" },
@@ -58,6 +60,15 @@ function TabIcon({ name }: { name: (typeof MOBILE_NAV)[number]["icon"] }) {
         <circle cx="12" cy="12" r="8" />
         <path d="M12 8v8" />
         <path d="M8 12h8" />
+      </svg>
+    );
+  }
+  if (name === "breakdowns") {
+    return (
+      <svg {...common} aria-hidden="true">
+        <path d="M5 5h14" />
+        <path d="M5 12h10" />
+        <path d="M5 19h7" />
       </svg>
     );
   }
@@ -332,6 +343,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                 {[
                   { href: "/ask", label: "Ask" },
                   { href: "/live", label: "Live" },
+                  { href: "/breakdowns", label: "Breakdowns" },
                   { href: "/arbitrage", label: "Arbitrage" },
                   { href: "/edge", label: "Edge" },
                   { href: "/calculators", label: "Calc" },
@@ -530,7 +542,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         className="fixed inset-x-0 bottom-0 z-40 border-t border-white/15 bg-[#14161b]/98 backdrop-blur md:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        <div className="grid grid-cols-6">
+        <div className="grid grid-cols-7">
           {MOBILE_NAV.map((item) => {
             const isActive = active === item.href || active.startsWith(`${item.href}/`);
             return (
@@ -550,7 +562,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                   <TabIcon name={item.icon} />
                 </span>
                 <span
-                  className="whitespace-nowrap text-[11px] font-bold leading-none"
+                  className="whitespace-nowrap text-[10px] font-bold leading-none"
                   style={{ color: isActive ? "#F5B301" : "#F4F1EA" }}
                 >
                   {item.label}
