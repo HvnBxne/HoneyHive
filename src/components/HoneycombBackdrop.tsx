@@ -1,7 +1,9 @@
 export function HoneycombBackdrop() {
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-      <div className="honeycomb-grid absolute inset-0" />
+    <div aria-hidden="true" className="honeycomb-backdrop pointer-events-none fixed inset-0 z-0 overflow-hidden">
+      <div className="honeycomb-glow absolute inset-0" />
+      <div className="honeycomb-tiles absolute inset-0" />
+      <div className="honeycomb-vignette absolute inset-0" />
     </div>
   );
 }
