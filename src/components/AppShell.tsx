@@ -29,82 +29,29 @@ const NAV = [
   { href: "/splits", label: "Splits" },
   { href: "/edge", label: "Edge" },
   { href: "/picks", label: "My Picks" },
+  { href: "/peoples-picks", label: "People's Picks" },
   { href: "/calculators", label: "Calc" },
 ];
 
-const MOBILE_NAV = [
-  { href: "/insights", label: "Insights", icon: "insights" },
-  { href: "/games", label: "Games", icon: "games" },
-  { href: "/breakdowns", label: "Breaks", icon: "breakdowns" },
-  { href: "/props", label: "Props", icon: "props" },
-  { href: "/arbitrage", label: "Arb", icon: "arb" },
-  { href: "/splits", label: "Splits", icon: "splits" },
-  { href: "/picks", label: "Picks", icon: "picks" },
-] as const;
+const MOBILE_SECTIONS = [
+  { href: "/insights", label: "Insights" },
+  { href: "/games", label: "Games" },
+  { href: "/breakdowns", label: "Breakdowns" },
+  { href: "/props", label: "Props" },
+  { href: "/arbitrage", label: "Arbitrage" },
+  { href: "/splits", label: "Splits" },
+  { href: "/picks", label: "Picks" },
+  { href: "/peoples-picks", label: "People's Picks" },
+  { href: "/ask", label: "Ask" },
+  { href: "/live", label: "Live" },
+  { href: "/edge", label: "Edge" },
+  { href: "/calculators", label: "Calc" },
+  { href: "/guide", label: "Terms Guide" },
+];
 
-function TabIcon({ name }: { name: (typeof MOBILE_NAV)[number]["icon"] }) {
-  const common = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
-  if (name === "insights") {
-    return (
-      <svg {...common} aria-hidden="true">
-        <path d="M4 19h16" />
-        <path d="M7 16V9" />
-        <path d="M12 16V5" />
-        <path d="M17 16v-6" />
-      </svg>
-    );
-  }
-  if (name === "games") {
-    return (
-      <svg {...common} aria-hidden="true">
-        <circle cx="12" cy="12" r="8" />
-        <path d="M12 8v8" />
-        <path d="M8 12h8" />
-      </svg>
-    );
-  }
-  if (name === "breakdowns") {
-    return (
-      <svg {...common} aria-hidden="true">
-        <path d="M5 5h14" />
-        <path d="M5 12h10" />
-        <path d="M5 19h7" />
-      </svg>
-    );
-  }
-  if (name === "props") {
-    return (
-      <svg {...common} aria-hidden="true">
-        <path d="M6 19V5" />
-        <path d="M6 7h8a3 3 0 0 1 0 6H6" />
-      </svg>
-    );
-  }
-  if (name === "arb") {
-    return (
-      <svg {...common} aria-hidden="true">
-        <path d="M7 7h7l3 5-3 5H7l-3-5 3-5z" />
-        <path d="M10 12h4" />
-      </svg>
-    );
-  }
-  if (name === "splits") {
-    return (
-      <svg {...common} aria-hidden="true">
-        <path d="M4 18V6" />
-        <path d="M4 14h9" />
-        <path d="M4 10h6" />
-        <path d="M16 18V8" />
-        <path d="M16 12h4" />
-      </svg>
-    );
-  }
-  return (
-    <svg {...common} aria-hidden="true">
-      <path d="M12 3l2.2 4.6L19 8.3l-3.5 3.4.8 4.8L12 14.2 7.7 16.5l.8-4.8L5 8.3l4.8-.7L12 3z" />
-    </svg>
-  );
-}
+const MOBILE_TOP = "max(calc(env(safe-area-inset-top, 0px) + 14px), 54px)";
+const MOBILE_GLASS =
+  "inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-[#14161b]/80 text-text shadow-lg backdrop-blur-md";
 
 function ShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -221,52 +168,46 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   return (
     <div className="relative min-h-screen text-text">
       <HoneycombBackdrop />
-      <header className="sticky top-0 z-40 border-b border-white/5 bg-bg/90 backdrop-blur">
-        <div className="md:hidden" ref={menuRef}>
-          <div className="relative flex h-14 items-center justify-between px-3">
-            <button
-              type="button"
-              aria-label="Open menu"
-              aria-expanded={menuOpen}
-              onClick={() => {
-                setSearchOpen(false);
-                setOpen(false);
-                setMenuOpen((value) => !value);
-              }}
-              className="relative inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface-2 text-text"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                <path d="M4 7h16" />
-                <path d="M4 12h16" />
-                <path d="M4 17h16" />
-              </svg>
-              {legs.length > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-bold text-bg">
-                  {legs.length}
-                </span>
-              )}
-            </button>
-            <Link href="/insights" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-              <HoneyLogo compact />
-            </Link>
-            <button
-              type="button"
-              aria-label={searchOpen ? "Close search" : "Open search"}
-              aria-expanded={searchOpen}
-              onClick={() => (searchOpen ? closeMobileSearch() : openMobileSearch())}
-              className={cls(
-                "inline-flex h-10 w-10 items-center justify-center rounded-full",
-                searchOpen ? "bg-gold text-bg" : "bg-surface-2 text-text",
-              )}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                <circle cx="11" cy="11" r="6.5" />
-                <path d="M16 16l4 4" />
-              </svg>
-            </button>
-          </div>
-          {searchOpen && (
-            <div className="relative px-3 pb-2.5">
+      <div className="md:hidden" ref={menuRef}>
+        <button
+          type="button"
+          aria-label="Open menu"
+          aria-expanded={menuOpen}
+          onClick={() => {
+            setSearchOpen(false);
+            setOpen(false);
+            setMenuOpen((value) => !value);
+          }}
+          className={`fixed left-3 z-50 ${MOBILE_GLASS}`}
+          style={{ top: MOBILE_TOP }}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M4 7h16" />
+            <path d="M4 12h16" />
+            <path d="M4 17h16" />
+          </svg>
+          {legs.length > 0 && (
+            <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-bold text-bg">
+              {legs.length}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          aria-label={searchOpen ? "Close search" : "Open search"}
+          aria-expanded={searchOpen}
+          onClick={() => (searchOpen ? closeMobileSearch() : openMobileSearch())}
+          className={cls("fixed right-3 z-50", searchOpen ? "inline-flex h-10 w-10 items-center justify-center rounded-full bg-gold text-bg shadow-lg" : MOBILE_GLASS)}
+          style={{ top: MOBILE_TOP }}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5" />
+            <path d="M16 16l4 4" />
+          </svg>
+        </button>
+        {searchOpen && (
+          <div className="fixed inset-x-3 z-50" style={{ top: `calc(${MOBILE_TOP} + 48px)` }}>
+            <div className="relative rounded-2xl border border-white/10 bg-[#14161b]/92 p-2 shadow-xl backdrop-blur-md">
               <div className="flex items-center gap-2">
                 <input
                   ref={searchRef}
@@ -293,7 +234,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                 <SearchChips league={askLeague} onPick={closeMobileSearch} />
               </div>
               {open && visibleHits.length > 0 && (
-                <div className="absolute left-3 right-3 top-full z-50 max-h-80 overflow-auto rounded-2xl border border-white/10 bg-surface shadow-xl">
+                <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-80 overflow-auto rounded-2xl border border-white/10 bg-surface shadow-xl">
                   {visibleHits.map((hit) => (
                     <button
                       key={`${hit.type}-${hit.href}-${hit.title}`}
@@ -315,9 +256,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                 </div>
               )}
             </div>
-          )}
-          {menuOpen && (
-            <div className="absolute inset-x-3 top-full z-50 mt-1 rounded-2xl border border-white/10 bg-surface p-3 shadow-xl">
+          </div>
+        )}
+        {menuOpen && (
+          <div className="fixed inset-x-3 z-50 max-h-[70vh] overflow-auto rounded-2xl border border-white/10 bg-[#14161b]/95 p-3 shadow-xl backdrop-blur-md" style={{ top: `calc(${MOBILE_TOP} + 48px)` }}>
               <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Sports</div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {(["nfl", "nba", "mlb", "ncaaf"] as const).map((league) => (
@@ -340,22 +282,14 @@ function ShellInner({ children }: { children: React.ReactNode }) {
               </div>
               <div className="mt-3 text-[10px] font-semibold uppercase tracking-wide text-muted">Sections</div>
               <div className="mt-2 grid grid-cols-2 gap-1.5">
-                {[
-                  { href: "/ask", label: "Ask" },
-                  { href: "/live", label: "Live" },
-                  { href: "/breakdowns", label: "Breakdowns" },
-                  { href: "/arbitrage", label: "Arbitrage" },
-                  { href: "/edge", label: "Edge" },
-                  { href: "/calculators", label: "Calc" },
-                  { href: "/guide", label: "Guide" },
-                ].map((item) => (
+                {MOBILE_SECTIONS.map((item) => (
                   <Link
                     key={item.href}
                     href={item.href}
                     onClick={closeMenu}
                     className={cls(
                       "rounded-xl px-3 py-2 text-sm font-semibold",
-                      active.startsWith(item.href) ? "bg-gold text-bg" : "bg-surface-2 text-text",
+                      active === item.href || active.startsWith(`${item.href}/`) ? "bg-gold text-bg" : "bg-surface-2 text-text",
                     )}
                   >
                     {item.label}
@@ -399,8 +333,17 @@ function ShellInner({ children }: { children: React.ReactNode }) {
               <div className="mt-3">
                 <CollabBadge />
               </div>
-            </div>
-          )}
+          </div>
+        )}
+      </div>
+      <header className="relative z-30 md:sticky md:top-0 md:z-40 md:border-b md:border-white/5 md:bg-bg/90 md:backdrop-blur">
+        <div className="md:hidden" style={{ paddingTop: MOBILE_TOP }}>
+          <div className="flex h-14 items-center justify-center">
+            <Link href="/insights">
+              <HoneyLogo compact />
+            </Link>
+          </div>
+          {searchOpen ? <div className="h-28" aria-hidden="true" /> : null}
         </div>
         <div className="hidden md:block">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-3 py-3 sm:flex-nowrap sm:gap-3 sm:px-6">
@@ -495,7 +438,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           {refreshing ? "Refreshing…" : "Refresh"}
         </button>
       </div>
-      <div className="relative z-10 mx-auto grid w-full max-w-[1440px] gap-5 px-3 py-4 pb-44 sm:px-6 md:grid-cols-[168px_minmax(0,1fr)_280px] md:pb-10">
+      <div className="relative z-10 mx-auto grid w-full max-w-[1440px] gap-5 px-3 py-4 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] sm:px-6 md:grid-cols-[168px_minmax(0,1fr)_280px] md:pb-10">
         <aside className="hidden md:block">
           <nav className="sticky top-28 space-y-1">
             {NAV.map((item) => (
@@ -525,7 +468,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
       </div>
-      <footer className="relative z-10 mx-auto max-w-7xl px-3 pb-40 text-xs text-muted sm:px-6 md:pb-8">
+      <footer className="relative z-10 mx-auto max-w-7xl px-3 pb-[calc(env(safe-area-inset-bottom)+2rem)] text-xs text-muted sm:px-6 md:pb-8">
         <div className="rounded-2xl border border-white/5 bg-bg/85 p-3 backdrop-blur">
           <div className="mb-2">
             <CollabBadge />
@@ -538,40 +481,6 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           .
         </div>
       </footer>
-      <nav
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-white/15 bg-[#14161b]/98 backdrop-blur md:hidden"
-        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
-      >
-        <div className="grid grid-cols-7">
-          {MOBILE_NAV.map((item) => {
-            const isActive = active === item.href || active.startsWith(`${item.href}/`);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="flex min-h-16 flex-col items-center justify-center gap-1 px-0.5 py-2"
-                style={{ minHeight: 64 }}
-                onClick={closeMenu}
-              >
-                <span
-                  className={cls(
-                    "flex h-8 w-full max-w-[4.5rem] items-center justify-center rounded-full",
-                    isActive ? "bg-gold text-bg" : "text-[#F4F1EA]",
-                  )}
-                >
-                  <TabIcon name={item.icon} />
-                </span>
-                <span
-                  className="whitespace-nowrap text-[10px] font-bold leading-none"
-                  style={{ color: isActive ? "#F5B301" : "#F4F1EA" }}
-                >
-                  {item.label}
-                </span>
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
       <Suspense fallback={null}>
         <TrafficPing />
       </Suspense>

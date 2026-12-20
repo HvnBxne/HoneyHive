@@ -74,6 +74,19 @@ export function saveParlayLegs(legs: ParlayLeg[]) {
   writeLegs(legs);
 }
 
+export function addParlayLegs(incoming: ParlayLeg[]) {
+  const current = readLegs();
+  const seen = new Set(current.map((leg) => leg.id));
+  const next = [...current];
+  for (const leg of incoming) {
+    if (!leg?.id || seen.has(leg.id) || !canAddToParlay(leg)) continue;
+    seen.add(leg.id);
+    next.push(leg);
+  }
+  writeLegs(next);
+  return next;
+}
+
 export function migrateGuestParlay(userId: string) {
   if (typeof window === "undefined") return;
   const guest = readLegs("guest");

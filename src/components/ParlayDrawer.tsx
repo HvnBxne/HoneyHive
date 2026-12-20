@@ -1,18 +1,25 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
+import { api } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
 import { formatParlaySlip, parlayPickPayload, saveSlipToPicks, sportsbookLinks } from "@/lib/parlay";
 import { parlayLinkMatchesBook } from "@/lib/sportsbooks";
 import { usePreferredBook } from "@/lib/use-preferred-book";
 import { createLocalPick } from "@/lib/user-store";
+import { useAuth } from "./AuthProvider";
 import { PlayerHeadshot } from "./PlayerHeadshot";
 import { useParlay } from "./ParlayProvider";
 
 export function ParlayDrawer() {
   const { legs, open, setOpen, remove, clear, combined } = useParlay();
+  const { user, cloudEnabled, openAuth } = useAuth();
   const stake = 10;
   const [toast, setToast] = useState("");
+  const [note, setNote] = useState("");
+  const [sharing, setSharing] = useState(false);
+  const [sharedHref, setSharedHref] = useState("");
   const preferredBook = usePreferredBook();
   const books = useMemo(() => {
     const list = sportsbookLinks(legs);
@@ -54,6 +61,35 @@ export function ParlayDrawer() {
     showToast("Parlay saved to My Picks");
   }
 
+  async function sharePick() {
+    if (!legs.length) return;
+    if (!user) {
+      openAuth("login");
+      return;
+    }
+    setSharing(true);
+    setSharedHref("");
+    try {
+      await api("/api/peoples-picks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          legs,
+          note,
+          combinedOdds: combined.american,
+          ...(cloudEnabled ? {} : { displayName: user.displayName, username: user.username }),
+        }),
+      });
+      setNote("");
+      setSharedHref("/peoples-picks");
+      showToast("Shared to People's Picks");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not share that parlay.");
+    } finally {
+      setSharing(false);
+    }
+  }
+
   return (
     <>
       {legs.length > 0 && !open ? (
@@ -61,7 +97,7 @@ export function ParlayDrawer() {
           type="button"
           onClick={() => setOpen(true)}
           aria-label={`Open parlay slip, ${legs.length} ${legs.length === 1 ? "leg" : "legs"}, ${formatOdds(combined.american)}`}
-          className="parlay-bubble fixed bottom-20 right-4 z-50 flex items-center gap-2 rounded-full border border-gold/50 bg-surface/95 px-3 py-2 text-left shadow-[0_0_18px_rgba(245,179,1,0.28)] backdrop-blur md:bottom-6 md:right-6"
+          className="parlay-bubble fixed bottom-[calc(env(safe-area-inset-bottom)+16px)] right-4 z-50 flex items-center gap-2 rounded-full border border-gold/50 bg-surface/95 px-3 py-2 text-left shadow-[0_0_18px_rgba(245,179,1,0.28)] backdrop-blur md:bottom-6 md:right-6"
         >
           <span className="flex items-center gap-1.5">
             <span className="text-sm font-semibold tracking-tight text-text">Parlay</span>
@@ -126,6 +162,32 @@ export function ParlayDrawer() {
                 Copy Parlay Slip
               </button>
             </div>
+            <div className="mt-3 rounded-2xl bg-surface-2 p-3">
+              <label className="text-xs font-semibold text-muted" htmlFor="peoples-pick-note">
+                Optional note
+              </label>
+              <input
+                id="peoples-pick-note"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                maxLength={180}
+                placeholder="Add a short note"
+                className="mt-1 w-full rounded-full border border-white/10 bg-surface px-3 py-2 text-sm outline-none ring-gold/40 placeholder:text-muted focus:ring-2"
+              />
+              <button
+                type="button"
+                onClick={sharePick}
+                disabled={!legs.length || sharing}
+                className="mt-2 w-full rounded-full bg-gold px-3 py-2 text-xs font-bold text-bg disabled:opacity-50"
+              >
+                {sharing ? "Sharing…" : "Share to People's Picks"}
+              </button>
+              {sharedHref ? (
+                <Link href={sharedHref} onClick={() => setOpen(false)} className="mt-2 inline-block text-xs font-semibold text-gold">
+                  View it on People&apos;s Picks
+                </Link>
+              ) : null}
+            </div>
             <div className="mt-4">
               <h3 className="text-sm font-semibold">Open in Sportsbook</h3>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -153,7 +215,7 @@ export function ParlayDrawer() {
         </div>
       )}
       {toast && (
-        <div className="fixed bottom-40 left-1/2 z-[90] -translate-x-1/2 rounded-full bg-gold px-4 py-2 text-xs font-bold text-bg md:bottom-20">
+        <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+72px)] left-1/2 z-[90] -translate-x-1/2 rounded-full bg-gold px-4 py-2 text-xs font-bold text-bg md:bottom-20">
           {toast}
         </div>
       )}
