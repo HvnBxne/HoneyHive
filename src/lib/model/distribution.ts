@@ -71,6 +71,35 @@ export function blendedHitProbability(empiricalPct: number | null, modelPct: num
   return Math.round((empiricalPct * 0.6 + modelPct * 0.4) * 10) / 10;
 }
 
+export function shiftDistribution(dist: OutcomeDistribution, delta: number): OutcomeDistribution {
+  if (!delta) return dist;
+  const round = (value: number) => Math.round(value * 10) / 10;
+  return {
+    ...dist,
+    mean: round(dist.mean + delta),
+    median: round(dist.median + delta),
+    p10: round(dist.p10 + delta),
+    p90: round(dist.p90 + delta),
+  };
+}
+
+export function scaleDistribution(dist: OutcomeDistribution, factor: number): OutcomeDistribution {
+  if (factor === 1) return dist;
+  const round = (value: number) => Math.round(value * 10) / 10;
+  return {
+    ...dist,
+    mean: round(dist.mean * factor),
+    median: round(dist.median * factor),
+    p10: round(dist.p10 * factor),
+    p90: round(dist.p90 * factor),
+    stdev: round(dist.stdev * Math.abs(factor)),
+  };
+}
+
+export function recenterDistribution(dist: OutcomeDistribution, nextMean: number): OutcomeDistribution {
+  return shiftDistribution(dist, nextMean - dist.mean);
+}
+
 export function clearDistributionMemo() {
   memo.clear();
 }

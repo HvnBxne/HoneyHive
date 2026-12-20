@@ -8,6 +8,8 @@ export type CompositeParts = {
   opponent: number;
   script: number;
   prior: number;
+  marketEdge: number;
+  situational: number;
 };
 
 function clamp(value: number, min = 0, max = 100) {
@@ -31,6 +33,10 @@ export function compositeScore(input: {
   game: Game;
   side: string;
   kind: "spread" | "total" | "moneyline" | "prop";
+  fairP?: number | null;
+  situational?: number | null;
+  keyNumberBonus?: number;
+  signalDelta?: number;
 }): { score: number; parts: CompositeParts } {
   const hit = clamp(input.hitProbability);
   const workload = input.workload == null ? 55 : clamp((input.workload / Math.max(input.workloadFloor, 1)) * 70);
@@ -54,7 +60,19 @@ export function compositeScore(input: {
   }
   if (spread >= 7 && input.kind === "spread") script = Math.min(72, script + 6);
   const prior = clamp(50 + (hit - 50) * 0.15, 42, 58);
-  const score = Math.round(hit * 0.35 + workload * 0.2 + stability * 0.15 + opponent * 0.15 + script * 0.1 + prior * 0.05);
+  const edge = input.fairP == null ? hit / 100 - 0.5 : hit / 100 - input.fairP;
+  const marketEdge = clamp(50 + edge * 400);
+  const situational = clamp(input.situational ?? 50);
+  const weighted =
+    hit * 0.3 +
+    workload * 0.18 +
+    stability * 0.13 +
+    opponent * 0.13 +
+    script * 0.08 +
+    prior * 0.04 +
+    marketEdge * 0.08 +
+    situational * 0.06;
+  const score = Math.round(weighted + Math.min(3, Math.max(0, input.keyNumberBonus ?? 0)) + clamp(input.signalDelta ?? 0, -3, 3));
   return {
     score: clamp(score),
     parts: {
@@ -64,6 +82,8 @@ export function compositeScore(input: {
       opponent: Math.round(opponent),
       script: Math.round(script),
       prior: Math.round(prior),
+      marketEdge: Math.round(marketEdge),
+      situational: Math.round(situational),
     },
   };
 }

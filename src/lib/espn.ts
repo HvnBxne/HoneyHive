@@ -131,6 +131,7 @@ function mapEvent(league: LeagueId, event: Record<string, unknown>): Game | null
     statusDetail: String(status.shortDetail ?? status.detail ?? ""),
     completed: Boolean(status.completed),
     venue,
+    neutral: Boolean(comp.neutralSite),
     headline: notes[0]?.headline,
     period: typeof eventStatus.period === "number" ? eventStatus.period : undefined,
     displayClock: eventStatus.displayClock,

@@ -1,8 +1,16 @@
 import { average } from "../http";
-import type { Game, GameLogEntry, GameProjection, LeagueId, PickProjection, PropModelView } from "../types";
+import type { Game, GameLogEntry, GameProjection, LeagueId, PickProjection, PropModelView, SplitGame, SplitSignal } from "../types";
 import type { TeamResult } from "../team-results";
 import { compositeScore, workloadFloor } from "./composite";
-import { blendedHitProbability, modelHitProbability, projectDistribution, type OutcomeDistribution } from "./distribution";
+import {
+  blendedHitProbability,
+  modelHitProbability,
+  projectDistribution,
+  recenterDistribution,
+  scaleDistribution,
+  shiftDistribution,
+  type OutcomeDistribution,
+} from "./distribution";
 import { checkEligibility } from "./eligibility";
 import {
   availabilityConfidence,
@@ -13,6 +21,23 @@ import {
   teamInjuryFlags,
   type InjuryFlag,
 } from "./injuries";
+import { buildTeamProfile, type TeamProfile } from "./profile";
+import {
+  buildGameSharpContext,
+  cappedShift,
+  footballHitProbability,
+  keyNumberBonus,
+  marketAnchor,
+  propShrinkK,
+  propUsageBump,
+  signalTiebreak,
+  situationalScore,
+  shrunkRecentMean,
+  topWhyLines,
+  type GameSharpContext,
+  type SharpNote,
+} from "./sharp";
+import { clipMargin } from "./sharp-math";
 
 export function pointsAllowed(results: TeamResult[]) {
   return average(results.slice(0, 10).map((row) => row.oppScore));
@@ -43,32 +68,96 @@ function toProjection(dist: OutcomeDistribution | null, hitProbability: number, 
   };
 }
 
+function windowValues(values: number[], limit = 10) {
+  return values.filter((value) => Number.isFinite(value)).slice(0, limit);
+}
+
+function shrinkDistribution(dist: OutcomeDistribution, values: number[], baseline: number | null, k: number) {
+  const recent = windowValues(values);
+  const recentMean = average(recent) ?? dist.mean;
+  const shrunk = shrunkRecentMean(recentMean, recent.length, baseline, k);
+  return recenterDistribution(dist, shrunk);
+}
+
+function hitFromDist(
+  dist: OutcomeDistribution,
+  line: number,
+  side: "over" | "under",
+  league: LeagueId,
+  kind: "spread" | "total" | "moneyline" | "prop",
+) {
+  if ((league === "nfl" || league === "ncaaf") && (kind === "spread" || kind === "moneyline")) {
+    return footballHitProbability(dist.mean, line, side, league);
+  }
+  return modelHitProbability(dist, line, side);
+}
+
+export function profilesForGame(
+  game: Game,
+  awayResults: TeamResult[],
+  homeResults: TeamResult[],
+): { away: TeamProfile; home: TeamProfile } {
+  return {
+    away: buildTeamProfile({
+      league: game.league,
+      teamId: game.away.id,
+      teamAbbr: game.away.abbr,
+      results: awayResults,
+      asOf: game.startUtc,
+    }),
+    home: buildTeamProfile({
+      league: game.league,
+      teamId: game.home.id,
+      teamAbbr: game.home.abbr,
+      results: homeResults,
+      asOf: game.startUtc,
+    }),
+  };
+}
+
+export function sharpContextForGame(
+  game: Game,
+  awayResults: TeamResult[],
+  homeResults: TeamResult[],
+  leagueAvg: number,
+  injuries: InjuryFlag[],
+): GameSharpContext {
+  const profiles = profilesForGame(game, awayResults, homeResults);
+  return buildGameSharpContext({ game, away: profiles.away, home: profiles.home, leagueAvg, injuries });
+}
+
 export function projectGame(
   game: Game,
   awayResults: TeamResult[],
   homeResults: TeamResult[],
+  context?: GameSharpContext | null,
 ): GameProjection | null {
-  const away = projectDistribution(
-    awayResults.slice(0, 10).map((row) => row.teamScore),
-    `team-score:${game.league}:${game.away.id}`,
-  );
-  const home = projectDistribution(
-    homeResults.slice(0, 10).map((row) => row.teamScore),
-    `team-score:${game.league}:${game.home.id}`,
-  );
+  const awayScores = awayResults.map((row) => row.teamScore);
+  const homeScores = homeResults.map((row) => row.teamScore);
+  let away = projectDistribution(windowValues(awayScores), `team-score:${game.league}:${game.away.id}:${game.id}`);
+  let home = projectDistribution(windowValues(homeScores), `team-score:${game.league}:${game.home.id}:${game.id}`);
+  if (away) away = shrinkDistribution(away, awayScores, average(awayScores), 5);
+  if (home) home = shrinkDistribution(home, homeScores, average(homeScores), 5);
+  if (context && away) away = shiftDistribution(away, cappedShift(context.expectedAwayScore, away.mean, context.scoreCap));
+  if (context && home) home = shiftDistribution(home, cappedShift(context.expectedHomeScore, home.mean, context.scoreCap));
+
   const pooled = new Map<string, number>();
-  for (const row of [...awayResults, ...homeResults].slice(0, 20)) {
+  for (const row of [...awayResults, ...homeResults]) {
     pooled.set(row.eventId || `${row.date}:${row.teamScore}:${row.oppScore}`, row.teamScore + row.oppScore);
   }
-  const totalDist = projectDistribution([...pooled.values()], `team-total:${game.league}:${game.id}`);
+  const totals = [...pooled.values()];
+  let totalDist = projectDistribution(windowValues(totals), `team-total:${game.league}:${game.id}`);
+  if (totalDist) totalDist = shrinkDistribution(totalDist, totals, average(totals), 5);
+  if (context && totalDist) totalDist = shiftDistribution(totalDist, cappedShift(context.expectedTotal, totalDist.mean, context.totalCap));
   if (!away && !home && !totalDist) return null;
   const line = game.odds?.total ?? null;
   let side: "over" | "under" | null = null;
   let hitProbability: number | null = null;
   if (totalDist && line != null) {
     const over = modelHitProbability(totalDist, line, "over");
-    side = over >= 50 ? "over" : "under";
-    hitProbability = side === "over" ? over : Math.round((100 - over) * 10) / 10;
+    const anchored = marketAnchor(over, game.odds?.over?.odds, game.odds?.under?.odds, 0.06);
+    side = anchored.probability >= 50 ? "over" : "under";
+    hitProbability = side === "over" ? anchored.probability : Math.round((100 - anchored.probability) * 10) / 10;
   }
   return {
     awayMean: away ? Math.max(0, away.mean) : null,
@@ -86,6 +175,7 @@ export function projectGame(
 export function scoreTeamValues(input: {
   game: Game;
   values: number[];
+  seasonValues?: number[];
   line: number;
   side: "over" | "under";
   empiricalPct: number | null;
@@ -94,12 +184,52 @@ export function scoreTeamValues(input: {
   kind: "spread" | "total" | "moneyline" | "prop";
   memoKey: string;
   questionable?: boolean;
+  sideOdds?: number | null;
+  otherOdds?: number | null;
+  context?: GameSharpContext | null;
+  pickSide?: string;
+  spreadLine?: number | null;
+  signals?: SplitSignal[];
+  split?: SplitGame | null;
 }) {
-  const dist = projectDistribution(input.values, input.memoKey);
-  const modelPct = dist ? modelHitProbability(dist, input.line, input.side) : input.empiricalPct ?? 50;
-  const hitProbability = blendedHitProbability(input.empiricalPct, modelPct);
+  const marginKind = input.kind === "spread" || input.kind === "moneyline";
+  const recentRaw = windowValues(input.values);
+  const seasonRaw = (input.seasonValues ?? input.values).filter((value) => Number.isFinite(value));
+  const recent = marginKind ? recentRaw.map((value) => clipMargin(value, input.game.league)) : recentRaw;
+  const season = marginKind ? seasonRaw.map((value) => clipMargin(value, input.game.league)) : seasonRaw;
+  let dist = projectDistribution(recent, `${input.memoKey}:${input.game.id}:raw`);
+  const notes: SharpNote[] = [];
+  if (dist) {
+    dist = shrinkDistribution(dist, recent, average(season), 5);
+    if (input.context) {
+      const homePick = input.pickSide === input.game.home.abbr || input.pickSide === "home";
+      if (marginKind) {
+        const expected = homePick ? input.context.expectedHomeMargin : input.context.expectedAwayMargin;
+        dist = shiftDistribution(dist, cappedShift(expected, dist.mean, input.context.marginCap));
+        notes.push(...(homePick ? input.context.homeNotes : input.context.awayNotes));
+      } else if (input.kind === "total") {
+        dist = shiftDistribution(dist, cappedShift(input.context.expectedTotal, dist.mean, input.context.totalCap));
+        notes.push(...input.context.totalNotes);
+      }
+    }
+  }
+  const modelPct = dist ? hitFromDist(dist, input.line, input.side, input.game.league, input.kind) : input.empiricalPct ?? 50;
+  const blended = blendedHitProbability(input.empiricalPct, modelPct);
+  const anchored = marketAnchor(blended, input.sideOdds, input.otherOdds, 0.06);
+  const key = input.kind === "spread" ? keyNumberBonus(input.game.league, input.spreadLine) : { bonus: 0, note: null };
+  if (key.note) notes.push({ weight: key.bonus + 2, text: key.note });
+  const signals = signalTiebreak({
+    game: input.game,
+    signals: input.signals ?? [],
+    split: input.split,
+    kind: input.kind,
+    pickSide: input.pickSide ?? input.side,
+  });
+  if (signals.note) notes.push({ weight: Math.abs(signals.delta), text: signals.note });
+  const homeSide = input.pickSide === input.game.home.abbr || input.pickSide === "home";
+  const profile = input.context ? (homeSide ? input.context.home : input.context.away) : null;
   const scored = compositeScore({
-    hitProbability,
+    hitProbability: anchored.probability,
     workload: dist?.sample ?? null,
     workloadFloor: 5,
     distribution: dist,
@@ -108,14 +238,29 @@ export function scoreTeamValues(input: {
     game: input.game,
     side: input.side,
     kind: input.kind,
+    fairP: anchored.fairP,
+    situational: situationalScore(profile, homeSide && input.kind !== "total", notes),
+    keyNumberBonus: key.bonus,
+    signalDelta: signals.delta,
   });
   const score = input.questionable ? Math.max(0, scored.score - 8) : scored.score;
   return {
-    projection: toProjection(dist, hitProbability, input.kind !== "spread" && input.kind !== "moneyline"),
-    hitProbability,
+    projection: toProjection(dist, anchored.probability, input.kind !== "spread" && input.kind !== "moneyline"),
+    hitProbability: anchored.probability,
     compositeScore: score,
     distribution: dist,
+    usedMarket: anchored.usedMarket,
+    sharpNotes: topWhyLines(notes),
   };
+}
+
+function teammateOutCount(playerName: string, injuries: InjuryFlag[], teamHint?: string) {
+  const flag = injuryFor(playerName, injuries);
+  const abbr = flag?.teamAbbr || teamHint || "";
+  const name = flag?.team || "";
+  const flags = abbr || name ? teamInjuryFlags(injuries, abbr, name) : [];
+  if (!flags.length) return 0;
+  return flags.filter((item) => injuryBlocksPick(item) && item.name.toLowerCase() !== playerName.toLowerCase()).length;
 }
 
 export function scorePropModel(input: {
@@ -132,15 +277,34 @@ export function scorePropModel(input: {
   opponentAllowed: number | null;
   leagueAvgAllowed: number;
   memoKey: string;
-}): { blocked: boolean; view: PropModelView; projection: PickProjection | null } {
+  sideOdds?: number | null;
+  otherOdds?: number | null;
+  teamHint?: string;
+}): { blocked: boolean; view: PropModelView; projection: PickProjection | null; sharpNotes: string[] } {
   const eligibility = checkEligibility(input.league, input.games, input.marketKey);
   const flag = injuryFor(input.playerName, input.injuries);
   const blocked = !eligibility.ok || injuryBlocksPick(flag);
-  const dist = projectDistribution(input.values, input.memoKey);
+  const seasonValues = input.values.filter((value) => Number.isFinite(value));
+  const recent = windowValues(seasonValues);
+  let dist = projectDistribution(recent, `${input.memoKey}:raw`);
+  const notes: SharpNote[] = [];
+  if (dist) {
+    const pitcher = input.league === "mlb" && /strikeout|pitch|earned|innings/i.test(input.marketKey);
+    dist = shrinkDistribution(dist, recent, average(seasonValues), pitcher ? 10 : propShrinkK(input.marketKey));
+    const outs = teammateOutCount(input.playerName, input.injuries, input.teamHint);
+    const bump = propUsageBump(input.league, outs);
+    if (bump) {
+      dist = scaleDistribution(dist, 1 + bump);
+      if (input.side === "over") {
+        notes.push({ weight: bump * 20, text: "A key teammate is out, so this player should get more chances." });
+      }
+    }
+  }
   const modelPct = dist ? modelHitProbability(dist, input.line, input.side) : input.empiricalPct ?? 50;
-  const hitProbability = blendedHitProbability(input.empiricalPct, modelPct);
+  const blended = blendedHitProbability(input.empiricalPct, modelPct);
+  const anchored = marketAnchor(blended, input.sideOdds, input.otherOdds, 0.08);
   const scored = compositeScore({
-    hitProbability,
+    hitProbability: anchored.probability,
     workload: eligibility.workload,
     workloadFloor: workloadFloor(input.league, input.marketKey),
     distribution: dist,
@@ -152,18 +316,21 @@ export function scorePropModel(input: {
     game: input.game,
     side: input.side,
     kind: "prop",
+    fairP: anchored.fairP,
+    situational: 50,
   });
   const questionable = Boolean(flag && /questionable/i.test(flag.status));
   const composite = blocked ? 0 : questionable ? Math.max(0, scored.score - 8) : scored.score;
   return {
     blocked,
-    projection: toProjection(dist, hitProbability, true),
+    projection: toProjection(dist, anchored.probability, true),
+    sharpNotes: topWhyLines(notes),
     view: {
       mean: Math.max(0, dist?.mean ?? 0),
       median: Math.max(0, dist?.median ?? 0),
       p10: Math.max(0, dist?.p10 ?? 0),
       p90: Math.max(0, dist?.p90 ?? 0),
-      hitProbability,
+      hitProbability: anchored.probability,
       compositeScore: composite,
       eligible: !blocked,
       eligibility: eligibility.reason,
@@ -193,6 +360,7 @@ export function factorWhy(input: {
   matchupNote?: string;
   availability: string;
   game: Game;
+  sharpNotes?: string[];
 }) {
   const range = input.projection
     ? ` Projection: mean ${input.projection.mean}, median ${input.projection.median}, middle 80% range ${input.projection.p10}–${input.projection.p90}. Model hit chance ${input.projection.hitProbability}%.`
@@ -204,5 +372,6 @@ export function factorWhy(input: {
       : ` Game pace: the posted total is ${total}, which sets a ${total >= (input.game.league === "nba" ? 224 : input.game.league === "ncaaf" ? 52 : input.game.league === "mlb" ? 8.5 : 44) ? "higher-scoring" : "more balanced"} backdrop.`;
   const workload = input.workloadNote ? ` Workload: ${input.workloadNote}` : "";
   const matchup = input.matchupNote ? ` Matchup: ${input.matchupNote}` : "";
-  return `${input.base}${range}${workload}${matchup}${pace} ${input.availability} Composite score ${input.compositeScore} out of 100.`;
+  const sharp = input.sharpNotes?.length ? ` ${input.sharpNotes.join(" ")}` : "";
+  return `${input.base}${range}${workload}${matchup}${pace} ${input.availability}${sharp} Composite score ${input.compositeScore} out of 100.`;
 }

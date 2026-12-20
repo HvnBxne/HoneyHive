@@ -1,4 +1,6 @@
 export { blendedHitProbability, modelHitProbability, projectDistribution } from "./distribution";
+export { buildTeamProfile, clearProfileMemo } from "./profile";
+export type { TeamProfile } from "./profile";
 export { checkEligibility, inferRole } from "./eligibility";
 export { compositeScore, workloadFloor } from "./composite";
 export { availabilityNote, getLeagueInjuries, injuryBlocksPick, injuryFor } from "./injuries";
@@ -11,6 +13,7 @@ export {
   projectGame,
   scorePropModel,
   scoreTeamValues,
+  sharpContextForGame,
   teamAvailability,
 } from "./evaluate";
 export { availabilityConfidence, keyPlayerUnavailable, teamInjuryFlags } from "./injuries";

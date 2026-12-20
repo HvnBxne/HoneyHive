@@ -99,7 +99,7 @@ export async function GET(request: NextRequest) {
           const model = scorePropModel({
             league,
             games: log.games,
-            values: valuesFor(log.games, stat).slice(0, 10),
+            values: valuesFor(log.games, stat),
             marketKey: row.marketKey,
             line,
             side: "over",
@@ -110,6 +110,9 @@ export async function GET(request: NextRequest) {
             opponentAllowed: null,
             leagueAvgAllowed: fallbackAllowed(league),
             memoKey: `prop:${league}:${playerId}:${stat}`,
+            sideOdds: row.over.odds,
+            otherOdds: row.over.line != null && row.under.line != null && row.over.line === row.under.line ? row.under.odds : null,
+            teamHint: row.teamHint ?? undefined,
           }).view;
           return {
             ...row,

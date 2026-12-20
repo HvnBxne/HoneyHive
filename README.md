@@ -11,6 +11,7 @@ Free sports pick research and analytics for **NCAAF, NBA, MLB, and NFL**. HoneyH
 - Personal pick tracker with win rate, units, and ROI
 - Game Overview on Insights, ranking each game's best picks by a 0–100 Composite Score that still shows the real hit rate
 - Projection ranges for props and game totals: mean, median, middle 80% (P10–P90), and model hit chance
+- Pick ranking stays close to the posted price, adjusts for rest, home field, injuries, and football key numbers, and explains the strongest reasons in plain English
 - Workload and injury gates so thin-sample or unavailable players stay off Top Plays, plus a 5-pick reserve list
 - Live Picks for in-progress games, with pre-game add buttons locked once a game is live or final
 - Parlay Builder with sportsbook handoff; tapping a sportsbook auto-saves the slip to My Picks. Add buttons always name the exact selection and odds, and informational cards have no add button

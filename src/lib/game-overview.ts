@@ -10,11 +10,12 @@ import { findGameFromMatchup } from "./pick-legs";
 import { looksLikeAltPropLine, shortPropMarket, signedLine } from "./pick-label";
 import { getProps } from "./props";
 import { loadSnapshot, snapshotLeague } from "./snapshot";
-import { getSplits, matchSplitToGame } from "./splits";
+import { deriveSignals, getSplits, matchSplitToGame } from "./splits";
 import { filterPropForBook, type PreferredBookId } from "./sportsbooks";
-import { getRecentTeamResults, mapPool, type TeamResult } from "./team-results";
+import { getTeamSeasonResults, mapPool, type TeamResult } from "./team-results";
 import {
   buildTrackRecord,
+  clearProfileMemo,
   factorWhy,
   fallbackAllowed,
   getLeagueInjuries,
@@ -23,8 +24,10 @@ import {
   projectGame,
   scorePropModel,
   scoreTeamValues,
+  sharpContextForGame,
   teamAvailability,
 } from "./model";
+import type { GameSharpContext } from "./model/sharp";
 import type {
   Game,
   GameLogEntry,
@@ -34,6 +37,7 @@ import type {
   OverviewPick,
   PropRow,
   SplitGame,
+  SplitSignal,
   TrackRecord,
 } from "./types";
 
@@ -121,6 +125,8 @@ function gameLevelPicks(
   split: SplitGame | null,
   leagueAvg: number,
   injuries: Awaited<ReturnType<typeof getLeagueInjuries>>,
+  context: GameSharpContext,
+  signals: SplitSignal[],
 ): OverviewPick[] {
   const picks: OverviewPick[] = [];
   const away = windowFor(awayResults);
@@ -142,6 +148,7 @@ function gameLevelPicks(
     const scored = scoreTeamValues({
       game,
       values: margins,
+      seasonValues: awayResults.map((row) => row.teamScore - row.oppScore),
       line: -spreadAwayLine,
       side: "over",
       empiricalPct: window.pct,
@@ -149,6 +156,13 @@ function gameLevelPicks(
       leagueAvgAllowed: leagueAvg,
       kind: "spread",
       memoKey: `margin:${game.league}:${game.away.id}`,
+      sideOdds: game.odds.spreadAway.odds,
+      otherOdds: game.odds.spreadHome?.odds,
+      context,
+      pickSide: game.away.abbr,
+      spreadLine: spreadAwayLine,
+      signals,
+      split,
     });
     spreadCandidates.push(
       teamPick(game, {
@@ -171,6 +185,7 @@ function gameLevelPicks(
           matchupNote: allowedNote(game.home.abbr, homeAllowed),
           availability: awayAvail.note,
           game,
+          sharpNotes: scored.sharpNotes,
         }),
       }),
     );
@@ -184,6 +199,7 @@ function gameLevelPicks(
     const scored = scoreTeamValues({
       game,
       values: margins,
+      seasonValues: homeResults.map((row) => row.teamScore - row.oppScore),
       line: -spreadHomeLine,
       side: "over",
       empiricalPct: window.pct,
@@ -191,6 +207,13 @@ function gameLevelPicks(
       leagueAvgAllowed: leagueAvg,
       kind: "spread",
       memoKey: `margin:${game.league}:${game.home.id}`,
+      sideOdds: game.odds.spreadHome.odds,
+      otherOdds: game.odds.spreadAway?.odds,
+      context,
+      pickSide: game.home.abbr,
+      spreadLine: spreadHomeLine,
+      signals,
+      split,
     });
     spreadCandidates.push(
       teamPick(game, {
@@ -213,6 +236,7 @@ function gameLevelPicks(
           matchupNote: allowedNote(game.away.abbr, awayAllowed),
           availability: homeAvail.note,
           game,
+          sharpNotes: scored.sharpNotes,
         }),
       }),
     );
@@ -232,9 +256,15 @@ function gameLevelPicks(
       const sum = row.teamScore + row.oppScore;
       return sum === total ? null : sum < total;
     });
+    const seasonCombined = (() => {
+      const pooledSeason = new Map<string, TeamResult>();
+      for (const row of [...awayResults, ...homeResults]) pooledSeason.set(row.eventId || `${row.date}:${row.teamScore}:${row.oppScore}`, row);
+      return [...pooledSeason.values()].map((row) => row.teamScore + row.oppScore);
+    })();
     const overScore = scoreTeamValues({
       game,
       values: combined,
+      seasonValues: seasonCombined,
       line: total,
       side: "over",
       empiricalPct: over.pct,
@@ -242,17 +272,30 @@ function gameLevelPicks(
       leagueAvgAllowed: leagueAvg,
       kind: "total",
       memoKey: `combined:${game.league}:${game.id}`,
+      sideOdds: game.odds.over.odds,
+      otherOdds: game.odds.under.odds,
+      context,
+      pickSide: "over",
+      signals,
+      split,
     });
     const underScore = scoreTeamValues({
       game,
       values: combined,
+      seasonValues: seasonCombined,
       line: total,
       side: "under",
       empiricalPct: under.pct,
       opponentAllowed: averageAllowed(awayAllowed, homeAllowed),
       leagueAvgAllowed: leagueAvg,
       kind: "total",
-      memoKey: `combined:${game.league}:${game.id}`,
+      memoKey: `combined:${game.league}:${game.id}:under`,
+      sideOdds: game.odds.under.odds,
+      otherOdds: game.odds.over.odds,
+      context,
+      pickSide: "under",
+      signals,
+      split,
     });
     const availability = [awayAvail.note, homeAvail.note].join(" ");
     const overPick = teamPick(game, {
@@ -275,6 +318,7 @@ function gameLevelPicks(
         matchupNote: `${allowedNote(game.away.abbr, awayAllowed)} ${allowedNote(game.home.abbr, homeAllowed)}`,
         availability,
         game,
+        sharpNotes: overScore.sharpNotes,
       }),
     });
     const underPick = teamPick(game, {
@@ -297,6 +341,7 @@ function gameLevelPicks(
         matchupNote: `${allowedNote(game.away.abbr, awayAllowed)} ${allowedNote(game.home.abbr, homeAllowed)}`,
         availability,
         game,
+        sharpNotes: underScore.sharpNotes,
       }),
     });
     const chosen = bestSide(overPick, underPick);
@@ -310,6 +355,7 @@ function gameLevelPicks(
     const scored = scoreTeamValues({
       game,
       values: margins,
+      seasonValues: awayResults.map((row) => row.teamScore - row.oppScore),
       line: 0,
       side: "over",
       empiricalPct: window.pct,
@@ -317,6 +363,12 @@ function gameLevelPicks(
       leagueAvgAllowed: leagueAvg,
       kind: "moneyline",
       memoKey: `margin:${game.league}:${game.away.id}`,
+      sideOdds: game.odds.mlAway.odds,
+      otherOdds: game.odds.mlHome?.odds,
+      context,
+      pickSide: game.away.abbr,
+      signals,
+      split,
     });
     moneylines.push(
       teamPick(game, {
@@ -339,6 +391,7 @@ function gameLevelPicks(
           matchupNote: allowedNote(game.home.abbr, homeAllowed),
           availability: awayAvail.note,
           game,
+          sharpNotes: scored.sharpNotes,
         }),
       }),
     );
@@ -349,6 +402,7 @@ function gameLevelPicks(
     const scored = scoreTeamValues({
       game,
       values: margins,
+      seasonValues: homeResults.map((row) => row.teamScore - row.oppScore),
       line: 0,
       side: "over",
       empiricalPct: window.pct,
@@ -356,6 +410,12 @@ function gameLevelPicks(
       leagueAvgAllowed: leagueAvg,
       kind: "moneyline",
       memoKey: `margin:${game.league}:${game.home.id}`,
+      sideOdds: game.odds.mlHome.odds,
+      otherOdds: game.odds.mlAway?.odds,
+      context,
+      pickSide: game.home.abbr,
+      signals,
+      split,
     });
     moneylines.push(
       teamPick(game, {
@@ -378,6 +438,7 @@ function gameLevelPicks(
           matchupNote: allowedNote(game.away.abbr, awayAllowed),
           availability: homeAvail.note,
           game,
+          sharpNotes: scored.sharpNotes,
         }),
       }),
     );
@@ -421,7 +482,6 @@ function propPick(
   const useUnder = underLine != null && (!altPair || underLine === mainLine);
   if (!useOver && !useUnder) return null;
   const stat = MARKET_STAT[row.marketKey] ?? MARKET_STAT[row.market.toLowerCase()] ?? row.marketKey;
-  const values = valuesFor(log.games, stat).slice(0, 10);
   const overRates = useOver && overLine != null ? computeHitRates(log.games, stat, overLine, "over") : null;
   const underRates = useUnder && underLine != null ? computeHitRates(log.games, stat, underLine, "under") : null;
   const overWindow = overRates ? (overRates.l10.total >= MIN_SAMPLE ? overRates.l10 : overRates.season) : null;
@@ -435,7 +495,7 @@ function propPick(
       ? scorePropModel({
           league: game.league,
           games: log.games,
-          values,
+          values: valuesFor(log.games, stat),
           marketKey: row.marketKey,
           line: overLine,
           side: "over",
@@ -446,6 +506,9 @@ function propPick(
           opponentAllowed,
           leagueAvgAllowed: leagueAvg,
           memoKey: `prop:${game.league}:${row.playerName}:${stat}`,
+          sideOdds: row.over.odds,
+          otherOdds: overLine === underLine ? row.under.odds : null,
+          teamHint: row.teamHint ?? undefined,
         })
       : null;
   const underModel =
@@ -453,7 +516,7 @@ function propPick(
       ? scorePropModel({
           league: game.league,
           games: log.games,
-          values,
+          values: valuesFor(log.games, stat),
           marketKey: row.marketKey,
           line: underLine,
           side: "under",
@@ -464,6 +527,9 @@ function propPick(
           opponentAllowed,
           leagueAvgAllowed: leagueAvg,
           memoKey: `prop:${game.league}:${row.playerName}:${stat}`,
+          sideOdds: row.under.odds,
+          otherOdds: overLine === underLine ? row.over.odds : null,
+          teamHint: row.teamHint ?? undefined,
         })
       : null;
   if ((!overModel || overModel.blocked) && (!underModel || underModel.blocked)) return null;
@@ -494,6 +560,7 @@ function propPick(
             matchupNote: allowedNote("The opponent", opponentAllowed),
             availability: overModel.view.availability,
             game,
+            sharpNotes: overModel.sharpNotes,
           }),
         })
       : null;
@@ -524,6 +591,7 @@ function propPick(
             matchupNote: allowedNote("The opponent", opponentAllowed),
             availability: underModel.view.availability,
             game,
+            sharpNotes: underModel.sharpNotes,
           }),
         })
       : null;
@@ -579,8 +647,9 @@ async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Pro
   const splits = splitsPayload.games.length ? splitsPayload.games : saved?.splits ?? [];
 
   const teamIds = [...new Set(slate.flatMap((game) => [game.away.id, game.home.id]).filter(Boolean))];
-  const resultRows = await mapPool(teamIds, 8, async (teamId) => [teamId, await getRecentTeamResults(league, teamId).catch(() => [])] as const);
-  const results = new Map(resultRows);
+  const resultRows = await mapPool(teamIds, 8, async (teamId) => [teamId, await getTeamSeasonResults(league, teamId).catch(() => [])] as const);
+  const seasonResults = new Map(resultRows);
+  const results = new Map([...seasonResults.entries()].map(([teamId, rows]) => [teamId, rows.slice(0, 10)] as const));
   const leagueAvg = leagueAverageAllowed(results, fallbackAllowed(league));
 
   const matchedProps = props.filter((row) => slate.some((game) => findGameFromMatchup([game], row.matchup)));
@@ -595,9 +664,11 @@ async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Pro
   const leftovers: OverviewPick[] = [];
   for (const game of slate) {
     const split = matchSplitToGame(game, splits) ?? null;
-    const awayResults = results.get(game.away.id) ?? [];
-    const homeResults = results.get(game.home.id) ?? [];
-    const teamPicks = gameLevelPicks(game, awayResults, homeResults, split, leagueAvg, injuries);
+    const awayResults = seasonResults.get(game.away.id) ?? [];
+    const homeResults = seasonResults.get(game.home.id) ?? [];
+    const context = sharpContextForGame(game, awayResults, homeResults, leagueAvg, injuries);
+    const signals = deriveSignals(game, split ?? undefined);
+    const teamPicks = gameLevelPicks(game, awayResults, homeResults, split, leagueAvg, injuries, context, signals);
     const propPicks = matchedProps
       .filter((row) => findGameFromMatchup([game], row.matchup))
       .map((row) => {
@@ -614,7 +685,7 @@ async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Pro
     cards.push({
       game,
       picks: ranked.slice(0, 4),
-      projection: projectGame(game, awayResults, homeResults),
+      projection: projectGame(game, awayResults, homeResults, context),
     });
     leftovers.push(...ranked.slice(4));
   }
@@ -636,6 +707,7 @@ function emptyTrackRecord(): TrackRecord {
 export async function buildGameOverview(leagueParam: string, bookId: PreferredBookId = "all"): Promise<GameOverviewPayload> {
   const key = `overview:${leagueParam || "all"}:${bookId}`;
   return cached(key, 45_000, async () => {
+    clearProfileMemo();
     const leagues = leagueParam === "all" || !leagueParam ? ACTIVE : ACTIVE.filter((league) => league === leagueParam);
     const groups = await Promise.all(
       leagues.map((league) => overviewForLeague(league, bookId).catch(() => ({ cards: [], leftovers: [], results: new Map() }) as LeagueOverview)),

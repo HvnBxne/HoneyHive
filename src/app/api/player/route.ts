@@ -76,7 +76,7 @@ export async function GET(request: NextRequest) {
         ? scorePropModel({
             league,
             games: log.games,
-            values: values.slice(0, 10),
+            values,
             marketKey: liveProp?.marketKey ?? defaultStat,
             line,
             side: "over",
@@ -87,6 +87,12 @@ export async function GET(request: NextRequest) {
             opponentAllowed: null,
             leagueAvgAllowed: fallbackAllowed(league),
             memoKey: `prop:${league}:${id}:${defaultStat}`,
+            sideOdds: liveProp?.over.odds,
+            otherOdds:
+              liveProp?.over.line != null && liveProp?.under.line != null && liveProp.over.line === liveProp.under.line
+                ? liveProp.under.odds
+                : null,
+            teamHint: log.player.team,
           }).view
         : null;
     return jsonOk(

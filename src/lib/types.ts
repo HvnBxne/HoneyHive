@@ -56,6 +56,7 @@ export type Game = {
   statusDetail: string;
   completed: boolean;
   venue?: string;
+  neutral?: boolean;
   headline?: string;
   period?: number;
   displayClock?: string;
