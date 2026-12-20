@@ -306,6 +306,7 @@ export async function searchPlayers(query: string, league?: LeagueId): Promise<P
         displayName?: string;
         league?: string;
         sport?: string;
+        position?: { abbreviation?: string };
       }[];
     }>(`https://site.web.api.espn.com/apis/common/v3/search?query=${encodeURIComponent(q)}&type=player&limit=20`);
     const leagueAlias: Record<string, LeagueId> = {
@@ -324,6 +325,7 @@ export async function searchPlayers(query: string, league?: LeagueId): Promise<P
           id,
           league: mapped,
           name: item.displayName ?? "",
+          position: item.position?.abbreviation,
           headshot: `https://a.espncdn.com/i/headshots/${mapped === "ncaaf" ? "college-football" : mapped}/players/full/${id}.png`,
         } satisfies PlayerProfile;
       })
@@ -432,6 +434,56 @@ export async function getPlayerGameLog(
       names,
       season: regular?.displayName,
     };
+  });
+}
+
+type RosterAthlete = {
+  id?: string;
+  displayName?: string;
+  position?: { abbreviation?: string };
+};
+
+export async function getLeaguePlayerIndex(league: LeagueId) {
+  const meta = LEAGUE_MAP[league];
+  return cached(`espn:positions:${league}`, TEAM_TTL, async () => {
+    const teams = league === "ncaaf" ? (await getScoreboard("ncaaf")).games.flatMap((game) => [game.home, game.away]) : await getTeams(league);
+    const unique = [...new Map(teams.map((team) => [team.id, team])).values()].filter((team) => team.id);
+    const index: Record<string, { id: string; position: string; team: string }> = {};
+    for (let i = 0; i < unique.length; i += 8) {
+      const chunk = unique.slice(i, i + 8);
+      const rosters = await Promise.all(
+        chunk.map(async (team) => {
+          try {
+            const data = await fetchJson<{ athletes?: (RosterAthlete & { items?: RosterAthlete[] })[] }>(
+              `https://site.api.espn.com/apis/site/v2/sports/${meta.espnSport}/${meta.espnLeague}/teams/${team.id}/roster`,
+            );
+            const athletes = (data.athletes ?? []).flatMap((group) => group.items ?? (group.displayName ? [group] : []));
+            return { team, athletes };
+          } catch {
+            return { team, athletes: [] as RosterAthlete[] };
+          }
+        }),
+      );
+      for (const roster of rosters) {
+        for (const athlete of roster.athletes) {
+          const name = normalizeName(athlete.displayName ?? "");
+          const position = athlete.position?.abbreviation;
+          if (!name || !position) continue;
+          index[name] = { id: String(athlete.id ?? ""), position, team: roster.team.abbr };
+        }
+      }
+    }
+    return index;
+  });
+}
+
+export async function getPlayerPosition(league: LeagueId, athleteId: string): Promise<string | null> {
+  const meta = LEAGUE_MAP[league];
+  return cached(`espn:position:${league}:${athleteId}`, TEAM_TTL, async () => {
+    const data = await fetchJson<{ position?: { abbreviation?: string } }>(
+      `https://site.web.api.espn.com/apis/common/v3/sports/${meta.espnSport}/${meta.espnLeague}/athletes/${athleteId}`,
+    );
+    return data.position?.abbreviation ?? null;
   });
 }
 

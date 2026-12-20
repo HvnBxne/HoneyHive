@@ -20,6 +20,7 @@ import { MissingBookNote, SportsbookFilter } from "@/components/SportsbookFilter
 import { gameForMatchup, lockedGameForMatchup } from "@/lib/game-lock";
 import { MARKET_STAT } from "@/lib/leagues";
 import { looksLikeAltPropLine, shortPropMarket } from "@/lib/pick-label";
+import { positionMatchesFilter } from "@/lib/player-stats";
 import type { Game, HitRates, LeagueId, PropModelView, PropRow } from "@/lib/types";
 
 const MARKETS: Record<LeagueId, { key: string; label: string }[]> = {
@@ -52,6 +53,13 @@ const MARKETS: Record<LeagueId, { key: string; label: string }[]> = {
 type Row = PropRow & { hitRates?: HitRates | null; espnPlayerId?: string; stat?: string; model?: PropModelView | null };
 
 type PropSort = "default" | "hit" | "edge" | "odds";
+
+const POSITIONS: Record<LeagueId, string[]> = {
+  nfl: ["All", "QB", "RB", "WR", "TE"],
+  ncaaf: ["All", "QB", "RB", "WR", "TE"],
+  nba: ["All", "G", "F", "C"],
+  mlb: ["All", "Pitchers", "Batters"],
+};
 
 const SORTS: { key: PropSort; label: string }[] = [
   { key: "default", label: "Default" },
@@ -129,6 +137,7 @@ function PropsInner() {
   const [market, setMarket] = useState(MARKETS[league][0].key);
   const [q, setQ] = useState(params.get("q") || "");
   const [sort, setSort] = useState<PropSort>("default");
+  const [position, setPosition] = useState("All");
   const book = usePreferredBook();
   const activeMarket = MARKETS[league].some((m) => m.key === market) ? market : MARKETS[league][0].key;
   const { data, error, loading } = useLoad(`props:${league}:${activeMarket}:${q}:${book}`, () =>
@@ -137,7 +146,12 @@ function PropsInner() {
     ),
   );
   const rows = useMemo(() => data?.rows ?? [], [data]);
-  const sortedRows = useMemo(() => sortPropRows(rows, sort), [rows, sort]);
+  const activePosition = POSITIONS[league].includes(position) ? position : "All";
+  const positionedRows = useMemo(
+    () => rows.filter((row) => positionMatchesFilter(league, row.position, activePosition)),
+    [rows, league, activePosition],
+  );
+  const sortedRows = useMemo(() => sortPropRows(positionedRows, sort), [positionedRows, sort]);
   const board = useLoad(`prop-locks:${league}`, () => api<{ games: Game[] }>(`/api/scoreboard?league=${league}`));
   const games = board.data?.games ?? [];
   const unavailable = data?.unavailable ?? error ?? null;
@@ -172,6 +186,7 @@ function PropsInner() {
           const next = id as LeagueId;
           setLeague(next);
           setMarket(MARKETS[next][0].key);
+          setPosition("All");
         }}
       />
       <div className="flex flex-wrap gap-2">
@@ -183,6 +198,18 @@ function PropsInner() {
             className={`rounded-full px-3 py-1.5 text-xs font-semibold ${activeMarket === m.key ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
           >
             {m.label}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {POSITIONS[league].map((item) => (
+          <button
+            key={item}
+            type="button"
+            onClick={() => setPosition(item)}
+            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${activePosition === item ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
+          >
+            {item}
           </button>
         ))}
       </div>
@@ -267,6 +294,7 @@ function PropsInner() {
                       {row.playerName}
                     </Link>
                     <div className="text-xs text-muted">
+                      {row.teamHint || row.position ? `${[row.teamHint, row.position].filter(Boolean).join(" · ")} · ` : ""}
                       {row.matchup} · {row.market}
                     </div>
                     {tdNote && <div className="mt-1 text-[11px] text-honey">{tdNote}</div>}

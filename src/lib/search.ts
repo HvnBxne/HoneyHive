@@ -86,8 +86,8 @@ export async function searchAll(query: string, league?: LeagueId): Promise<Searc
   if (q.length >= 3) {
     for (const meta of leagues) {
       try {
-        const props = await getProps(meta.id, meta.propMarkets[0].key);
-        for (const prop of props.rows) {
+        const groups = await Promise.all(meta.propMarkets.map((market) => getProps(meta.id, market.key).catch(() => ({ rows: [] }))));
+        for (const prop of groups.flatMap((group) => group.rows)) {
           if (normalizeName(prop.playerName).includes(q) || normalizeName(prop.matchup ?? "").includes(q)) {
             const matched = players.find(
               (player) => player.league === meta.id && normalizeName(player.name) === normalizeName(prop.playerName),

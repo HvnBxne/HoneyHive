@@ -254,6 +254,7 @@ export type PropRow = {
   espnPlayerId?: string;
   headshot?: string;
   teamHint?: string;
+  position?: string;
   matchup?: string;
   market: string;
   marketKey: string;

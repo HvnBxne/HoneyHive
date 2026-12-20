@@ -1,6 +1,7 @@
 import { cached } from "./http";
 import type { LeagueId } from "./types";
 import type { AskAnswer, AskColumn, AskRow } from "./ask-types";
+import { shortStatLabel } from "./player-stats";
 
 const STATMUSE_TTL = 12 * 60_000;
 
@@ -69,7 +70,7 @@ export function parseStatMuseAnswer(league: LeagueId, question: string, payload:
   if (payload.type === "stats") {
     const statKeys = payload.query?.stats ?? [];
     const calcKeys = (payload.query?.calculations ?? []).map((item) => item.alias).filter((item): item is string => Boolean(item));
-    for (const key of [...statKeys, ...calcKeys]) columns.push({ key, label: key });
+    for (const key of [...statKeys, ...calcKeys]) columns.push({ key, label: shortStatLabel(key) });
     for (const [index, result] of (payload.data?.results ?? []).entries()) {
       const named = contextLabel(result.context);
       const cells: Record<string, string> = {};

@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { jsonError, jsonOk } from "@/lib/api-response";
-import { getPlayerGameLog, getScoreboard, getTeams } from "@/lib/espn";
+import { getPlayerGameLog, getPlayerPosition, getScoreboard, getTeams } from "@/lib/espn";
 import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
 import { LEAGUE_MAP, MARKET_STAT, parseLeague } from "@/lib/leagues";
 import { fallbackAllowed, getLeagueInjuries, scorePropModel } from "@/lib/model";
@@ -8,6 +8,7 @@ import { findGameFromMatchup } from "@/lib/pick-legs";
 import { getProps } from "@/lib/props";
 import { filterPropForBook, parseBookParam } from "@/lib/sportsbooks";
 import { median } from "@/lib/http";
+import { choosePlayerStat, resolveRole, statAllowed, withDerivedStats } from "@/lib/player-stats";
 import type { Game } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -25,11 +26,23 @@ export async function GET(request: NextRequest) {
   const book = parseBookParam(request.nextUrl.searchParams.get("book"));
   try {
     const log = await getPlayerGameLog(league, id, season);
-    const defaultStat = statParam || LEAGUE_MAP[league].propMarkets[0].stat;
+    const games = withDerivedStats(log.games);
+    const position = await getPlayerPosition(league, id).catch(() => null);
+    const role = resolveRole(league, position, games);
+    const chosen = choosePlayerStat(league, role, statParam ?? "", games);
+    const requestedStat =
+      statParam === "touchdowns" || statParam === "anytimeTouchdowns"
+        ? "anytimeTouchdowns"
+        : statParam === "passing-tds" || statParam === "passingTouchdowns"
+          ? "passingTouchdowns"
+          : statParam;
+    const defaultStat = requestedStat && statAllowed(role, requestedStat) ? requestedStat : chosen.stat;
     let liveLine: number | null = lineParam ? Number(lineParam) : null;
     let liveProp = null;
     if (name) {
-      for (const market of LEAGUE_MAP[league].propMarkets) {
+      const markets = [...LEAGUE_MAP[league].propMarkets].sort((a, b) => Number(b.stat === chosen.stat) - Number(a.stat === chosen.stat));
+      for (const market of markets) {
+        if (!statAllowed(role, market.stat)) continue;
         const props = await getProps(league, market.key);
         const match = props.rows.find((r) => r.playerName.toLowerCase() === name.toLowerCase());
         const filtered = match ? filterPropForBook(match, book) : null;
@@ -40,17 +53,12 @@ export async function GET(request: NextRequest) {
         }
       }
     }
-    const statKey =
-      defaultStat === "touchdowns" || defaultStat === "anytimeTouchdowns"
-        ? "anytimeTouchdowns"
-        : defaultStat === "passing-tds" || defaultStat === "passingTouchdowns"
-          ? "passingTouchdowns"
-          : defaultStat;
-    const values = valuesFor(log.games, statKey);
+    const statKey = defaultStat;
+    const values = valuesFor(games, statKey);
     const modelLine = median(values);
     const line = liveLine ?? modelLine;
     const opponentAbbr = request.nextUrl.searchParams.get("opp") ?? undefined;
-    const hitRates = line != null ? computeHitRates(log.games, statKey, line, "over", opponentAbbr) : null;
+    const hitRates = line != null ? computeHitRates(games, statKey, line, "over", opponentAbbr) : null;
     const [board, injuries, teams] = await Promise.all([
       getScoreboard(league).catch(() => null),
       getLeagueInjuries(league).catch(() => []),
@@ -81,7 +89,7 @@ export async function GET(request: NextRequest) {
       line != null
         ? scorePropModel({
             league,
-            games: log.games,
+            games,
             values,
             marketKey: liveProp?.marketKey ?? defaultStat,
             line,
@@ -103,12 +111,12 @@ export async function GET(request: NextRequest) {
         : null;
     return jsonOk(
       {
-        player: { ...log.player, name: name || log.player.name, logo: teamRef?.logo, color: teamRef?.color, headshot: log.player.headshot },
-        games: log.games,
+        player: { ...log.player, name: name || log.player.name, position: position ?? log.player.position, logo: teamRef?.logo, color: teamRef?.color, headshot: log.player.headshot },
+        games,
         labels: log.labels,
         names: log.names,
         season: log.season,
-        stat: defaultStat,
+        stat: statKey,
         line,
         lineProvenance:
           liveLine != null

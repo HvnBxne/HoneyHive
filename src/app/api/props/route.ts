@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { jsonError, jsonOk } from "@/lib/api-response";
-import { findPlayerId, getPlayerGameLog } from "@/lib/espn";
+import { findPlayerId, getLeaguePlayerIndex, getPlayerGameLog } from "@/lib/espn";
 import { computeHitRates, valuesFor } from "@/lib/hit-rates";
 import { LEAGUE_MAP, MARKET_STAT, parseLeague } from "@/lib/leagues";
 import { getBoardWithLines } from "@/lib/lines";
@@ -9,6 +9,8 @@ import { findGameFromMatchup } from "@/lib/pick-legs";
 import { looksLikeAltPropLine } from "@/lib/pick-label";
 import { getProps } from "@/lib/props";
 import { resolveHeadshot } from "@/lib/headshots";
+import { displayPosition, inferPositionFromMarket, marketFitsPosition } from "@/lib/player-stats";
+import { normalizeName } from "@/lib/http";
 import { filterPropForBook, parseBookParam } from "@/lib/sportsbooks";
 import { loadSnapshot, snapshotLeague } from "@/lib/snapshot";
 import type { Game, HitRates, PropModelView, PropRow } from "@/lib/types";
@@ -39,7 +41,19 @@ export async function GET(request: NextRequest) {
       const snapRows = (saved?.props ?? []).filter((row) => market === "all" || row.marketKey === market || (market === "touchdowns" && (row.marketKey === "touchdowns" || row.marketKey === "passing-tds")) || !market);
       if (snapRows.length) payload = { rows: snapRows, fetchedAt: snapRows[0]?.provenance.fetchedAt ?? payload.fetchedAt };
     }
-    let rows = payload.rows;
+    const positions = await getLeaguePlayerIndex(league).catch(() => ({} as Record<string, { id: string; position: string; team: string }>));
+    let rows: PropRow[] = payload.rows
+      .map((row) => {
+        const found = positions[normalizeName(row.playerName)];
+        const position = displayPosition(league, found?.position) || inferPositionFromMarket(league, row.marketKey);
+        return {
+          ...row,
+          position: position || undefined,
+          teamHint: found?.team || row.teamHint,
+          espnPlayerId: row.espnPlayerId || found?.id || undefined,
+        };
+      })
+      .filter((row) => marketFitsPosition(league, row.marketKey, row.position));
     if (book !== "all") {
       rows = rows.map((row) => filterPropForBook(row, book)).filter((row): row is PropRow => Boolean(row));
     }

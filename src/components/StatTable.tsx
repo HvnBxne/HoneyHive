@@ -23,7 +23,7 @@ export function StatTable({
           <tr>
             <th className="sticky left-0 bg-surface px-3 py-2 font-medium">Name</th>
             {columns.map((column) => (
-              <th key={column.key} className="px-3 py-2 font-medium tabular-nums">
+              <th key={column.key} className="whitespace-nowrap px-3 py-2 font-medium tabular-nums">
                 {column.label}
               </th>
             ))}

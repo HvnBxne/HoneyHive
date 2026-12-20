@@ -1,8 +1,9 @@
-import { findPlayerId, getPlayerGameLog } from "./espn";
+import { findPlayerId, getPlayerGameLog, getPlayerPosition } from "./espn";
 import { getBoardWithLines, getMlbResearchWithLines } from "./lines";
 import { computeHitRates } from "./hit-rates";
 import { nowIso, normalizeName } from "./http";
 import { LEAGUE_MAP, MARKET_STAT } from "./leagues";
+import { choosePlayerStat, resolveRole, statAllowed } from "./player-stats";
 import { getProps } from "./props";
 import { deriveSignals, getSplits, matchSplitToGame } from "./splits";
 import type { FavoritePlayer, FavoriteTeam, Favorites, Game, InsightCard, LeagueId } from "./types";
@@ -102,11 +103,16 @@ async function cardsForGame(game: Game, reason: string): Promise<InsightCard[]> 
 async function cardsForPlayer(player: FavoritePlayer): Promise<InsightCard[]> {
   const reason = `★ ${player.name}`;
   const cards: InsightCard[] = [];
-  const market = LEAGUE_MAP[player.league].propMarkets[0];
   try {
+    const playerId = player.id && !player.id.startsWith("name:") ? player.id : await findPlayerId(player.league, player.name);
+    const position = playerId ? await getPlayerPosition(player.league, playerId).catch(() => null) : null;
+    const logForRole = playerId ? await getPlayerGameLog(player.league, playerId).catch(() => null) : null;
+    const role = resolveRole(player.league, position, logForRole?.games ?? []);
+    const chosen = choosePlayerStat(player.league, role, "", logForRole?.games ?? []);
+    const markets = LEAGUE_MAP[player.league].propMarkets.filter((item) => statAllowed(role, item.stat));
+    const market = markets.find((item) => item.stat === chosen.stat) ?? markets[0] ?? LEAGUE_MAP[player.league].propMarkets[0];
     const props = await getProps(player.league, market.key);
     const row = props.rows.find((item) => normalizeName(item.playerName) === normalizeName(player.name));
-    const playerId = player.id && !player.id.startsWith("name:") ? player.id : await findPlayerId(player.league, player.name);
     if (!playerId) {
       if (row) {
         cards.push({
@@ -122,9 +128,9 @@ async function cardsForPlayer(player: FavoritePlayer): Promise<InsightCard[]> {
       }
       return cards;
     }
-    const log = await getPlayerGameLog(player.league, playerId);
+    const log = logForRole ?? (await getPlayerGameLog(player.league, playerId));
     const line = row?.over.line ?? row?.under.line ?? null;
-    const stat = row ? MARKET_STAT[row.market] ?? MARKET_STAT[market.key] ?? market.stat : market.stat;
+    const stat = row ? MARKET_STAT[row.market] ?? MARKET_STAT[market.key] ?? market.stat : chosen.stat;
     if (line != null) {
       const rates = computeHitRates(log.games, stat, line, "over");
       cards.push({
