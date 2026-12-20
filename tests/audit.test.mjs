@@ -13,6 +13,9 @@ import { mergeAskAnswers } from "../src/lib/search-engine.ts";
 import { compareProjections } from "../src/lib/breakdown-adjust.ts";
 import { marketMatchesFilter, propHitBadge, sortPropRows } from "../src/lib/prop-board.ts";
 import { positionMatchesFilter } from "../src/lib/player-stats.ts";
+import { filterAvailablePropRows, injuryBlocksPick, injuryForPlayer } from "../src/lib/model/injuries.ts";
+import { scorePropModel } from "../src/lib/model/evaluate.ts";
+import { rankInsightPicks } from "../src/lib/insight-ranks.ts";
 
 function row(eventId, date, teamScore, oppScore, oppId, oppAbbr) {
   return { eventId, date, teamScore, oppScore, home: false, neutral: false, oppId, oppAbbr };
@@ -745,4 +748,133 @@ test("prop sorts keep missing model and null hit rates behind every real percent
   assert.equal(rates.l20.label, "Last 20 (14)");
   assert.equal(rates.season.label, "Season (14)");
   assert.equal(rates.h2h.label, "H2H (1)");
+});
+
+test("Out and Injured Reserve players stay off projected props and model picks", () => {
+  const injuries = [
+    { name: "Jeremiyah Love", status: "Injured Reserve", teamAbbr: "ARI", playerId: "4870808", position: "RB" },
+    { name: "J. Love", status: "Out", teamAbbr: "ARI", position: "RB" },
+    { name: "Active Back", status: "Questionable", teamAbbr: "ARI", playerId: "2", position: "RB" },
+  ];
+  assert.equal(injuryBlocksPick(injuryForPlayer({ name: "Jeremiyah Love", playerId: "4870808", teamAbbr: "ARI" }, injuries)), true);
+  assert.equal(injuryBlocksPick(injuryForPlayer({ name: "Jeremiyah Love", teamAbbr: "ARI" }, [{ name: "J. Love", status: "IR", teamAbbr: "ARI" }])), true);
+  assert.equal(injuryBlocksPick(injuryForPlayer({ name: "Active Back", playerId: "2", teamAbbr: "ARI" }, injuries)), false);
+
+  const rows = filterAvailablePropRows(
+    [
+      { playerName: "Jeremiyah Love", espnPlayerId: "4870808", teamHint: "ARI", marketKey: "touchdowns" },
+      { playerName: "Active Back", espnPlayerId: "2", teamHint: "ARI", marketKey: "rushing-yards" },
+    ],
+    injuries,
+  );
+  assert.deepEqual(rows.map((row) => row.playerName), ["Active Back"]);
+
+  const games = Array.from({ length: 6 }, (_, index) => ({
+    eventId: `g${index}`,
+    date: `2026-10-${String(index + 1).padStart(2, "0")}`,
+    opponent: "Bears",
+    opponentAbbr: "CHI",
+    atVs: "vs",
+    home: true,
+    stats: { rushingAttempts: 16, rushingYards: 70 },
+  }));
+  const game = {
+    id: "nyj-ari",
+    league: "nfl",
+    name: "NYJ @ ARI",
+    shortName: "NYJ @ ARI",
+    startUtc: "2026-12-20T21:00:00Z",
+    status: "Scheduled",
+    statusState: "pre",
+    statusDetail: "Scheduled",
+    completed: false,
+    home: { id: "22", abbr: "ARI", name: "Cardinals", shortName: "Cardinals" },
+    away: { id: "20", abbr: "NYJ", name: "Jets", shortName: "Jets" },
+    provenance: { kind: "LIVE", source: "test" },
+  };
+  const blocked = scorePropModel({
+    league: "nfl",
+    games,
+    values: games.map((entry) => entry.stats.rushingYards),
+    marketKey: "rushing-yards",
+    line: 54.5,
+    side: "over",
+    empiricalPct: 50,
+    playerName: "Jeremiyah Love",
+    playerId: "4870808",
+    teamHint: "ARI",
+    game,
+    injuries,
+    opponentAllowed: 110,
+    leagueAvgAllowed: 110,
+    memoKey: "love-ir",
+    sideOdds: -115,
+  });
+  const open = scorePropModel({
+    league: "nfl",
+    games,
+    values: games.map((entry) => entry.stats.rushingYards),
+    marketKey: "rushing-yards",
+    line: 54.5,
+    side: "over",
+    empiricalPct: 50,
+    playerName: "Active Back",
+    playerId: "2",
+    teamHint: "ARI",
+    game,
+    injuries,
+    opponentAllowed: 110,
+    leagueAvgAllowed: 110,
+    memoKey: "active-back",
+    sideOdds: -115,
+  });
+  assert.equal(blocked.blocked, true);
+  assert.equal(open.blocked, false);
+
+  const ranked = rankInsightPicks([
+    {
+      id: "love-ir",
+      league: "nfl",
+      eventId: "nyj-ari",
+      matchup: "NYJ @ ARI",
+      kind: "prop",
+      basis: "player-log",
+      selection: "Jeremiyah Love Anytime TD",
+      label: "Jeremiyah Love Anytime TD",
+      line: 0.5,
+      odds: 135,
+      side: "over",
+      homeAbbr: "ARI",
+      awayAbbr: "NYJ",
+      hitRate: { hits: 3, total: 6, pct: 50, window: "Season" },
+      compositeScore: 70,
+      projection: { mean: 0.5, median: 0.5, p10: 0, p90: 1, hitProbability: 40.5, sample: 6 },
+      availability: "Jeremiyah Love is listed Injured Reserve, so this pick is withheld.",
+      why: "",
+      provenance: [],
+    },
+    {
+      id: "active-rb",
+      league: "nfl",
+      eventId: "nyj-ari",
+      matchup: "NYJ @ ARI",
+      kind: "prop",
+      basis: "player-log",
+      selection: "Active Back Over 54.5 rushing yards",
+      label: "Active Back Over 54.5 rushing yards",
+      line: 54.5,
+      odds: -115,
+      side: "over",
+      homeAbbr: "ARI",
+      awayAbbr: "NYJ",
+      hitRate: { hits: 4, total: 6, pct: 67, window: "Last 10" },
+      compositeScore: 60,
+      projection: { mean: 62, median: 60, p10: 40, p90: 90, hitProbability: 58, sample: 6 },
+      availability: "Availability looks clear on the ESPN injury report.",
+      why: "",
+      provenance: [],
+    },
+  ]);
+  assert.deepEqual(ranked.spotlight.map((pick) => pick.id), ["active-rb"]);
+  assert.equal(ranked.valuePlays.some((pick) => pick.id === "love-ir"), false);
 });

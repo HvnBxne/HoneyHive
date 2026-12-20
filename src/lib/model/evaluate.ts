@@ -18,7 +18,7 @@ import {
   availabilityConfidence,
   availabilityNote,
   injuryBlocksPick,
-  injuryFor,
+  injuryForPlayer,
   keyPlayerUnavailable,
   teamInjuryFlags,
   type InjuryFlag,
@@ -256,7 +256,7 @@ export function scoreTeamValues(input: {
 }
 
 function teammateOutCount(playerName: string, injuries: InjuryFlag[], teamHint?: string) {
-  const flag = injuryFor(playerName, injuries);
+  const flag = injuryForPlayer({ name: playerName, teamAbbr: teamHint }, injuries);
   const abbr = flag?.teamAbbr || teamHint || "";
   const name = flag?.team || "";
   const flags = abbr || name ? teamInjuryFlags(injuries, abbr, name) : [];
@@ -281,6 +281,7 @@ export function scorePropModel(input: {
   sideOdds?: number | null;
   otherOdds?: number | null;
   teamHint?: string;
+  playerId?: string | null;
   usageFactor?: number | null;
 }): { blocked: boolean; view: PropModelView; projection: PickProjection | null; sharpNotes: string[] } {
   const passingMarket =
@@ -309,7 +310,7 @@ export function scorePropModel(input: {
   const eligibility = roleReason
     ? { ok: false, role: "QB" as const, workload: null, reason: roleReason }
     : checkEligibility(input.league, modelGames, input.marketKey);
-  const flag = injuryFor(input.playerName, input.injuries);
+  const flag = injuryForPlayer({ name: input.playerName, playerId: input.playerId, teamAbbr: input.teamHint }, input.injuries);
   const blocked = !eligibility.ok || injuryBlocksPick(flag);
   const seasonValues = modelValues.filter((value) => Number.isFinite(value));
   const recent = windowValues(seasonValues);

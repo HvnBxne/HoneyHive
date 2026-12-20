@@ -28,6 +28,7 @@ export type PropEvalContext = {
   leagueAvgAllowed: number;
   opponentAbbr?: string;
   teamHint?: string;
+  playerId?: string | null;
   usageFactor?: number | null;
   otherOdds?: number | null;
   pairedCapturedAt?: string | null;
@@ -116,6 +117,7 @@ export function evaluateOffer(offer: Offer | null, context: PropEvalContext): Ev
     sideOdds: offer.odds,
     otherOdds: context.otherOdds ?? null,
     teamHint: context.teamHint,
+    playerId: context.playerId,
     usageFactor: context.usageFactor,
   });
   const reference = scored.view.marketReference ?? "none";
@@ -167,6 +169,7 @@ export function evaluateResearchLine(context: PropEvalContext, side: Side, line:
     sideOdds: null,
     otherOdds: null,
     teamHint: context.teamHint,
+    playerId: context.playerId,
     usageFactor: context.usageFactor,
   });
   if (!scored.view.eligible) {

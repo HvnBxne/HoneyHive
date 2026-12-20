@@ -8,6 +8,7 @@ import {
   parseLine,
 } from "./http";
 import { normalizeTeamAbbr } from "./hit-rates";
+import { unavailableStatus, type InjuryFlag } from "./model/injuries";
 import type {
   Game,
   GameLogEntry,
@@ -464,23 +465,41 @@ type RosterAthlete = {
   id?: string;
   displayName?: string;
   position?: { abbreviation?: string };
+  status?: { name?: string; type?: string; abbreviation?: string };
+  injuries?: { status?: string }[];
+  group?: string;
 };
 
-export async function getLeaguePlayerIndex(league: LeagueId) {
+function rosterUnavailableStatus(athlete: RosterAthlete) {
+  const injury = athlete.injuries?.find((item) => item.status)?.status;
+  if (athlete.group === "injuredReserveOrOut") return injury && unavailableStatus(injury) ? injury : "Injured Reserve";
+  if (athlete.group === "suspended") return "Suspended";
+  if (injury && unavailableStatus(injury)) return injury;
+  const status = athlete.status?.abbreviation || athlete.status?.name || athlete.status?.type || "";
+  if (unavailableStatus(status)) return status;
+  return null;
+}
+
+async function loadLeagueRoster(league: LeagueId) {
   const meta = LEAGUE_MAP[league];
-  return cached(`espn:positions:${league}`, TEAM_TTL, async () => {
+  return cached(`espn:roster-index:${league}`, TEAM_TTL, async () => {
     const teams = league === "ncaaf" ? (await getScoreboard("ncaaf")).games.flatMap((game) => [game.home, game.away]) : await getTeams(league);
     const unique = [...new Map(teams.map((team) => [team.id, team])).values()].filter((team) => team.id);
     const index: Record<string, { id: string; position: string; team: string }> = {};
+    const injuries: InjuryFlag[] = [];
     for (let i = 0; i < unique.length; i += 8) {
       const chunk = unique.slice(i, i + 8);
       const rosters = await Promise.all(
         chunk.map(async (team) => {
           try {
-            const data = await fetchJson<{ athletes?: (RosterAthlete & { items?: RosterAthlete[] })[] }>(
+            const data = await fetchJson<{ athletes?: (RosterAthlete & { items?: RosterAthlete[]; position?: string | { abbreviation?: string } })[] }>(
               `https://site.api.espn.com/apis/site/v2/sports/${meta.espnSport}/${meta.espnLeague}/teams/${team.id}/roster`,
             );
-            const athletes = (data.athletes ?? []).flatMap((group) => group.items ?? (group.displayName ? [group] : []));
+            const athletes = (data.athletes ?? []).flatMap((group) => {
+              const groupName = typeof group.position === "string" ? group.position : undefined;
+              const items = group.items ?? (group.displayName ? [group] : []);
+              return items.map((athlete) => ({ ...athlete, group: groupName }));
+            });
             return { team, athletes };
           } catch {
             return { team, athletes: [] as RosterAthlete[] };
@@ -491,13 +510,30 @@ export async function getLeaguePlayerIndex(league: LeagueId) {
         for (const athlete of roster.athletes) {
           const name = normalizeName(athlete.displayName ?? "");
           const position = athlete.position?.abbreviation;
-          if (!name || !position) continue;
-          index[name] = { id: String(athlete.id ?? ""), position, team: roster.team.abbr };
+          if (name && position) index[name] = { id: String(athlete.id ?? ""), position, team: roster.team.abbr };
+          const status = rosterUnavailableStatus(athlete);
+          if (!status || !athlete.displayName) continue;
+          injuries.push({
+            name: athlete.displayName,
+            status,
+            team: roster.team.name,
+            teamAbbr: roster.team.abbr,
+            position,
+            playerId: athlete.id ? String(athlete.id) : undefined,
+          });
         }
       }
     }
-    return index;
+    return { index, injuries };
   });
+}
+
+export async function getLeaguePlayerIndex(league: LeagueId) {
+  return (await loadLeagueRoster(league)).index;
+}
+
+export async function getLeagueRosterInjuries(league: LeagueId) {
+  return (await loadLeagueRoster(league)).injuries;
 }
 
 export async function getPlayerPosition(league: LeagueId, athleteId: string): Promise<string | null> {

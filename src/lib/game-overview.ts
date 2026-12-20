@@ -3,6 +3,7 @@ import { resolveHeadshot } from "./headshots";
 import { cached, nowIso } from "./http";
 import { statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor, type StatyxSlate } from "./statyx";
 import { noVigPair } from "./odds";
+import { filterAvailablePropRows } from "./model/injuries";
 import { findGameFromMatchup } from "./pick-legs";
 import { looksLikeAltPropLine, shortPropMarket, signedLine } from "./pick-label";
 import { attachIndexQuotes, buildQuoteIndex, compactDigest, PROP_MODEL_VERSION } from "./prop-quotes";
@@ -502,6 +503,7 @@ function propPick(
       leagueAvgAllowed: dvpLeague ?? leagueAvg,
       opponentAbbr: opponentAbbr || undefined,
       teamHint: row.teamHint ?? undefined,
+      playerId: playerId ?? row.espnPlayerId,
       usageFactor,
       snapshotId: index?.snapshotId,
       modelVersion: PROP_MODEL_VERSION,
@@ -627,7 +629,10 @@ async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Pro
   const quoteIndex = buildQuoteIndex(identified, { games: slate, snapshotAt: leagueContext.dataCutoff });
   const indexedProps = attachIndexQuotes(identified, quoteIndex);
   const visibleProps = propsForBook(indexedProps, bookId);
-  const matchedProps = visibleProps.filter((row) => slate.some((game) => findGameFromMatchup([game], row.matchup)));
+  const matchedProps = filterAvailablePropRows(
+    visibleProps.filter((row) => slate.some((game) => findGameFromMatchup([game], row.matchup))),
+    mergedInjuries,
+  );
   const uniqueIds = [...new Set(playerIds.map(([, id]) => id).filter((id): id is string => Boolean(id)))];
   const logs = await mapPool(uniqueIds, 6, async (id) => [id, await getPlayerGameLog(league, id).catch(() => null)] as const);
   const logById = new Map(logs);

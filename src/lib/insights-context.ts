@@ -4,6 +4,7 @@ import { getBoardWithLines } from "./lines";
 import { fallbackAllowed, getLeagueInjuries, leagueAverageAllowed } from "./model";
 import { getProps, uniquePropRows } from "./props";
 import { LEAGUE_MAP } from "./leagues";
+import { getLeagueRosterInjuries } from "./espn";
 import { getStatyxSlate, mergeStatyxInjuries, type StatyxSlate } from "./statyx";
 import { loadSnapshot, snapshotLeague } from "./snapshot";
 import { getTeamSeasonResults, mapPool, type TeamResult } from "./team-results";
@@ -67,12 +68,13 @@ export async function buildInsightsLeagueContext(league: LeagueId, bookId: Prefe
     })
     .slice(0, 12);
 
-  const [props, injuries, statyx] = await Promise.all([
+  const [props, injuries, rosterInjuries, statyx] = await Promise.all([
     propsForLeague(league, saved?.props ?? []).catch(() => saved?.props ?? []),
     getLeagueInjuries(league).catch(() => []),
+    getLeagueRosterInjuries(league).catch(() => []),
     getStatyxSlate(league),
   ]);
-  const mergedInjuries = mergeStatyxInjuries(injuries, statyx.injuries);
+  const mergedInjuries = mergeStatyxInjuries(mergeStatyxInjuries(injuries, rosterInjuries), statyx.injuries);
   const teamIds = [...new Set(slate.flatMap((game) => [game.away.id, game.home.id]).filter(Boolean))];
   const resultRows = await mapPool(teamIds, 8, async (teamId) => [teamId, await getTeamSeasonResults(league, teamId).catch(() => [])] as const);
   const seasonResults = new Map(resultRows);

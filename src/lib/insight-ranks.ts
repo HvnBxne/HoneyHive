@@ -19,7 +19,7 @@ function validOdds(odds: number | null | undefined): odds is number {
 }
 
 function blockedPick(pick: OverviewPick) {
-  return /(?:^|\b)(out|injured reserve|inactive|blocked|suspended)\b/i.test(pick.availability ?? "");
+  return /(?:^|\b)(out|ir|injured reserve|pup|nfi|inactive|blocked|suspended|doubtful)\b/i.test(pick.availability ?? "");
 }
 
 function marketKey(pick: OverviewPick) {

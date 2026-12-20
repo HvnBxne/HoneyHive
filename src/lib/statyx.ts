@@ -1,6 +1,6 @@
 import { cached, normalizeName } from "./http";
 import { formatBookName } from "./sportsbooks";
-import type { InjuryFlag } from "./model/injuries";
+import { unavailableStatus, type InjuryFlag } from "./model/injuries";
 import type { Game, LeagueId, PropRow } from "./types";
 
 const BASE = "https://api.statyx.io/v1";
@@ -194,6 +194,7 @@ function injuryRows(league: LeagueId, rows: Row[]): InjuryFlag[] {
       status,
       teamAbbr: text(row.team_abbreviation) || undefined,
       position: text(row.position) || undefined,
+      playerId: text(row.espn_id) || text(row.player_id) || text(row.athlete_id) || undefined,
     });
   }
   return flags;
@@ -412,20 +413,27 @@ export async function getStatyxSlate(league: LeagueId): Promise<StatyxSlate> {
 export function mergeStatyxInjuries(base: InjuryFlag[], extra: InjuryFlag[]) {
   if (!extra.length) return base;
   const merged = base.map((flag) => ({ ...flag }));
-  const index = new Map(merged.map((flag, i) => [normalizeName(flag.name), i]));
+  const index = new Map<string, number>();
+  const remember = (flag: InjuryFlag, at: number) => {
+    if (flag.playerId) index.set(`id:${flag.playerId}`, at);
+    index.set(`name:${normalizeName(flag.name)}`, at);
+  };
+  merged.forEach((flag, i) => remember(flag, i));
   for (const flag of extra) {
-    const key = normalizeName(flag.name);
-    const at = index.get(key);
+    const at = (flag.playerId ? index.get(`id:${flag.playerId}`) : undefined) ?? index.get(`name:${normalizeName(flag.name)}`);
     if (at == null) {
-      index.set(key, merged.length);
+      remember(flag, merged.length);
       merged.push(flag);
       continue;
     }
+    const current = merged[at].status;
+    const incoming = flag.status || current;
     merged[at] = {
       ...merged[at],
-      status: flag.status || merged[at].status,
+      status: unavailableStatus(current) && !unavailableStatus(incoming) ? current : incoming,
       position: merged[at].position || flag.position,
       teamAbbr: merged[at].teamAbbr || flag.teamAbbr,
+      playerId: merged[at].playerId || flag.playerId,
     };
   }
   return merged;

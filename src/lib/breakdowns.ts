@@ -13,7 +13,7 @@ import { totalSentence } from "./nfl-display";
 import { compactDigest } from "./prop-quotes";
 import { buildInsightsLeagueContext } from "./insights-context";
 import type { PreferredBookId } from "./sportsbooks";
-import { getLeagueInjuries, teamInjuryFlags, type InjuryFlag } from "./model/injuries";
+import { filterAvailablePropRows, getLeagueInjuries, teamInjuryFlags, type InjuryFlag } from "./model/injuries";
 import { noVigPair } from "./odds";
 import { pairedOtherOdds } from "./prop-quotes";
 import { findGameFromMatchup } from "./pick-legs";
@@ -515,8 +515,11 @@ function selectPropRows(rows: PropRow[]) {
   return mixed.slice(0, 8);
 }
 
-function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>, avgs: { pace: number | null; passRate: number | null; pointsAgainst: number | null }, players: Record<string, { id: string; position: string; team: string }>, statyx?: StatyxSlate) {
-  const matched = rows.filter((row) => row.gameState !== "post" && findGameFromMatchup([game], row.matchup));
+function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>, avgs: { pace: number | null; passRate: number | null; pointsAgainst: number | null }, players: Record<string, { id: string; position: string; team: string }>, statyx: StatyxSlate | undefined, injuries: InjuryFlag[]) {
+  const matched = filterAvailablePropRows(
+    rows.filter((row) => row.gameState !== "post" && findGameFromMatchup([game], row.matchup)),
+    injuries,
+  );
   const picked: BreakdownProp[] = [];
   for (const row of selectPropRows(matched)) {
     const anytime = anytimeProp(row);
@@ -901,7 +904,7 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
         { label: `${game.away.abbr} pass defense`, query: `${game.away.name} passing yards allowed this season` },
         { label: `${game.home.abbr} pass defense`, query: `${game.home.name} passing yards allowed this season` },
       ],
-      props: buildProps(game, props.rows, shapes, avgs, players, statyx),
+      props: buildProps(game, props.rows, shapes, avgs, players, statyx, mergedInjuries),
       context: {
         modelName: "HoneyHive Breakdowns",
         modelVersion: "breakdowns-v1",

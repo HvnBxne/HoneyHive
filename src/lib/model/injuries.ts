@@ -8,10 +8,29 @@ export type InjuryFlag = {
   team?: string;
   teamAbbr?: string;
   position?: string;
+  playerId?: string;
 };
 
+export function unavailableStatus(status: string) {
+  const text = status.trim();
+  if (!text) return false;
+  if (/^(ir|pup|nfi)$/i.test(text)) return true;
+  return /\b(out|ir|injured reserve|pup|nfi|physically unable to perform|non[- ]football injury|non[- ]football illness|suspended|suspension|inactive|doubtful)\b/i.test(text);
+}
+
 function unavailable(status: string) {
-  return /out|doubtful|injured reserve|suspension/i.test(status);
+  return unavailableStatus(status);
+}
+
+function initialLast(name: string) {
+  const parts = normalizeName(name).split(" ").filter(Boolean);
+  if (parts.length < 2) return "";
+  return `${parts[0][0]} ${parts[parts.length - 1]}`;
+}
+
+function sameTeam(flag: InjuryFlag, teamAbbr?: string | null) {
+  if (!teamAbbr || !flag.teamAbbr) return true;
+  return flag.teamAbbr.toUpperCase() === teamAbbr.toUpperCase();
 }
 
 export async function getLeagueInjuries(league: LeagueId): Promise<InjuryFlag[]> {
@@ -23,6 +42,7 @@ export async function getLeagueInjuries(league: LeagueId): Promise<InjuryFlag[]>
         injuries?: {
           status?: string;
           athlete?: {
+            id?: string;
             displayName?: string;
             position?: { abbreviation?: string };
             team?: { abbreviation?: string; displayName?: string };
@@ -41,6 +61,7 @@ export async function getLeagueInjuries(league: LeagueId): Promise<InjuryFlag[]>
           team: item.athlete?.team?.displayName ?? team.displayName,
           teamAbbr: item.athlete?.team?.abbreviation,
           position: item.athlete?.position?.abbreviation,
+          playerId: item.athlete?.id ? String(item.athlete.id) : undefined,
         });
       }
     }
@@ -48,9 +69,35 @@ export async function getLeagueInjuries(league: LeagueId): Promise<InjuryFlag[]>
   });
 }
 
+export function injuryForPlayer(
+  player: { name: string; playerId?: string | null; teamAbbr?: string | null },
+  injuries: InjuryFlag[],
+) {
+  if (player.playerId) {
+    const byId = injuries.find((item) => item.playerId && item.playerId === player.playerId);
+    if (byId) return byId;
+  }
+  const target = normalizeName(player.name);
+  const exact = injuries.find((item) => normalizeName(item.name) === target && sameTeam(item, player.teamAbbr));
+  if (exact) return exact;
+  const initial = initialLast(player.name);
+  if (initial && player.teamAbbr) {
+    const fuzzy = injuries.find((item) => sameTeam(item, player.teamAbbr) && initialLast(item.name) === initial);
+    if (fuzzy) return fuzzy;
+  }
+  if (!player.teamAbbr) return injuries.find((item) => normalizeName(item.name) === target) ?? null;
+  return null;
+}
+
 export function injuryFor(name: string, injuries: InjuryFlag[]) {
-  const target = normalizeName(name);
-  return injuries.find((item) => normalizeName(item.name) === target) ?? null;
+  return injuryForPlayer({ name }, injuries);
+}
+
+export function filterAvailablePropRows<T extends { playerName: string; espnPlayerId?: string; teamHint?: string | null }>(
+  rows: T[],
+  injuries: InjuryFlag[],
+) {
+  return rows.filter((row) => !injuryBlocksPick(injuryForPlayer({ name: row.playerName, playerId: row.espnPlayerId, teamAbbr: row.teamHint }, injuries)));
 }
 
 export function injuryBlocksPick(flag: InjuryFlag | null) {

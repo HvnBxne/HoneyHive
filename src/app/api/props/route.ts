@@ -1,10 +1,11 @@
 import { NextRequest } from "next/server";
 import { jsonError, jsonOk } from "@/lib/api-response";
-import { findPlayerId, getLeaguePlayerIndex, getPlayerGameLog } from "@/lib/espn";
+import { findPlayerId, getLeaguePlayerIndex, getLeagueRosterInjuries, getPlayerGameLog } from "@/lib/espn";
 import { normalizeTeamAbbr } from "@/lib/hit-rates";
 import { LEAGUE_MAP, parseLeague } from "@/lib/leagues";
 import { getBoardWithLines } from "@/lib/lines";
 import { fallbackAllowed, getLeagueInjuries } from "@/lib/model";
+import { filterAvailablePropRows } from "@/lib/model/injuries";
 import { getStatyxSlate, mergeStatyxInjuries, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "@/lib/statyx";
 import { findGameFromMatchup } from "@/lib/pick-legs";
 import { attachIndexQuotes, buildQuoteIndex, canonicalEventId, PROP_MODEL_VERSION } from "@/lib/prop-quotes";
@@ -86,6 +87,13 @@ export async function GET(request: NextRequest) {
       const game = games.find((item) => item.id === eventId);
       if (game) rows = rows.filter((row) => Boolean(findGameFromMatchup([game], row.matchup)));
     }
+    const [injuries, rosterInjuries, statyx] = await Promise.all([
+      getLeagueInjuries(league).catch(() => []),
+      getLeagueRosterInjuries(league).catch(() => []),
+      getStatyxSlate(league),
+    ]);
+    const mergedInjuries = mergeStatyxInjuries(mergeStatyxInjuries(injuries, rosterInjuries), statyx.injuries);
+    rows = filterAvailablePropRows(rows, mergedInjuries);
     const enriched: (PropRow & {
       hitRates?: HitRates | null;
       espnPlayerId?: string;
@@ -94,11 +102,6 @@ export async function GET(request: NextRequest) {
       sides?: Sides;
     })[] = [];
     if (enrich) {
-      const [injuries, statyx] = await Promise.all([
-        getLeagueInjuries(league).catch(() => []),
-        getStatyxSlate(league),
-      ]);
-      const mergedInjuries = mergeStatyxInjuries(injuries, statyx.injuries);
       const logs = new Map<string, GameLogEntry[]>();
       const mapped = await mapPool(rows, 8, async (row) => {
         try {
@@ -153,6 +156,7 @@ export async function GET(request: NextRequest) {
               leagueAvgAllowed: dvpLeague ?? fallbackAllowed(league),
               opponentAbbr: oppAbbr ? normalizeTeamAbbr(oppAbbr) : undefined,
               teamHint: row.teamHint ?? undefined,
+              playerId,
               usageFactor: statyxUsageFactor(statyx, row.playerName, row.marketKey),
               snapshotId: index.snapshotId,
               modelVersion: PROP_MODEL_VERSION,
