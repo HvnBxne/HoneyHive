@@ -6,6 +6,7 @@ import { LEAGUE_MAP, MARKET_STAT, parseLeague } from "@/lib/leagues";
 import { fallbackAllowed, getLeagueInjuries, scorePropModel } from "@/lib/model";
 import { findGameFromMatchup } from "@/lib/pick-legs";
 import { getProps } from "@/lib/props";
+import { filterPropForBook, parseBookParam } from "@/lib/sportsbooks";
 import { median } from "@/lib/http";
 import type { Game } from "@/lib/types";
 
@@ -21,6 +22,7 @@ export async function GET(request: NextRequest) {
   const lineParam = request.nextUrl.searchParams.get("line");
   const season = request.nextUrl.searchParams.get("season") ?? undefined;
   if (!id) return jsonError({ error: "Missing player id" }, 400);
+  const book = parseBookParam(request.nextUrl.searchParams.get("book"));
   try {
     const log = await getPlayerGameLog(league, id, season);
     const defaultStat = statParam || LEAGUE_MAP[league].propMarkets[0].stat;
@@ -30,9 +32,10 @@ export async function GET(request: NextRequest) {
       for (const market of LEAGUE_MAP[league].propMarkets) {
         const props = await getProps(league, market.key);
         const match = props.rows.find((r) => r.playerName.toLowerCase() === name.toLowerCase());
-        if (match) {
-          liveProp = match;
-          if (liveLine == null) liveLine = match.over.line ?? match.under.line;
+        const filtered = match ? filterPropForBook(match, book) : null;
+        if (filtered) {
+          liveProp = filtered;
+          if (liveLine == null) liveLine = filtered.over.line ?? filtered.under.line;
           break;
         }
       }
@@ -88,7 +91,7 @@ export async function GET(request: NextRequest) {
         : null;
     return jsonOk(
       {
-        player: { ...log.player, name: name || log.player.name, logo: teamRef?.logo, color: teamRef?.color },
+        player: { ...log.player, name: name || log.player.name, logo: teamRef?.logo, color: teamRef?.color, headshot: log.player.headshot },
         games: log.games,
         labels: log.labels,
         names: log.names,

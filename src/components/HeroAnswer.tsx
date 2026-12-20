@@ -1,5 +1,9 @@
+"use client";
+
+import { useState } from "react";
 import { LineSourceBadge, ProvenanceBadge } from "./Badges";
 import type { AskAnswer } from "@/lib/ask-types";
+import { playerInitials } from "@/lib/headshots";
 
 function highlight(text: string) {
   const parts = text.split(/(\d+(?:\.\d+)?)/g);
@@ -16,15 +20,23 @@ function highlight(text: string) {
 
 export function HeroAnswer({ answer }: { answer: AskAnswer }) {
   const color = answer.emblem?.color ? `#${answer.emblem.color.replace("#", "")}` : "#3a2a08";
+  const [failed, setFailed] = useState(false);
+  const src = answer.emblem?.image || answer.emblem?.logo;
+  const playerPhoto = Boolean(answer.emblem?.image);
   return (
     <section className="overflow-hidden rounded-3xl border border-white/10" style={{ background: `linear-gradient(135deg, ${color}cc, #17191e 72%)` }}>
       <div className="flex items-start gap-3 p-4 sm:p-5">
-        {answer.emblem?.image || answer.emblem?.logo ? (
+        {src && !failed ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={answer.emblem.image || answer.emblem.logo} alt="" className="h-12 w-12 shrink-0 rounded-full bg-black/20 object-contain" />
+          <img
+            src={src}
+            alt=""
+            className={`h-12 w-12 shrink-0 rounded-full bg-black/20 ${playerPhoto ? "object-cover object-top" : "object-contain"}`}
+            onError={() => setFailed(true)}
+          />
         ) : (
           <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black/25 text-xs font-bold">
-            {(answer.emblem?.name || answer.league).slice(0, 3).toUpperCase()}
+            {playerPhoto ? playerInitials(answer.emblem?.name) : (answer.emblem?.name || answer.league).slice(0, 3).toUpperCase()}
           </span>
         )}
         <div className="min-w-0">

@@ -1,4 +1,6 @@
+import { applyPreferredBookToGames } from "./book-lines";
 import { findPlayerId, getPlayerGameLog } from "./espn";
+import { resolveHeadshot } from "./headshots";
 import { computeHitRates, valuesFor } from "./hit-rates";
 import { cached, nowIso } from "./http";
 import { LEAGUE_MAP, MARKET_STAT } from "./leagues";
@@ -9,6 +11,7 @@ import { looksLikeAltPropLine, shortPropMarket, signedLine } from "./pick-label"
 import { getProps } from "./props";
 import { loadSnapshot, snapshotLeague } from "./snapshot";
 import { getSplits, matchSplitToGame } from "./splits";
+import { filterPropForBook, type PreferredBookId } from "./sportsbooks";
 import { getRecentTeamResults, mapPool, type TeamResult } from "./team-results";
 import {
   buildTrackRecord,
@@ -408,6 +411,7 @@ function propPick(
   leagueAvg: number,
   awayAllowed: number | null,
   homeAllowed: number | null,
+  playerId?: string | null,
 ): OverviewPick | null {
   const overLine = row.over.line;
   const underLine = row.under.line;
@@ -475,6 +479,8 @@ function propPick(
           odds: row.over.odds,
           side: "over",
           playerName: row.playerName,
+          playerId: playerId ?? row.espnPlayerId,
+          headshot: row.headshot ?? resolveHeadshot(game.league, { playerId: playerId ?? row.espnPlayerId }),
           statType: stat,
           hitRate: { hits: overWindow.hits, total: overWindow.total, pct: overWindow.pct, window: overLabel },
           compositeScore: overModel.view.compositeScore,
@@ -503,6 +509,8 @@ function propPick(
           odds: row.under.odds,
           side: "under",
           playerName: row.playerName,
+          playerId: playerId ?? row.espnPlayerId,
+          headshot: row.headshot ?? resolveHeadshot(game.league, { playerId: playerId ?? row.espnPlayerId }),
           statType: stat,
           hitRate: { hits: underWindow.hits, total: underWindow.total, pct: underWindow.pct, window: underLabel },
           compositeScore: underModel.view.compositeScore,
@@ -531,13 +539,18 @@ async function propsForLeague(league: LeagueId, snapshotProps: PropRow[]) {
   return live.length ? live : snapshotProps;
 }
 
+function propsForBook(rows: PropRow[], bookId: PreferredBookId) {
+  if (bookId === "all") return rows;
+  return rows.map((row) => filterPropForBook(row, bookId)).filter((row): row is PropRow => Boolean(row));
+}
+
 type LeagueOverview = {
   cards: GameOverviewCard[];
   leftovers: OverviewPick[];
   results: Map<string, TeamResult[]>;
 };
 
-async function overviewForLeague(league: LeagueId): Promise<LeagueOverview> {
+async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Promise<LeagueOverview> {
   const snapshot = await loadSnapshot();
   const saved = snapshotLeague(snapshot, league);
   let games: Game[] = [];
@@ -549,6 +562,7 @@ async function overviewForLeague(league: LeagueId): Promise<LeagueOverview> {
     games = saved?.games ?? [];
   }
   if (!games.length) games = saved?.games ?? [];
+  games = await applyPreferredBookToGames(league, games, bookId);
   const slate = games
     .filter((game) => game.statusState === "pre" || game.statusState === "in" || game.statusState === "post")
     .sort((a, b) => {
@@ -559,7 +573,7 @@ async function overviewForLeague(league: LeagueId): Promise<LeagueOverview> {
 
   const [splitsPayload, props, injuries] = await Promise.all([
     getSplits(league).catch(() => ({ games: saved?.splits ?? [] })),
-    propsForLeague(league, saved?.props ?? []).catch(() => saved?.props ?? []),
+    propsForLeague(league, saved?.props ?? []).catch(() => saved?.props ?? []).then((rows) => propsForBook(rows, bookId)),
     getLeagueInjuries(league).catch(() => []),
   ]);
   const splits = splitsPayload.games.length ? splitsPayload.games : saved?.splits ?? [];
@@ -590,7 +604,7 @@ async function overviewForLeague(league: LeagueId): Promise<LeagueOverview> {
         const id = idByName.get(row.playerName);
         const log = id ? logById.get(id) : null;
         return log
-          ? propPick(game, row, log, injuries, leagueAvg, pointsAllowed(awayResults), pointsAllowed(homeResults))
+          ? propPick(game, row, log, injuries, leagueAvg, pointsAllowed(awayResults), pointsAllowed(homeResults), id)
           : null;
       })
       .filter((pick): pick is OverviewPick => Boolean(pick));
@@ -619,12 +633,12 @@ function emptyTrackRecord(): TrackRecord {
   };
 }
 
-export async function buildGameOverview(leagueParam: string): Promise<GameOverviewPayload> {
-  const key = `overview:${leagueParam || "all"}`;
+export async function buildGameOverview(leagueParam: string, bookId: PreferredBookId = "all"): Promise<GameOverviewPayload> {
+  const key = `overview:${leagueParam || "all"}:${bookId}`;
   return cached(key, 45_000, async () => {
     const leagues = leagueParam === "all" || !leagueParam ? ACTIVE : ACTIVE.filter((league) => league === leagueParam);
     const groups = await Promise.all(
-      leagues.map((league) => overviewForLeague(league).catch(() => ({ cards: [], leftovers: [], results: new Map() }) as LeagueOverview)),
+      leagues.map((league) => overviewForLeague(league, bookId).catch(() => ({ cards: [], leftovers: [], results: new Map() }) as LeagueOverview)),
     );
     const cards = groups.flatMap((group) => group.cards);
     const shown = new Set(cards.flatMap((card) => card.picks.map((pick) => pick.id)));

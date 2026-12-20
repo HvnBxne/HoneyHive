@@ -6,6 +6,7 @@ import { GameProjectionStrip, ModelStrip } from "./ModelStrip";
 import { LiveBadge } from "./LiveBadge";
 import { TeamScoreboard } from "./TeamScoreboard";
 import { ParlayButton } from "./ParlayButton";
+import { PlayerHeadshot } from "./PlayerHeadshot";
 import { PregameLock } from "./PregameLock";
 import { TermLabel } from "./InfoTip";
 import { formatWhen } from "@/lib/client";
@@ -24,6 +25,8 @@ function pickLeg(pick: OverviewPick) {
     line: pick.line,
     odds: pick.odds,
     playerName: pick.playerName,
+    playerId: pick.playerId,
+    headshot: pick.headshot,
     eventId: pick.eventId,
     side: pick.side,
     statType: pick.statType,
@@ -44,6 +47,9 @@ function PickCard({
   return (
     <div className="rounded-xl bg-surface-2 p-3">
       <div className="flex flex-wrap items-center gap-2">
+        {pick.playerName ? (
+          <PlayerHeadshot name={pick.playerName} league={pick.league} playerId={pick.playerId} headshot={pick.headshot} />
+        ) : null}
         <div className="font-semibold">
           {pick.label} ({formatOdds(pick.odds)})
         </div>

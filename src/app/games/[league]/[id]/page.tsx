@@ -13,7 +13,10 @@ import { LiveBadge } from "@/components/LiveBadge";
 import { TeamScoreboard } from "@/components/TeamScoreboard";
 import { LivePicksBoard } from "@/components/LivePicksPanel";
 import { WatchlistButton } from "@/components/WatchlistButton";
+import { SportsbookFilter } from "@/components/SportsbookFilter";
 import { api, formatWhen } from "@/lib/client";
+import { bookQuery } from "@/lib/sportsbooks";
+import { usePreferredBook } from "@/lib/use-preferred-book";
 import type { Game, LivePicksPayload, SplitGame, SplitSignal } from "@/lib/types";
 
 type Payload = {
@@ -39,22 +42,23 @@ function GameDetailInner() {
   const [liveError, setLiveError] = useState("");
   const [liveRefreshing, setLiveRefreshing] = useState(false);
   const showLive = search.get("live") === "1" || data?.game.statusState === "in";
+  const book = usePreferredBook();
 
   useEffect(() => {
-    api<Payload>(`/api/game?league=${params.league}&id=${params.id}`)
+    api<Payload>(`/api/game?league=${params.league}&id=${params.id}${bookQuery(book)}`)
       .then(setData)
       .catch((err) => setError(err.message));
-  }, [params.league, params.id]);
+  }, [params.league, params.id, book]);
 
   useEffect(() => {
     if (data?.game.statusState !== "in") return;
     const timer = window.setInterval(() => {
-      api<Payload>(`/api/game?league=${params.league}&id=${params.id}`)
+      api<Payload>(`/api/game?league=${params.league}&id=${params.id}${bookQuery(book)}`)
         .then(setData)
         .catch(() => undefined);
     }, 30_000);
     return () => window.clearInterval(timer);
-  }, [data?.game.statusState, params.league, params.id]);
+  }, [data?.game.statusState, params.league, params.id, book]);
 
   useEffect(() => {
     if (!showLive) return;
@@ -96,6 +100,7 @@ function GameDetailInner() {
       <Link href={`/games?league=${game.league}`} className="text-sm text-gold">
         ← Games
       </Link>
+      <SportsbookFilter />
       <div className={`rounded-2xl border bg-surface p-4 ${game.statusState === "in" ? "border-miss/40" : "border-white/5"}`}>
         <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div className="min-w-0 w-full md:flex-1">

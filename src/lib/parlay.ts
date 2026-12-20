@@ -27,6 +27,8 @@ export type ParlayLeg = {
   odds?: number | null;
   href?: string;
   playerName?: string;
+  playerId?: string;
+  headshot?: string;
   eventId?: string;
   side?: string;
   statType?: string;
@@ -234,6 +236,8 @@ export function parlayPickPayload(legs: ParlayLeg[], stake: number, sportsbook?:
       | "parlay",
     matchup: legs.map((leg) => leg.matchup).join(" · "),
     playerName: legs.length === 1 ? legs[0].playerName : undefined,
+    playerId: legs.length === 1 ? legs[0].playerId : undefined,
+    headshot: legs.length === 1 ? legs[0].headshot : undefined,
     selection: legs.length === 1 ? legs[0].selection : `${legs.length}-leg parlay`,
     line: legs.length === 1 ? legs[0].line ?? null : null,
     odds: combined.american,

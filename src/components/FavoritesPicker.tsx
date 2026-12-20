@@ -5,6 +5,7 @@ import { api } from "@/lib/client";
 import { useLoad } from "@/lib/use-load";
 import type { FavoritePlayer, FavoriteTeam, LeagueId, TeamRef } from "@/lib/types";
 import { useAuth } from "./AuthProvider";
+import { PlayerHeadshot } from "./PlayerHeadshot";
 
 const SPORTS: { id: LeagueId; label: string }[] = [
   { id: "ncaaf", label: "NCAAF" },
@@ -147,8 +148,9 @@ export function FavoritesPicker() {
                 key={`${player.league}-${player.id}-${player.name}`}
                 type="button"
                 onClick={() => togglePlayer(player)}
-                className="rounded-full bg-gold px-3 py-1 text-xs font-semibold text-bg"
+                className="inline-flex items-center gap-1.5 rounded-full bg-gold px-3 py-1 text-xs font-semibold text-bg"
               >
+                <PlayerHeadshot name={player.name} league={player.league} playerId={player.id} />
                 ★ {player.name}
               </button>
             ))}
@@ -173,8 +175,9 @@ export function FavoritesPicker() {
                 key={`${player.league}-${player.id}`}
                 type="button"
                 onClick={() => togglePlayer(player)}
-                className={`block w-full rounded-xl px-3 py-2 text-left text-sm ${active ? "bg-gold text-bg" : "bg-surface-2"}`}
+                className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm ${active ? "bg-gold text-bg" : "bg-surface-2"}`}
               >
+                <PlayerHeadshot name={player.name} league={player.league} playerId={player.id} />
                 {active ? "★ " : "☆ "}
                 {player.name}
                 <span className="ml-2 text-xs opacity-70">{player.league.toUpperCase()}</span>

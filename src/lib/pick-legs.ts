@@ -11,6 +11,8 @@ type LegLike = {
   odds?: number | null;
   href?: string;
   playerName?: string;
+  playerId?: string;
+  headshot?: string;
   eventId?: string;
   side?: string;
   statType?: string;
@@ -126,6 +128,8 @@ export function toPickLeg(leg: LegLike): PickLeg {
     side: inferSide(leg),
     line: leg.line ?? null,
     playerName: leg.playerName,
+    playerId: leg.playerId,
+    headshot: leg.headshot,
     statType: leg.statType,
     odds: leg.odds ?? null,
     selection: leg.selection,

@@ -14,12 +14,16 @@ import { TermLabel } from "@/components/InfoTip";
 import { ModelStrip } from "@/components/ModelStrip";
 import { PropChart } from "@/components/PropChart";
 import { WatchlistButton } from "@/components/WatchlistButton";
+import { PlayerHeadshot } from "@/components/PlayerHeadshot";
+import { SportsbookFilter } from "@/components/SportsbookFilter";
 import { api } from "@/lib/client";
 import { isPregameLocked } from "@/lib/game-lock";
 import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
 import { blendedHitProbability, modelHitProbability, projectDistribution } from "@/lib/model/distribution";
 import { findGameFromMatchup } from "@/lib/pick-legs";
 import { shortPropMarket } from "@/lib/pick-label";
+import { bookQuery } from "@/lib/sportsbooks";
+import { usePreferredBook } from "@/lib/use-preferred-book";
 import type { Game, GameLogEntry, LeagueId, PlayerProfile, PropModelView, PropRow } from "@/lib/types";
 
 type Payload = {
@@ -45,6 +49,7 @@ function PropDetailInner() {
   const [side, setSide] = useState<"over" | "under">("over");
   const [split, setSplit] = useState<"all" | "home" | "away" | "h2h">("all");
   const [windowSize, setWindowSize] = useState(10);
+  const book = usePreferredBook();
 
   useEffect(() => {
     const qs = new URLSearchParams({
@@ -54,7 +59,7 @@ function PropDetailInner() {
       stat: search.get("stat") || "",
       line: search.get("line") || "",
     });
-    api<Payload>(`/api/player?${qs.toString()}`)
+    api<Payload>(`/api/player?${qs.toString()}${bookQuery(book)}`)
       .then((payload) => {
         setData(payload);
         setStat(payload.stat);
@@ -62,7 +67,7 @@ function PropDetailInner() {
         setSide("over");
       })
       .catch((err) => setError(err.message));
-  }, [params.league, params.id, search]);
+  }, [params.league, params.id, search, book]);
 
   const filteredGames = useMemo(() => {
     if (!data) return [];
@@ -128,6 +133,7 @@ function PropDetailInner() {
       <Link href={`/props?league=${params.league}`} className="text-sm text-gold">
         ← Props
       </Link>
+      <SportsbookFilter />
       {recentAvg != null && (
         <>
           <HeroAnswer
@@ -137,7 +143,7 @@ function PropDetailInner() {
               source: "honeyhive",
               provenance: { kind: "LIVE", source: "ESPN game log" },
               answer: `${data.player.name} has averaged ${recentAvg.toFixed(1)} ${unit} over the last ${recentValues.length} games.`,
-              emblem: { name: data.player.name, logo: data.player.logo, color: data.player.color, image: data.player.headshot },
+              emblem: { name: data.player.name, color: data.player.color, image: data.player.headshot },
               callout:
                 streak >= 3
                   ? `Cleared ${Math.round(recentAvg * 2) / 2} ${unit} in ${streak} straight games`
@@ -148,6 +154,7 @@ function PropDetailInner() {
             }}
           />
           <StatTable
+            league={params.league as LeagueId}
             columns={[
               { key: "date", label: "Date" },
               { key: "opp", label: "Opp" },
@@ -173,7 +180,10 @@ function PropDetailInner() {
       <div className="rounded-2xl border border-white/5 bg-surface p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">{data.player.name}</h1>
+            <h1 className="flex items-center gap-2 font-[family-name:var(--font-space)] text-2xl font-semibold">
+              <PlayerHeadshot name={data.player.name} league={params.league as LeagueId} playerId={data.player.id} headshot={data.player.headshot} size={32} />
+              {data.player.name}
+            </h1>
             <p className="text-sm text-muted">
               {params.league.toUpperCase()} · {data.season ?? "Current season"} · {stat}
             </p>
@@ -282,6 +292,8 @@ function PropDetailInner() {
                   line,
                   odds: data.liveProp && data.liveProp.over.line === line ? data.liveProp.over.odds : null,
                   playerName: data.player.name,
+                  playerId: data.player.id,
+                  headshot: data.player.headshot,
                   side: "over",
                   statType: stat,
                   eventId: todayGame?.id,
@@ -300,6 +312,8 @@ function PropDetailInner() {
                   line,
                   odds: data.liveProp && data.liveProp.under.line === line ? data.liveProp.under.odds : null,
                   playerName: data.player.name,
+                  playerId: data.player.id,
+                  headshot: data.player.headshot,
                   side: "under",
                   statType: stat,
                   eventId: todayGame?.id,

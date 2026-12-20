@@ -8,6 +8,8 @@ import { fallbackAllowed, getLeagueInjuries, scorePropModel } from "@/lib/model"
 import { findGameFromMatchup } from "@/lib/pick-legs";
 import { looksLikeAltPropLine } from "@/lib/pick-label";
 import { getProps } from "@/lib/props";
+import { resolveHeadshot } from "@/lib/headshots";
+import { filterPropForBook, parseBookParam } from "@/lib/sportsbooks";
 import { loadSnapshot, snapshotLeague } from "@/lib/snapshot";
 import type { Game, HitRates, PropModelView, PropRow } from "@/lib/types";
 
@@ -29,6 +31,7 @@ export async function GET(request: NextRequest) {
   const market = request.nextUrl.searchParams.get("market") ?? LEAGUE_MAP[league].propMarkets[0].key;
   const enrich = request.nextUrl.searchParams.get("enrich") !== "0";
   const q = (request.nextUrl.searchParams.get("q") ?? "").toLowerCase();
+  const book = parseBookParam(request.nextUrl.searchParams.get("book"));
   try {
     let payload = await getProps(league, market);
     if (!payload.rows.length) {
@@ -37,6 +40,9 @@ export async function GET(request: NextRequest) {
       if (snapRows.length) payload = { rows: snapRows, fetchedAt: snapRows[0]?.provenance.fetchedAt ?? payload.fetchedAt };
     }
     let rows = payload.rows;
+    if (book !== "all") {
+      rows = rows.map((row) => filterPropForBook(row, book)).filter((row): row is PropRow => Boolean(row));
+    }
     if (q) {
       rows = rows.filter(
         (r) => r.playerName.toLowerCase().includes(q) || (r.matchup ?? "").toLowerCase().includes(q),
@@ -107,7 +113,8 @@ export async function GET(request: NextRequest) {
           }).view;
           return {
             ...row,
-            espnPlayerId: playerId,
+            espnPlayerId: playerId ?? undefined,
+            headshot: resolveHeadshot(league, { playerId }),
             stat,
             hitRates,
             model,

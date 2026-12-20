@@ -7,6 +7,7 @@ import { GameOverviewSection } from "@/components/GameOverview";
 import { ResearchModules } from "@/components/ResearchModules";
 import { TermLabel } from "@/components/InfoTip";
 import { LivePicksLink } from "@/components/LivePicksLink";
+import { MissingBookNote, SportsbookFilter } from "@/components/SportsbookFilter";
 import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/client";
 import { hasFavorites } from "@/lib/favorites";
@@ -14,12 +15,15 @@ import { lockedGameForMatchup } from "@/lib/game-lock";
 import { normalizeName } from "@/lib/http";
 import { eventIdFromHref } from "@/lib/pick-legs";
 import { useLoad } from "@/lib/use-load";
+import { bookDisplayName, bookQuery, savePreferredBook } from "@/lib/sportsbooks";
+import { usePreferredBook } from "@/lib/use-preferred-book";
 import type { Favorites, GameOverviewCard, GameOverviewPayload, InsightCard } from "@/lib/types";
 
 export default function InsightsPage() {
   const { user, favorites, openAuth } = useAuth();
   const [modeOverride, setModeOverride] = useState<"for-you" | "all" | null>(null);
   const [league, setLeague] = useState("nfl");
+  const book = usePreferredBook();
   const personalized = user != null && hasFavorites(favorites);
   const mode = modeOverride ?? (personalized ? "for-you" : "all");
 
@@ -42,7 +46,7 @@ export default function InsightsPage() {
   const cards = mode === "for-you" ? (forYouLoad.data?.cards ?? []) : (allLoad.data?.cards ?? []);
   const loading = mode === "for-you" ? forYouLoad.loading : allLoad.loading;
   const error = mode === "for-you" ? forYouLoad.error : allLoad.error;
-  const overview = useLoad("game-overview:all", () => api<GameOverviewPayload>("/api/game-overview?league=all"));
+  const overview = useLoad(`game-overview:all:${book}`, () => api<GameOverviewPayload>(`/api/game-overview?league=all${bookQuery(book)}`));
   const games = useMemo(() => (overview.data?.games ?? []).map((card) => card.game), [overview.data]);
   const overviewCards = useMemo(() => {
     const all = overview.data?.games ?? [];
@@ -112,16 +116,22 @@ export default function InsightsPage() {
         </div>
       )}
       {mode === "all" && <LeaguePills value={league} onChange={setLeague} />}
+      <SportsbookFilter />
       <div className="md:hidden">
         <ResearchModules league={league} />
       </div>
       {(mode === "all" || (user && hasFavorites(favorites))) && (
-        <GameOverviewSection
-          cards={overviewCards}
-          reserve={overviewReserve}
-          loading={overview.loading}
-          error={overview.error}
-        />
+        <>
+          {book !== "all" && !overview.loading && !overviewCards.some((card) => card.picks.length) && (
+            <MissingBookNote bookName={bookDisplayName(book)} noun="Game Overview picks" onShowAll={() => savePreferredBook("all")} />
+          )}
+          <GameOverviewSection
+            cards={overviewCards}
+            reserve={overviewReserve}
+            loading={overview.loading}
+            error={overview.error}
+          />
+        </>
       )}
       {loading && <div className="text-sm text-muted">Loading live research…</div>}
       {error && <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">{error}</div>}

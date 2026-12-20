@@ -79,6 +79,7 @@ export async function searchAll(query: string, league?: LeagueId): Promise<Searc
       title: player.name,
       subtitle: `${player.league.toUpperCase()} player`,
       href: `/props/${player.league}/${player.id}?name=${encodeURIComponent(player.name)}`,
+      headshot: player.headshot,
     });
   }
 
@@ -88,6 +89,9 @@ export async function searchAll(query: string, league?: LeagueId): Promise<Searc
         const props = await getProps(meta.id, meta.propMarkets[0].key);
         for (const prop of props.rows) {
           if (normalizeName(prop.playerName).includes(q) || normalizeName(prop.matchup ?? "").includes(q)) {
+            const matched = players.find(
+              (player) => player.league === meta.id && normalizeName(player.name) === normalizeName(prop.playerName),
+            );
             hits.push({
               type: "prop",
               league: meta.id,
@@ -95,6 +99,7 @@ export async function searchAll(query: string, league?: LeagueId): Promise<Searc
               title: `${prop.playerName} ${prop.market}`,
               subtitle: `${prop.matchup ?? meta.label} · o${prop.over.line ?? "—"} / u${prop.under.line ?? "—"}`,
               href: `/props?league=${meta.id}&q=${encodeURIComponent(prop.playerName)}`,
+              headshot: matched?.headshot ?? prop.headshot,
             });
           }
         }

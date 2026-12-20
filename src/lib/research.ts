@@ -1,4 +1,5 @@
 import { getMlbResearchSlate, getPlayerGameLog, getScoreboard } from "./espn";
+import { resolveHeadshot } from "./headshots";
 import { cached, fetchJson } from "./http";
 import { LEAGUE_MAP } from "./leagues";
 import { getProps } from "./props";
@@ -9,6 +10,7 @@ export type LeaderRow = {
   name: string;
   team: string;
   logo?: string;
+  headshot?: string;
   color?: string;
   value: string;
   href: string;
@@ -32,6 +34,7 @@ export type TrendCard = {
   id: string;
   name: string;
   href: string;
+  headshot?: string;
   games: { opponent: string; date: string; result: string; chips: string[] }[];
 };
 
@@ -99,6 +102,7 @@ async function loadLeaders(league: LeagueId): Promise<LeaderCard[]> {
         name,
         team: leader.team?.abbreviation ?? "",
         logo: teamLogo(leader.team),
+        headshot: leader.athlete?.headshot?.href ?? resolveHeadshot(league, { playerId: id }),
         color: leader.team?.color,
         value: leader.displayValue ?? "—",
         href: id ? `/props/${league}/${id}?name=${encodeURIComponent(name)}` : `/props?league=${league}`,
@@ -199,6 +203,7 @@ export async function buildResearch(league: LeagueId): Promise<ResearchPayload> 
             team: seed.team,
             logo: seed.logo,
             color: seed.color,
+            headshot: seed.headshot ?? log.player.headshot ?? resolveHeadshot(league, { playerId: seed.id }),
             href: seed.href,
             stats: [
               { label: leaders[0]?.label ?? market.label, value: seed.value },
@@ -211,6 +216,7 @@ export async function buildResearch(league: LeagueId): Promise<ResearchPayload> 
             id: seed.id,
             name: seed.name,
             href: seed.href,
+            headshot: seed.headshot ?? log.player.headshot ?? resolveHeadshot(league, { playerId: seed.id }),
             games: log.games.slice(0, 3).map((game) => ({
               opponent: `${game.atVs} ${game.opponentAbbr}`,
               date: game.date.slice(0, 10),

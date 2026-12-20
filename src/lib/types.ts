@@ -84,6 +84,8 @@ export type LivePick = {
   line?: number | null;
   odds?: number | null;
   playerName?: string;
+  playerId?: string;
+  headshot?: string;
   statType?: string;
   homeAbbr: string;
   awayAbbr: string;
@@ -154,6 +156,8 @@ export type OverviewPick = {
   odds: number | null;
   side: string;
   playerName?: string;
+  playerId?: string;
+  headshot?: string;
   statType?: string;
   homeAbbr: string;
   awayAbbr: string;
@@ -242,6 +246,7 @@ export type PropRow = {
   playerSlug?: string;
   saoPlayerId?: string;
   espnPlayerId?: string;
+  headshot?: string;
   teamHint?: string;
   matchup?: string;
   market: string;
@@ -297,6 +302,7 @@ export type SearchHit = {
   title: string;
   subtitle: string;
   href: string;
+  headshot?: string;
 };
 
 export type PickResult = "pending" | "win" | "loss" | "push";
@@ -312,6 +318,8 @@ export type PickLeg = {
   side?: string;
   line?: number | null;
   playerName?: string;
+  playerId?: string;
+  headshot?: string;
   statType?: string;
   odds?: number | null;
   selection: string;
@@ -329,6 +337,8 @@ export type UserPick = {
   market: "spread" | "total" | "moneyline" | "prop" | "parlay";
   matchup: string;
   playerName?: string;
+  playerId?: string;
+  headshot?: string;
   selection: string;
   line?: number | null;
   odds?: number | null;

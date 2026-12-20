@@ -11,7 +11,11 @@ import { TermLabel } from "@/components/InfoTip";
 import { api } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
 import { useLoad } from "@/lib/use-load";
+import { bookDisplayName, bookQuery, savePreferredBook } from "@/lib/sportsbooks";
+import { usePreferredBook } from "@/lib/use-preferred-book";
 import { PregameLock } from "@/components/PregameLock";
+import { PlayerHeadshot } from "@/components/PlayerHeadshot";
+import { MissingBookNote, SportsbookFilter } from "@/components/SportsbookFilter";
 import { gameForMatchup, lockedGameForMatchup } from "@/lib/game-lock";
 import { MARKET_STAT } from "@/lib/leagues";
 import { looksLikeAltPropLine, shortPropMarket } from "@/lib/pick-label";
@@ -49,10 +53,11 @@ function PropsInner() {
   const [league, setLeague] = useState<LeagueId>((params.get("league") as LeagueId) || "nfl");
   const [market, setMarket] = useState(MARKETS[league][0].key);
   const [q, setQ] = useState(params.get("q") || "");
+  const book = usePreferredBook();
   const activeMarket = MARKETS[league].some((m) => m.key === market) ? market : MARKETS[league][0].key;
-  const { data, error, loading } = useLoad(`props:${league}:${activeMarket}:${q}`, () =>
+  const { data, error, loading } = useLoad(`props:${league}:${activeMarket}:${q}:${book}`, () =>
     api<{ rows: Row[]; unavailable: string | null }>(
-      `/api/props?league=${league}&market=${activeMarket}&q=${encodeURIComponent(q)}`,
+      `/api/props?league=${league}&market=${activeMarket}&q=${encodeURIComponent(q)}${bookQuery(book)}`,
     ),
   );
   const rows = data?.rows ?? [];
@@ -83,6 +88,7 @@ function PropsInner() {
           Live player lines with hit rates from recent games: Last 5, Last 10, Last 20, Season, and Head-to-Head. Star a player to add them to your favorites.
         </p>
       </div>
+      <SportsbookFilter />
       <LeaguePills
         value={league}
         onChange={(id) => {
@@ -125,6 +131,9 @@ function PropsInner() {
       )}
       {loading && <div className="text-sm text-muted">Loading props and hit rates…</div>}
       {unavailable && <div className="rounded-xl bg-surface p-3 text-sm text-muted">{unavailable}</div>}
+      {book !== "all" && !loading && !rows.length && !unavailable && (
+        <MissingBookNote bookName={bookDisplayName(book)} noun="player props" onShowAll={() => savePreferredBook("all")} />
+      )}
       <p className="text-xs text-muted md:hidden">Swipe the table sideways to see Last 10, Last 20, Season, and Head-to-Head.</p>
       <div className="overflow-x-auto rounded-2xl border border-white/5">
         <table className="min-w-full text-left text-sm">
@@ -164,7 +173,8 @@ function PropsInner() {
               return (
                 <tr key={row.id} className="border-t border-white/5 bg-surface">
                   <td className="px-3 py-3">
-                    <Link href={href} className="font-medium hover:text-gold">
+                    <Link href={href} className="inline-flex items-center gap-2 font-medium hover:text-gold">
+                      <PlayerHeadshot name={row.playerName} league={row.league} playerId={row.espnPlayerId} headshot={row.headshot} />
                       {row.playerName}
                     </Link>
                     <div className="text-xs text-muted">
@@ -211,6 +221,8 @@ function PropsInner() {
                                 line: row.over.line ?? row.under.line,
                                 odds: row.over.odds,
                                 playerName: row.playerName,
+                                playerId: row.espnPlayerId,
+                                headshot: row.headshot,
                                 href,
                                 side: "over",
                                 statType: row.stat ?? MARKET_STAT[row.marketKey] ?? row.marketKey,
@@ -238,6 +250,8 @@ function PropsInner() {
                                 line: row.under.line ?? row.over.line,
                                 odds: row.under.odds,
                                 playerName: row.playerName,
+                                playerId: row.espnPlayerId,
+                                headshot: row.headshot,
                                 href,
                                 side: "under",
                                 statType: row.stat ?? MARKET_STAT[row.marketKey] ?? row.marketKey,

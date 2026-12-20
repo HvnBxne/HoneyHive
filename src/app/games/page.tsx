@@ -10,11 +10,14 @@ import { LineSummary } from "@/components/LineSummary";
 import { LiveBadge } from "@/components/LiveBadge";
 import { TeamScoreboard } from "@/components/TeamScoreboard";
 import { LivePicksLink } from "@/components/LivePicksLink";
+import { MissingBookNote, SportsbookFilter } from "@/components/SportsbookFilter";
 import { TermLabel } from "@/components/InfoTip";
 import { SplitPanel } from "@/components/SplitPanel";
 import { api, formatWhen } from "@/lib/client";
 import { uniqueSignals } from "@/lib/signal-utils";
 import { useLoad } from "@/lib/use-load";
+import { bookDisplayName, bookQuery, savePreferredBook } from "@/lib/sportsbooks";
+import { usePreferredBook } from "@/lib/use-preferred-book";
 import type { Game, SplitGame, SplitSignal } from "@/lib/types";
 
 type GameRow = Game & { split?: SplitGame | null; signals?: SplitSignal[] };
@@ -23,12 +26,13 @@ function GamesInner() {
   const params = useSearchParams();
   const [league, setLeague] = useState(params.get("league") || "nfl");
   const [q, setQ] = useState(params.get("q") || "");
-  const { data, error, loading } = useLoad(`scoreboard:${league}`, () =>
+  const book = usePreferredBook();
+  const { data, error, loading } = useLoad(`scoreboard:${league}:${book}`, () =>
     api<{
       games: GameRow[];
       researchGames?: Game[];
       offseason: boolean;
-    }>(`/api/scoreboard?league=${league}`),
+    }>(`/api/scoreboard?league=${league}${bookQuery(book)}`),
   );
   const offseason = data?.offseason ?? false;
 
@@ -59,6 +63,7 @@ function GamesInner() {
         </div>
       </div>
       <LeaguePills value={league} onChange={setLeague} />
+      <SportsbookFilter />
       <input
         value={q}
         onChange={(e) => setQ(e.target.value)}
@@ -71,6 +76,9 @@ function GamesInner() {
         </div>
       )}
       {loading && <div className="text-sm text-muted">Loading games…</div>}
+      {book !== "all" && !loading && !!filtered.length && !filtered.some((game) => game.odds) && (
+        <MissingBookNote bookName={bookDisplayName(book)} noun="games" onShowAll={() => savePreferredBook("all")} />
+      )}
       {error && <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">Live data unavailable. {error}</div>}
       <div className="grid gap-3">
         {filtered.map((game) => (

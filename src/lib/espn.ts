@@ -318,10 +318,12 @@ export async function searchPlayers(query: string, league?: LeagueId): Promise<P
         const mapped = leagueAlias[item.league ?? ""];
         if (!mapped) return null;
         if (league && mapped !== league) return null;
+        const id = String(item.id);
         return {
-          id: String(item.id),
+          id,
           league: mapped,
           name: item.displayName ?? "",
+          headshot: `https://a.espncdn.com/i/headshots/${mapped === "ncaaf" ? "college-football" : mapped}/players/full/${id}.png`,
         } satisfies PlayerProfile;
       })
       .filter(Boolean) as PlayerProfile[];
@@ -365,7 +367,7 @@ export async function getPlayerGameLog(
         displayName?: string;
         categories?: { events?: { eventId?: string; stats?: string[] }[] }[];
       }[];
-      athlete?: { displayName?: string };
+      athlete?: { displayName?: string; headshot?: { href?: string } };
     }>(
       `https://site.web.api.espn.com/apis/common/v3/sports/${meta.espnSport}/${meta.espnLeague}/athletes/${athleteId}/gamelog${seasonQs}`,
     );
@@ -404,6 +406,9 @@ export async function getPlayerGameLog(
         league,
         name: data.athlete?.displayName ?? team?.displayName ?? athleteId,
         team: team?.abbreviation,
+        headshot:
+          data.athlete?.headshot?.href ??
+          `https://a.espncdn.com/i/headshots/${league === "ncaaf" ? "college-football" : league}/players/full/${athleteId}.png`,
       },
       games,
       labels: data.labels ?? [],

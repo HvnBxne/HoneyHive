@@ -9,6 +9,7 @@ import { AuthProvider, useAuth } from "./AuthProvider";
 import { CollabBadge, HoneycombBackdrop } from "./HoneycombBackdrop";
 import { ParlayDrawer } from "./ParlayDrawer";
 import { ParlayProvider, useParlay } from "./ParlayProvider";
+import { PlayerHeadshot } from "./PlayerHeadshot";
 import { ResearchModules } from "./ResearchModules";
 import { api, cls, formatWhen } from "@/lib/client";
 import type { SearchHit } from "@/lib/types";
@@ -170,7 +171,12 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                       router.push(hit.href);
                     }}
                   >
-                    <span className="text-sm font-medium">{hit.title}</span>
+                    <span className="flex items-center gap-2 text-sm font-medium">
+                      {hit.type === "player" || hit.type === "prop" ? (
+                        <PlayerHeadshot name={hit.title} league={hit.league} playerId={hit.type === "player" ? hit.id : undefined} headshot={hit.headshot} />
+                      ) : null}
+                      {hit.title}
+                    </span>
                     <span className="text-xs text-muted">
                       {hit.type} · {hit.subtitle}
                     </span>

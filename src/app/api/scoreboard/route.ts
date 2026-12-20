@@ -1,7 +1,9 @@
 import { NextRequest } from "next/server";
 import { jsonError, jsonOk } from "@/lib/api-response";
 import { cacheClear } from "@/lib/http";
+import { applyPreferredBookToGames } from "@/lib/book-lines";
 import { getBoardWithLines, getMlbResearchWithLines } from "@/lib/lines";
+import { parseBookParam } from "@/lib/sportsbooks";
 import { parseLeague } from "@/lib/leagues";
 import { loadSnapshot, snapshotLeague } from "@/lib/snapshot";
 import { deriveSignals, getSplits, matchSplitToGame } from "@/lib/splits";
@@ -14,6 +16,7 @@ export async function GET(request: NextRequest) {
   const league = parseLeague(request.nextUrl.searchParams.get("league"));
   const dates = request.nextUrl.searchParams.get("dates") ?? undefined;
   const includeSplits = request.nextUrl.searchParams.get("splits") !== "0";
+  const book = parseBookParam(request.nextUrl.searchParams.get("book"));
   if (request.nextUrl.searchParams.get("refresh") === "1") cacheClear();
   try {
     const board =
@@ -39,7 +42,11 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const games = board.games.map((game) => {
+    const lined = await applyPreferredBookToGames(league, board.games, book);
+    const researchLined = board.researchGames?.length
+      ? await applyPreferredBookToGames(league, board.researchGames, book)
+      : board.researchGames;
+    const games = lined.map((game) => {
       const split = splitsPayload ? matchSplitToGame(game, splitsPayload.games) : undefined;
       return {
         ...game,
@@ -56,7 +63,7 @@ export async function GET(request: NextRequest) {
       fetchedAt: board.fetchedAt,
       snapshotUpdatedAt: board.snapshotUpdatedAt ?? null,
       games,
-      researchGames: board.researchGames,
+      researchGames: researchLined,
       researchDate: board.researchDate,
       splitsSource: splitsPayload?.source ?? null,
       splitsError: splitsPayload?.error ?? null,
@@ -66,12 +73,13 @@ export async function GET(request: NextRequest) {
     const snapshot = await loadSnapshot();
     const saved = snapshotLeague(snapshot, league);
     if (saved?.games.length) {
+      const lined = await applyPreferredBookToGames(league, saved.games, book);
       return jsonOk({
         league,
         offseason: league === "mlb",
         fetchedAt: snapshot?.updatedAt,
         snapshotUpdatedAt: snapshot?.updatedAt ?? null,
-        games: saved.games.map((game) => {
+        games: lined.map((game) => {
           const split = matchSplitToGame(game, saved.splits);
           return { ...game, split: split ?? null, signals: deriveSignals(game, split) };
         }),

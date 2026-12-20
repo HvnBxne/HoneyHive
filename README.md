@@ -16,6 +16,8 @@ Free sports pick research and analytics for **NCAAF, NBA, MLB, and NFL**. HoneyH
 - Parlay Builder with sportsbook handoff; tapping a sportsbook auto-saves the slip to My Picks. Add buttons always name the exact selection and odds, and informational cards have no add button
 - Automatic win/loss/push grading from ESPN final scores and box scores when you open My Picks
 - Browser accounts, favorite teams and players, and a For You insights feed
+- Preferred sportsbook filter saved on the device; when a book is selected, picks and lines show only that book's real public odds
+- Player names show the ESPN athlete headshot, with initials if the photo is missing
 - Global search by game, league, team, and player
 - Natural-language Ask bar. With `STATMUSE_API_KEY`, `/api/statmuse/ask` uses StatMuse and caches answers for about 12 minutes. Without the key, the same bar answers from ESPN game logs, schedules, and search.
 

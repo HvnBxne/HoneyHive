@@ -3,15 +3,26 @@
 import { useMemo, useState } from "react";
 import { formatOdds } from "@/lib/http";
 import { formatParlaySlip, parlayPickPayload, saveSlipToPicks, sportsbookLinks } from "@/lib/parlay";
+import { parlayLinkMatchesBook } from "@/lib/sportsbooks";
+import { usePreferredBook } from "@/lib/use-preferred-book";
 import { createLocalPick } from "@/lib/user-store";
+import { PlayerHeadshot } from "./PlayerHeadshot";
 import { useParlay } from "./ParlayProvider";
 
 export function ParlayDrawer() {
   const { legs, open, setOpen, remove, clear, combined } = useParlay();
-  const [stake, setStake] = useState(10);
+  const stake = 10;
   const [toast, setToast] = useState("");
-  const books = useMemo(() => sportsbookLinks(legs), [legs]);
-  const estimatedReturn = combined.decimal != null ? stake * combined.decimal : null;
+  const preferredBook = usePreferredBook();
+  const books = useMemo(() => {
+    const list = sportsbookLinks(legs);
+    if (preferredBook === "all") return list;
+    return [...list].sort((a, b) => {
+      const aHit = parlayLinkMatchesBook(a.id, a.name, preferredBook) ? 0 : 1;
+      const bHit = parlayLinkMatchesBook(b.id, b.name, preferredBook) ? 0 : 1;
+      return aHit - bHit;
+    });
+  }, [legs, preferredBook]);
 
   function showToast(message: string) {
     setToast(message);
@@ -68,7 +79,11 @@ export function ParlayDrawer() {
             <div className="space-y-2">
               {legs.map((leg) => (
                 <div key={leg.id} className="flex items-start justify-between gap-2 rounded-2xl bg-surface-2 p-3">
-                  <div>
+                  <div className="flex min-w-0 items-start gap-2">
+                    {leg.playerName ? (
+                      <PlayerHeadshot name={leg.playerName} league={leg.league} playerId={leg.playerId} headshot={leg.headshot} />
+                    ) : null}
+                    <div>
                     <div className="text-[10px] font-semibold uppercase tracking-wide text-gold">
                       {leg.league}
                       {leg.live ? " · Live Pick" : ""}
@@ -76,6 +91,7 @@ export function ParlayDrawer() {
                     <div className="text-sm font-semibold">{leg.selection}</div>
                     <div className="text-xs text-muted">
                       {leg.title} · {leg.matchup} · {formatOdds(leg.odds)}
+                    </div>
                     </div>
                   </div>
                   <button type="button" className="text-sm text-muted" onClick={() => remove(leg.id)} aria-label={`Remove ${leg.selection}`}>
@@ -92,30 +108,6 @@ export function ParlayDrawer() {
             <div className="mt-4 grid gap-2 rounded-2xl bg-surface-2 p-3 text-sm">
               <div>Combined Parlay Odds: {combined.american != null ? `${formatOdds(combined.american)} · ${combined.decimal?.toFixed(2)} decimal` : "Add priced legs"}</div>
               <div>Implied Win Chance: {combined.implied != null ? `${(combined.implied * 100).toFixed(1)}%` : "—"}</div>
-              <label className="text-xs text-muted">
-                Sample Amount
-                <input
-                  type="number"
-                  min={1}
-                  value={stake}
-                  onChange={(e) => setStake(Math.max(1, Number(e.target.value) || 10))}
-                  className="mt-1 w-full rounded-xl bg-surface px-3 py-2 text-sm text-text"
-                />
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {[10, 25, 50, 100].map((amount) => (
-                  <button
-                    key={amount}
-                    type="button"
-                    onClick={() => setStake(amount)}
-                    className={`rounded-full px-3 py-1 text-xs font-semibold ${stake === amount ? "bg-gold text-bg" : "bg-surface text-text"}`}
-                  >
-                    ${amount}
-                  </button>
-                ))}
-              </div>
-              <div>Estimated Return: {estimatedReturn != null ? `$${estimatedReturn.toFixed(2)}` : "—"}</div>
-              <div>Estimated Profit: {estimatedReturn != null ? `$${(estimatedReturn - stake).toFixed(2)}` : "—"}</div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" onClick={savePick} disabled={!legs.length} className="rounded-full bg-gold px-3 py-2 text-xs font-bold text-bg disabled:opacity-50">
@@ -134,7 +126,11 @@ export function ParlayDrawer() {
                     type="button"
                     disabled={!legs.length}
                     onClick={() => openBook(book.name, book.href)}
-                    className="rounded-full border border-gold/30 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-honey disabled:opacity-50"
+                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${
+                      parlayLinkMatchesBook(book.id, book.name, preferredBook)
+                        ? "border-gold bg-gold text-bg"
+                        : "border-gold/30 bg-gold/10 text-honey"
+                    }`}
                   >
                     {book.name}
                   </button>

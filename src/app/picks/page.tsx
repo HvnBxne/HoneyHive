@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
 import { TermLabel } from "@/components/InfoTip";
+import { PlayerHeadshot } from "@/components/PlayerHeadshot";
+import { MissingBookNote, SportsbookFilter } from "@/components/SportsbookFilter";
 import { useAuth } from "@/components/AuthProvider";
 import { storageScope } from "@/lib/auth";
 import { formatWhen } from "@/lib/client";
@@ -18,6 +20,8 @@ import {
   saveLocalPicks,
   syncServerStore,
 } from "@/lib/user-store";
+import { bookDisplayName, pickMatchesBook, savePreferredBook } from "@/lib/sportsbooks";
+import { usePreferredBook } from "@/lib/use-preferred-book";
 import type { LeagueId, PickResult, UserPick, WatchItem } from "@/lib/types";
 
 const emptyForm = {
@@ -64,6 +68,7 @@ export default function PicksPage() {
   const { user } = useAuth();
   const [form, setForm] = useState(emptyForm);
   const [leagueFilter, setLeagueFilter] = useState("all");
+  const book = usePreferredBook();
   const [tick, setTick] = useState(0);
   const [checking, setChecking] = useState(false);
   const [checkedAt, setCheckedAt] = useState("");
@@ -191,11 +196,12 @@ export default function PicksPage() {
     await refresh();
   }
 
-  const visible = picks.filter((pick) => {
+  const leagueVisible = picks.filter((pick) => {
     if (leagueFilter === "all") return true;
     if (pick.league === leagueFilter) return true;
     return pick.legs?.some((leg) => leg.league === leagueFilter);
   });
+  const visible = leagueVisible.filter((pick) => pickMatchesBook(pick, book));
 
   return (
     <div className="space-y-4">
@@ -285,12 +291,19 @@ export default function PicksPage() {
         </button>
         <LeaguePills value={leagueFilter} onChange={setLeagueFilter} />
       </div>
+      <SportsbookFilter />
+      {book !== "all" && !!leagueVisible.length && !visible.length && (
+        <MissingBookNote bookName={bookDisplayName(book)} noun="saved picks" onShowAll={() => savePreferredBook("all")} />
+      )}
       <div className="space-y-2">
         {visible.map((pick) => (
           <div key={pick.id} className="rounded-2xl border border-white/5 bg-surface p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <div className="flex flex-wrap items-center gap-2 font-semibold">
+                  {pick.playerName ? (
+                    <PlayerHeadshot name={pick.playerName} league={pick.league} playerId={pick.playerId} headshot={pick.headshot} />
+                  ) : null}
                   <span>
                     {pick.selection} · {pick.matchup}
                   </span>
@@ -309,6 +322,9 @@ export default function PicksPage() {
                       <div key={leg.id} className="rounded-xl bg-surface-2 px-3 py-2">
                         <div className="flex flex-wrap items-center gap-2 text-sm">
                           <span className="text-[10px] font-semibold uppercase tracking-wide text-gold">{leg.league}</span>
+                          {leg.playerName ? (
+                            <PlayerHeadshot name={leg.playerName} league={leg.league} playerId={leg.playerId} headshot={leg.headshot} />
+                          ) : null}
                           <span>{leg.selection}</span>
                           <ResultPill result={leg.result ?? "pending"} />
                         </div>

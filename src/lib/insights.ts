@@ -1,4 +1,6 @@
+import { applyPreferredBookToGames } from "./book-lines";
 import { getBoardWithLines, getMlbResearchWithLines } from "./lines";
+import { bookDisplayName, type PreferredBookId } from "./sportsbooks";
 import { computeHitRates } from "./hit-rates";
 import { getPlayerGameLog, findPlayerId } from "./espn";
 import { LEAGUE_MAP, MARKET_STAT } from "./leagues";
@@ -104,13 +106,18 @@ export async function buildInsights(league?: LeagueId): Promise<InsightCard[]> {
   return groups.flat().slice(0, 40);
 }
 
-export async function buildEdges(league?: LeagueId): Promise<EdgeRow[]> {
+export async function buildEdges(league?: LeagueId, bookId: PreferredBookId = "all"): Promise<EdgeRow[]> {
   const leagues = league ? [league] : (["nfl", "nba", "ncaaf"] as LeagueId[]);
   const groups = await Promise.all(
     leagues.map(async (lg) => {
       const rows: EdgeRow[] = [];
       const board = lg === "mlb" ? await getMlbResearchWithLines() : await getBoardWithLines(lg);
-      for (const game of board.games) {
+      const games = await applyPreferredBookToGames(lg, board.games, bookId);
+      const bookNote =
+        bookId === "all"
+          ? "True fair chance from the DraftKings moneyline after removing the sportsbook fee"
+          : `True fair chance from the ${bookDisplayName(bookId)} moneyline after removing the sportsbook fee`;
+      for (const game of games) {
         const mlHome = game.odds?.mlHome?.odds;
         const mlAway = game.odds?.mlAway?.odds;
         if (mlHome == null || mlAway == null) continue;
@@ -130,7 +137,7 @@ export async function buildEdges(league?: LeagueId): Promise<EdgeRow[]> {
           fair: fair.fairA * 100,
           edge: awayEdge,
           href: `/games/${lg}/${game.id}`,
-          provenance: { kind: "MODEL", source: "HoneyHive true fair odds", fetchedAt: nowIso(), note: "True fair chance from the DraftKings moneyline after removing the sportsbook fee" },
+          provenance: { kind: "MODEL", source: "HoneyHive true fair odds", fetchedAt: nowIso(), note: bookNote },
         });
         rows.push({
           id: `${game.id}-ml-home`,

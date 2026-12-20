@@ -2,7 +2,9 @@ import { NextRequest } from "next/server";
 import { jsonError, jsonOk, jsonPrivate } from "@/lib/api-response";
 import { getGameSummary } from "@/lib/espn";
 import { cacheClear } from "@/lib/http";
+import { applyPreferredBookToGame } from "@/lib/book-lines";
 import { findGameWithLines } from "@/lib/lines";
+import { parseBookParam } from "@/lib/sportsbooks";
 import { parseLeague } from "@/lib/leagues";
 import { loadSnapshot, snapshotLeague } from "@/lib/snapshot";
 import { deriveSignals, getDkMovement, getSplits, matchSplitToGame } from "@/lib/splits";
@@ -16,9 +18,11 @@ export async function GET(request: NextRequest) {
   const id = request.nextUrl.searchParams.get("id");
   if (!id) return jsonError({ error: "Missing game id" }, 400);
   if (request.nextUrl.searchParams.get("refresh") === "1") cacheClear();
+  const book = parseBookParam(request.nextUrl.searchParams.get("book"));
   try {
-    const game = await findGameWithLines(league, id);
-    if (!game) return jsonError({ error: "Game not found" }, 404);
+    const found = await findGameWithLines(league, id);
+    if (!found) return jsonError({ error: "Game not found" }, 404);
+    const game = await applyPreferredBookToGame(found, book);
     const snapshot = await loadSnapshot();
     const [summary, splits] = await Promise.all([
       getGameSummary(league, id).catch(() => null),

@@ -6,17 +6,21 @@ import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
 import { ParlayButton } from "@/components/ParlayButton";
 import { PregameLock } from "@/components/PregameLock";
 import { TermLabel } from "@/components/InfoTip";
+import { MissingBookNote, SportsbookFilter } from "@/components/SportsbookFilter";
 import { api } from "@/lib/client";
 import { lockedGameForMatchup } from "@/lib/game-lock";
 import { formatOdds } from "@/lib/http";
 import { eventIdFromHref } from "@/lib/pick-legs";
 import { useLoad } from "@/lib/use-load";
+import { bookDisplayName, bookQuery, savePreferredBook } from "@/lib/sportsbooks";
+import { usePreferredBook } from "@/lib/use-preferred-book";
 import type { EdgeRow, Game } from "@/lib/types";
 
 export default function EdgePage() {
   const [league, setLeague] = useState("nfl");
-  const { data, loading } = useLoad(`edge:${league}`, () => api<{ rows: EdgeRow[] }>(`/api/edge?league=${league}`));
-  const board = useLoad(`edge-locks:${league}`, () => api<{ games: Game[] }>(`/api/scoreboard?league=${league}&splits=0`));
+  const book = usePreferredBook();
+  const { data, loading } = useLoad(`edge:${league}:${book}`, () => api<{ rows: EdgeRow[] }>(`/api/edge?league=${league}${bookQuery(book)}`));
+  const board = useLoad(`edge-locks:${league}:${book}`, () => api<{ games: Game[] }>(`/api/scoreboard?league=${league}&splits=0${bookQuery(book)}`));
   const rows = data?.rows ?? [];
   const games = board.data?.games ?? [];
 
@@ -31,6 +35,7 @@ export default function EdgePage() {
         </p>
       </div>
       <LeaguePills value={league} onChange={setLeague} />
+      <SportsbookFilter />
       {league === "mlb" && (
         <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
           MLB live moneylines are paused for the offseason. Switch leagues or research last-season logs from Props.
@@ -102,8 +107,11 @@ export default function EdgePage() {
           </tbody>
         </table>
       </div>
-      {!loading && !rows.length && league !== "mlb" && (
+      {!loading && !rows.length && league !== "mlb" && book === "all" && (
         <div className="rounded-2xl bg-surface p-6 text-sm text-muted">No moneylines are posted for this league right now.</div>
+      )}
+      {!loading && !rows.length && book !== "all" && (
+        <MissingBookNote bookName={bookDisplayName(book)} noun="value-edge picks" onShowAll={() => savePreferredBook("all")} />
       )}
     </div>
   );

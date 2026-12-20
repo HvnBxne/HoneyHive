@@ -88,7 +88,7 @@ export async function answerFromHoneyHive(league: LeagueId, question: string): P
           source: "honeyhive" as const,
           provenance: { kind: "LIVE" as const, source: "ESPN leaders", fetchedAt: new Date().toISOString() },
           answer: `${card.rows[0].name} leads ${league.toUpperCase()} in ${card.label.toLowerCase()} with ${card.rows[0].value}.`,
-          emblem: { name: card.rows[0].name, logo: card.rows[0].logo, color: card.rows[0].color },
+          emblem: { name: card.rows[0].name, logo: card.rows[0].headshot, color: card.rows[0].color, image: card.rows[0].headshot },
           columns: [
             { key: "team", label: "Team" },
             { key: "value", label: card.label },
@@ -98,6 +98,9 @@ export async function answerFromHoneyHive(league: LeagueId, question: string): P
             label: row.name,
             sublabel: row.team,
             logo: row.logo,
+            headshot: row.headshot,
+            playerId: row.id,
+            kind: "player",
             href: row.href,
             cells: { team: row.team, value: row.value },
           })),
@@ -137,7 +140,7 @@ export async function answerFromHoneyHive(league: LeagueId, question: string): P
             avg == null
               ? `${playerName} does not have a recent ${market.label} game log yet.`
               : `${playerName} has averaged ${fmt(avg)} ${market.label} over the last ${values.length} games.`,
-          emblem: { name: playerName, logo: team?.logo, color: team?.color },
+          emblem: { name: playerName, logo: log.player.headshot, color: team?.color, image: log.player.headshot },
           callout: streakCallout(log.games, market.stat, market.label, line),
           hits,
           ...table,

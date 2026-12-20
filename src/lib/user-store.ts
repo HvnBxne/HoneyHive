@@ -78,6 +78,8 @@ export function createLocalPick(input: Partial<UserPick> & Pick<UserPick, "leagu
     market: input.market ?? "spread",
     matchup: input.matchup,
     playerName: input.playerName,
+    playerId: input.playerId,
+    headshot: input.headshot,
     selection: input.selection,
     line: input.line ?? null,
     odds: input.odds ?? null,

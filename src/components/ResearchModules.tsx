@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useLoad } from "@/lib/use-load";
 import { api } from "@/lib/client";
 import type { ResearchPayload } from "@/lib/research";
+import { PlayerHeadshot } from "./PlayerHeadshot";
 
 export function ResearchModules({ league, compact = false }: { league: string; compact?: boolean }) {
   const { data, error, loading } = useLoad(`research:${league}`, () => api<ResearchPayload>(`/api/research?league=${league}`));
@@ -24,10 +25,7 @@ export function ResearchModules({ league, compact = false }: { league: string; c
               style={{ boxShadow: card.color ? `inset 3px 0 0 #${card.color.replace("#", "")}` : undefined }}
             >
               <div className="flex items-center gap-2">
-                {card.logo ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={card.logo} alt="" className="h-6 w-6 object-contain" />
-                ) : null}
+                <PlayerHeadshot name={card.name} league={data.league} playerId={card.id} headshot={card.headshot} size={32} />
                 <div className="font-semibold">{card.name}</div>
                 <div className="text-xs text-muted">{card.team}</div>
               </div>
@@ -50,7 +48,10 @@ export function ResearchModules({ league, compact = false }: { league: string; c
           <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">Trending performances</h2>
           {data.trends.map((card) => (
             <Link key={card.id} href={card.href} className="block rounded-2xl border border-white/10 bg-surface p-3">
-              <div className="font-semibold">{card.name}</div>
+              <div className="flex items-center gap-2 font-semibold">
+                <PlayerHeadshot name={card.name} league={data.league} playerId={card.id} headshot={card.headshot} />
+                {card.name}
+              </div>
               <div className="mt-2 space-y-2">
                 {card.games.map((game) => (
                   <div key={`${card.id}-${game.date}-${game.opponent}`} className="rounded-xl bg-surface-2 px-2 py-2 text-xs">
@@ -85,10 +86,7 @@ export function ResearchModules({ league, compact = false }: { league: string; c
                   <li key={row.id || row.name}>
                     <Link href={row.href} className="flex items-center gap-2 text-sm">
                       <span className="w-4 tabular-nums text-muted">{index + 1}</span>
-                      {row.logo ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={row.logo} alt="" className="h-4 w-4 object-contain" />
-                      ) : null}
+                      <PlayerHeadshot name={row.name} league={data.league} playerId={row.id} headshot={row.headshot} />
                       <span className="min-w-0 flex-1 truncate">{row.name}</span>
                       <span className="tabular-nums font-semibold">{row.value}</span>
                     </Link>

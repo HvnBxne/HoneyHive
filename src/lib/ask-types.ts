@@ -7,6 +7,9 @@ export type AskRow = {
   label: string;
   sublabel?: string;
   logo?: string;
+  headshot?: string;
+  playerId?: string;
+  kind?: "player" | "team" | "game";
   opponentLogo?: string;
   href?: string;
   cells: Record<string, string>;

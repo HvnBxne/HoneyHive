@@ -1,15 +1,19 @@
 import type { AskColumn, AskRow } from "@/lib/ask-types";
+import type { LeagueId } from "@/lib/types";
+import { PlayerHeadshot } from "./PlayerHeadshot";
 
 export function StatTable({
   columns,
   rows,
   average,
   total,
+  league = "nfl",
 }: {
   columns: AskColumn[];
   rows: AskRow[];
   average?: Record<string, string>;
   total?: Record<string, string>;
+  league?: LeagueId;
 }) {
   if (!columns.length || !rows.length) return null;
   return (
@@ -30,7 +34,9 @@ export function StatTable({
             <tr key={row.id} className="border-t border-white/5">
               <td className="sticky left-0 bg-surface px-3 py-2">
                 <div className="flex items-center gap-2">
-                  {row.logo ? (
+                  {row.kind === "player" || row.headshot || row.playerId ? (
+                    <PlayerHeadshot name={row.label} league={league} playerId={row.playerId ?? row.id} headshot={row.headshot} />
+                  ) : row.logo ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={row.logo} alt="" className="h-5 w-5 object-contain" />
                   ) : null}

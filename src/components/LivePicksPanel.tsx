@@ -6,6 +6,7 @@ import { InfoTip, TermLabel } from "./InfoTip";
 import { LiveBadge } from "./LiveBadge";
 import { TeamScoreboard } from "./TeamScoreboard";
 import { ParlayButton } from "./ParlayButton";
+import { PlayerHeadshot } from "./PlayerHeadshot";
 import { formatWhen } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
 import type { LiveGameCard, LivePick, LivePicksPayload } from "@/lib/types";
@@ -21,6 +22,8 @@ function liveLeg(pick: LivePick) {
     line: pick.line,
     odds: pick.odds,
     playerName: pick.playerName,
+    playerId: pick.playerId,
+    headshot: pick.headshot,
     eventId: pick.eventId,
     side: pick.side,
     statType: pick.statType,
@@ -41,7 +44,12 @@ export function LivePickCard({ pick }: { pick: LivePick }) {
         </span>
         <span className="text-[10px] font-semibold uppercase tracking-wide text-gold">{pick.league}</span>
       </div>
-      <div className="mt-2 font-semibold">{pick.selection}</div>
+      <div className="mt-2 flex items-center gap-2 font-semibold">
+        {pick.playerName ? (
+          <PlayerHeadshot name={pick.playerName} league={pick.league} playerId={pick.playerId} headshot={pick.headshot} />
+        ) : null}
+        {pick.selection}
+      </div>
       <div className="text-xs text-muted">
         {pick.matchup} · {pick.liveScore} · {pick.liveClock} · {formatOdds(pick.odds)}
       </div>

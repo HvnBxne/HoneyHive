@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo } from "react";
 import { HeroAnswer } from "@/components/HeroAnswer";
+import { PlayerHeadshot } from "@/components/PlayerHeadshot";
 import { StatTable } from "@/components/StatTable";
 import { api } from "@/lib/client";
 import { useLoad } from "@/lib/use-load";
@@ -51,15 +52,20 @@ function AskInner() {
       {data && (
         <>
           <HeroAnswer answer={data} />
-          <StatTable columns={data.columns} rows={data.rows} average={data.average} total={data.total} />
+          <StatTable columns={data.columns} rows={data.rows} average={data.average} total={data.total} league={data.league} />
           {!!hits.length && (
             <div className="rounded-2xl border border-white/10 bg-surface p-3">
               <div className="text-xs font-semibold uppercase tracking-wider text-muted">Related</div>
               <div className="mt-2 space-y-2">
                 {hits.slice(0, 6).map((hit) => (
-                  <Link key={`${hit.type}-${hit.href}`} href={hit.href} className="block text-sm hover:text-gold">
-                    {hit.title}
-                    <span className="ml-2 text-xs text-muted">{hit.subtitle}</span>
+                  <Link key={`${hit.type}-${hit.href}`} href={hit.href} className="flex items-center gap-2 text-sm hover:text-gold">
+                    {hit.type === "player" || hit.type === "prop" ? (
+                      <PlayerHeadshot name={hit.title} league={hit.league} playerId={hit.type === "player" ? hit.id : undefined} headshot={hit.headshot} />
+                    ) : null}
+                    <span>
+                      {hit.title}
+                      <span className="ml-2 text-xs text-muted">{hit.subtitle}</span>
+                    </span>
                   </Link>
                 ))}
               </div>
