@@ -9,15 +9,15 @@ export function HoneyMark({ size = 32 }: { size?: number }) {
   );
 }
 
-export function HoneyLogo() {
+export function HoneyLogo({ compact = false }: { compact?: boolean }) {
   return (
-    <div className="flex items-center gap-2">
-      <HoneyMark />
+    <div className={`flex items-center ${compact ? "gap-1.5" : "gap-2"}`}>
+      <HoneyMark size={compact ? 26 : 32} />
       <div className="leading-tight">
-        <div className="font-[family-name:var(--font-space)] text-lg font-semibold tracking-tight text-gold">
+        <div className={`font-[family-name:var(--font-space)] font-semibold tracking-tight text-gold ${compact ? "text-[15px]" : "text-lg"}`}>
           HoneyHive
         </div>
-        <div className="text-[10px] text-honey sm:text-[11px]">HvnBxne X WicksPicks</div>
+        <div className={`text-honey ${compact ? "text-[9px]" : "text-[10px] sm:text-[11px]"}`}>HvnBxne X WicksPicks</div>
       </div>
     </div>
   );

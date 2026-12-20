@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { HoneyLogo } from "./Logo";
 import { AuthModal } from "./AuthModal";
 import { AuthProvider, useAuth } from "./AuthProvider";
@@ -85,12 +85,17 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, openAuth, logout } = useAuth();
+  const { legs, setOpen: setParlayOpen } = useParlay();
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [open, setOpen] = useState(false);
   const [askLeague, setAskLeague] = useState("nfl");
   const [updatedAt, setUpdatedAt] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     api<{ updatedAt: string; snapshotUpdatedAt: string | null }>("/api/freshness")
@@ -125,130 +130,306 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const visibleHits = q.trim().length < 2 ? [] : hits;
   const active = useMemo(() => pathname, [pathname]);
 
+  useEffect(() => {
+    if (!searchOpen) return;
+    searchRef.current?.focus();
+  }, [searchOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setMenuOpen(false);
+    }
+    function onPointer(event: PointerEvent) {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPointer);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPointer);
+    };
+  }, [menuOpen]);
+
+  function closeMenu() {
+    setMenuOpen(false);
+  }
+
+  function openMobileSearch() {
+    setMenuOpen(false);
+    setSearchOpen(true);
+  }
+
+  function closeMobileSearch() {
+    setSearchOpen(false);
+    setOpen(false);
+  }
+
+  function goToAsk() {
+    if (q.trim().length < 2) return;
+    setOpen(false);
+    setSearchOpen(false);
+    router.push(`/ask?league=${askLeague}&q=${encodeURIComponent(q.trim())}`);
+  }
+
+  function chooseHit(href: string) {
+    setOpen(false);
+    setQ("");
+    setSearchOpen(false);
+    router.push(href);
+  }
+
   return (
     <div className="relative min-h-screen text-text">
       <HoneycombBackdrop />
       <header className="sticky top-0 z-40 border-b border-white/5 bg-bg/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-3 py-3 sm:flex-nowrap sm:gap-3 sm:px-6">
-          <Link href="/insights" className="shrink-0">
-            <HoneyLogo />
-          </Link>
-          <div className="relative order-3 w-full sm:order-none sm:min-w-0 sm:flex-1">
-            <div className="mb-2 flex flex-wrap gap-1">
-              {(["nfl", "nba", "mlb", "ncaaf"] as const).map((league) => (
-                <button
-                  key={league}
-                  type="button"
-                  onClick={() => setAskLeague(league)}
-                  className={cls("rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase", askLeague === league ? "bg-gold text-bg" : "bg-surface-2 text-muted")}
-                >
-                  {league}
-                </button>
-              ))}
-            </div>
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              onFocus={() => visibleHits.length && setOpen(true)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || q.trim().length < 2) return;
+        <div className="md:hidden" ref={menuRef}>
+          <div className="relative flex h-14 items-center justify-between px-3">
+            <button
+              type="button"
+              aria-label="Open menu"
+              aria-expanded={menuOpen}
+              onClick={() => {
+                setSearchOpen(false);
                 setOpen(false);
-                router.push(`/ask?league=${askLeague}&q=${encodeURIComponent(q.trim())}`);
+                setMenuOpen((value) => !value);
               }}
-              placeholder="Ask about a player, team, or stat…"
-              className="w-full rounded-full border border-white/10 bg-surface px-4 py-2.5 text-sm outline-none ring-gold/40 placeholder:text-muted focus:ring-2"
-            />
-            {open && visibleHits.length > 0 && (
-              <div className="absolute left-0 right-0 top-12 z-50 max-h-80 overflow-auto rounded-2xl border border-white/10 bg-surface shadow-xl">
-                {visibleHits.map((hit) => (
+              className="relative inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface-2 text-text"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M4 7h16" />
+                <path d="M4 12h16" />
+                <path d="M4 17h16" />
+              </svg>
+              {legs.length > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-bold text-bg">
+                  {legs.length}
+                </span>
+              )}
+            </button>
+            <Link href="/insights" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+              <HoneyLogo compact />
+            </Link>
+            <button
+              type="button"
+              aria-label={searchOpen ? "Close search" : "Open search"}
+              aria-expanded={searchOpen}
+              onClick={() => (searchOpen ? closeMobileSearch() : openMobileSearch())}
+              className={cls(
+                "inline-flex h-10 w-10 items-center justify-center rounded-full",
+                searchOpen ? "bg-gold text-bg" : "bg-surface-2 text-text",
+              )}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="6.5" />
+                <path d="M16 16l4 4" />
+              </svg>
+            </button>
+          </div>
+          {searchOpen && (
+            <div className="relative px-3 pb-2.5">
+              <div className="flex items-center gap-2">
+                <input
+                  ref={searchRef}
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  onFocus={() => visibleHits.length && setOpen(true)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter") return;
+                    goToAsk();
+                  }}
+                  placeholder="Ask about a player, team, or stat…"
+                  className="min-w-0 flex-1 rounded-full border border-white/10 bg-surface px-4 py-2.5 text-sm outline-none ring-gold/40 placeholder:text-muted focus:ring-2"
+                />
+                <button
+                  type="button"
+                  aria-label="Close search"
+                  onClick={closeMobileSearch}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-2 text-lg leading-none text-text"
+                >
+                  ×
+                </button>
+              </div>
+              {open && visibleHits.length > 0 && (
+                <div className="absolute left-3 right-3 top-full z-50 max-h-80 overflow-auto rounded-2xl border border-white/10 bg-surface shadow-xl">
+                  {visibleHits.map((hit) => (
+                    <button
+                      key={`${hit.type}-${hit.href}-${hit.title}`}
+                      type="button"
+                      className="flex w-full flex-col items-start px-4 py-2.5 text-left hover:bg-surface-2"
+                      onClick={() => chooseHit(hit.href)}
+                    >
+                      <span className="flex items-center gap-2 text-sm font-medium">
+                        {hit.type === "player" || hit.type === "prop" ? (
+                          <PlayerHeadshot name={hit.title} league={hit.league} playerId={hit.type === "player" ? hit.id : undefined} headshot={hit.headshot} />
+                        ) : null}
+                        {hit.title}
+                      </span>
+                      <span className="text-xs text-muted">
+                        {hit.type} · {hit.subtitle}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {menuOpen && (
+            <div className="absolute inset-x-3 top-full z-50 mt-1 rounded-2xl border border-white/10 bg-surface p-3 shadow-xl">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Sports</div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {(["nfl", "nba", "mlb", "ncaaf"] as const).map((league) => (
                   <button
-                    key={`${hit.type}-${hit.href}-${hit.title}`}
+                    key={league}
                     type="button"
-                    className="flex w-full flex-col items-start px-4 py-2.5 text-left hover:bg-surface-2"
                     onClick={() => {
-                      setOpen(false);
-                      setQ("");
-                      router.push(hit.href);
+                      setAskLeague(league);
+                      closeMenu();
                     }}
+                    className={cls(
+                      "rounded-full px-3 py-1.5 text-xs font-semibold uppercase",
+                      askLeague === league ? "bg-gold text-bg" : "bg-surface-2 text-muted",
+                    )}
                   >
-                    <span className="flex items-center gap-2 text-sm font-medium">
-                      {hit.type === "player" || hit.type === "prop" ? (
-                        <PlayerHeadshot name={hit.title} league={hit.league} playerId={hit.type === "player" ? hit.id : undefined} headshot={hit.headshot} />
-                      ) : null}
-                      {hit.title}
-                    </span>
-                    <span className="text-xs text-muted">
-                      {hit.type} · {hit.subtitle}
-                    </span>
+                    {league}
                   </button>
                 ))}
               </div>
-            )}
-          </div>
-          {user ? (
-            <div className="ml-auto flex shrink-0 items-center gap-1 sm:ml-0">
-              <Link href="/account" className="rounded-full bg-gold px-3 py-2 text-xs font-bold text-bg">
-                {user.displayName.split(" ")[0]}
-              </Link>
-              <button type="button" onClick={logout} className="hidden rounded-full bg-surface-2 px-3 py-2 text-xs font-semibold text-text sm:inline">
-                Log Out
-              </button>
+              <div className="mt-3 text-[10px] font-semibold uppercase tracking-wide text-muted">Sections</div>
+              <div className="mt-2 grid grid-cols-2 gap-1.5">
+                {[
+                  { href: "/ask", label: "Ask" },
+                  { href: "/live", label: "Live" },
+                  { href: "/edge", label: "Edge" },
+                  { href: "/calculators", label: "Calc" },
+                  { href: "/guide", label: "Guide" },
+                ].map((item) => (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={closeMenu}
+                    className={cls(
+                      "rounded-xl px-3 py-2 text-sm font-semibold",
+                      active.startsWith(item.href) ? "bg-gold text-bg" : "bg-surface-2 text-text",
+                    )}
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-1.5">
+                <Link
+                  href="/account"
+                  onClick={closeMenu}
+                  className={cls(
+                    "rounded-xl px-3 py-2 text-sm font-semibold",
+                    active.startsWith("/account") ? "bg-gold text-bg" : "bg-surface-2 text-text",
+                  )}
+                >
+                  Account
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    setParlayOpen(true);
+                  }}
+                  className="rounded-xl bg-gold px-3 py-2 text-left text-sm font-bold text-bg"
+                >
+                  Parlay{legs.length ? ` · ${legs.length}` : ""}
+                </button>
+              </div>
+              {!user && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeMenu();
+                    openAuth("login");
+                  }}
+                  className="mt-1.5 w-full rounded-xl bg-surface-2 px-3 py-2 text-sm font-semibold text-text"
+                >
+                  Sign In
+                </button>
+              )}
+              <div className="mt-3">
+                <CollabBadge />
+              </div>
             </div>
-          ) : (
-            <button type="button" onClick={() => openAuth("login")} className="ml-auto shrink-0 rounded-full bg-gold px-3 py-2 text-xs font-bold text-bg sm:ml-0">
-              Sign In
-            </button>
           )}
         </div>
-        <div className="mx-auto flex max-w-7xl flex-wrap gap-2 px-3 pb-2 md:hidden">
-          <Link href="/ask" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/ask") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
-            Ask
-          </Link>
-          <Link href="/live" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/live") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
-            Live
-          </Link>
-          <Link href="/edge" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/edge") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
-            Edge
-          </Link>
-          <Link href="/calculators" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/calculators") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
-            Calc
-          </Link>
-          <Link href="/guide" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/guide") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
-            Guide
-          </Link>
-          <Link href="/account" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/account") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
-            Account
-          </Link>
-          <ParlayNavButton />
-        </div>
-        <div className="px-3 pb-2 md:hidden">
-          <CollabBadge />
-        </div>
-        <nav className="mx-auto hidden max-w-7xl flex-wrap gap-1 px-6 pb-3 md:hidden">
-          {NAV.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cls(
-                "rounded-full px-3 py-1.5 text-sm font-medium",
-                active.startsWith(item.href) ? "bg-gold text-bg" : "text-muted hover:text-text",
-              )}
-            >
-              {item.label}
+        <div className="hidden md:block">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-3 py-3 sm:flex-nowrap sm:gap-3 sm:px-6">
+            <Link href="/insights" className="shrink-0">
+              <HoneyLogo />
             </Link>
-          ))}
-          <Link
-            href="/guide"
-            className={cls(
-              "rounded-full px-3 py-1.5 text-sm font-medium",
-              active.startsWith("/guide") ? "bg-gold text-bg" : "text-muted hover:text-text",
+            <div className="relative order-3 w-full sm:order-none sm:min-w-0 sm:flex-1">
+              <div className="mb-2 flex flex-wrap gap-1">
+                {(["nfl", "nba", "mlb", "ncaaf"] as const).map((league) => (
+                  <button
+                    key={league}
+                    type="button"
+                    onClick={() => setAskLeague(league)}
+                    className={cls("rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase", askLeague === league ? "bg-gold text-bg" : "bg-surface-2 text-muted")}
+                  >
+                    {league}
+                  </button>
+                ))}
+              </div>
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onFocus={() => visibleHits.length && setOpen(true)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || q.trim().length < 2) return;
+                  setOpen(false);
+                  router.push(`/ask?league=${askLeague}&q=${encodeURIComponent(q.trim())}`);
+                }}
+                placeholder="Ask about a player, team, or stat…"
+                className="w-full rounded-full border border-white/10 bg-surface px-4 py-2.5 text-sm outline-none ring-gold/40 placeholder:text-muted focus:ring-2"
+              />
+              {open && visibleHits.length > 0 && (
+                <div className="absolute left-0 right-0 top-12 z-50 max-h-80 overflow-auto rounded-2xl border border-white/10 bg-surface shadow-xl">
+                  {visibleHits.map((hit) => (
+                    <button
+                      key={`${hit.type}-${hit.href}-${hit.title}`}
+                      type="button"
+                      className="flex w-full flex-col items-start px-4 py-2.5 text-left hover:bg-surface-2"
+                      onClick={() => {
+                        setOpen(false);
+                        setQ("");
+                        router.push(hit.href);
+                      }}
+                    >
+                      <span className="flex items-center gap-2 text-sm font-medium">
+                        {hit.type === "player" || hit.type === "prop" ? (
+                          <PlayerHeadshot name={hit.title} league={hit.league} playerId={hit.type === "player" ? hit.id : undefined} headshot={hit.headshot} />
+                        ) : null}
+                        {hit.title}
+                      </span>
+                      <span className="text-xs text-muted">
+                        {hit.type} · {hit.subtitle}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {user ? (
+              <div className="ml-auto flex shrink-0 items-center gap-1 sm:ml-0">
+                <Link href="/account" className="rounded-full bg-gold px-3 py-2 text-xs font-bold text-bg">
+                  {user.displayName.split(" ")[0]}
+                </Link>
+                <button type="button" onClick={logout} className="hidden rounded-full bg-surface-2 px-3 py-2 text-xs font-semibold text-text sm:inline">
+                  Log Out
+                </button>
+              </div>
+            ) : (
+              <button type="button" onClick={() => openAuth("login")} className="ml-auto shrink-0 rounded-full bg-gold px-3 py-2 text-xs font-bold text-bg sm:ml-0">
+                Sign In
+              </button>
             )}
-          >
-            Terms Guide
-          </Link>
-          <ParlayNavButton />
-          <CollabBadge className="ml-auto" />
-        </nav>
+          </div>
+        </div>
       </header>
       <div className="relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-3 py-2 sm:px-6">
         <p className="text-xs text-muted">
@@ -319,6 +500,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                 href={item.href}
                 className="flex min-h-16 flex-col items-center justify-center gap-1 px-1 py-2"
                 style={{ minHeight: 64 }}
+                onClick={closeMenu}
               >
                 <span
                   className={cls(
