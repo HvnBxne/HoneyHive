@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
     let payload = await getProps(league, market);
     if (!payload.rows.length) {
       const saved = snapshotLeague(await loadSnapshot(), league);
-      const snapRows = (saved?.props ?? []).filter((row) => row.marketKey === market || !market);
+      const snapRows = (saved?.props ?? []).filter((row) => market === "all" || row.marketKey === market || (market === "touchdowns" && (row.marketKey === "touchdowns" || row.marketKey === "passing-tds")) || !market);
       if (snapRows.length) payload = { rows: snapRows, fetchedAt: snapRows[0]?.provenance.fetchedAt ?? payload.fetchedAt };
     }
     let rows = payload.rows;
@@ -72,7 +72,12 @@ export async function GET(request: NextRequest) {
           const line = altPair
             ? Math.max(overLine ?? 0, underLine ?? 0)
             : (overLine ?? underLine);
-          const stat = MARKET_STAT[row.market] ?? MARKET_STAT[row.marketKey] ?? LEAGUE_MAP[league].propMarkets[0].stat;
+          const stat =
+            row.marketKey === "touchdowns"
+              ? "anytimeTouchdowns"
+              : row.marketKey === "passing-tds"
+                ? "passingTouchdowns"
+                : (MARKET_STAT[row.market] ?? MARKET_STAT[row.marketKey] ?? LEAGUE_MAP[league].propMarkets[0].stat);
           if (!playerId || line == null) {
             return { ...row, espnPlayerId: playerId ?? undefined, hitRates: null, stat, model: null };
           }

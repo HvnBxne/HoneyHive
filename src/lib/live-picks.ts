@@ -222,7 +222,20 @@ function sidePick(game: Game, winProbHome: number | null, split?: SplitGame | nu
 }
 
 function propStat(row: PropRow) {
+  if (row.marketKey === "touchdowns") return "anytimeTouchdowns";
+  if (row.marketKey === "passing-tds") return "passingTouchdowns";
   return MARKET_STAT[row.marketKey] ?? MARKET_STAT[row.market.toLowerCase()] ?? row.marketKey;
+}
+
+function livePropActual(player: LiveSummary["players"][number], stat: string) {
+  if (stat === "anytimeTouchdowns") {
+    const parts = ["rushingTouchdowns", "receivingTouchdowns", "kickReturnTouchdowns", "puntReturnTouchdowns"];
+    if (parts.some((key) => typeof player.stats[key] === "number")) {
+      return parts.reduce((sum, key) => sum + (player.stats[key] ?? 0), 0);
+    }
+    return undefined;
+  }
+  return player.stats[stat] ?? (stat === "totalRebounds" ? player.stats.rebounds : undefined);
 }
 
 function asWinProb(value: number | null) {
@@ -240,14 +253,15 @@ function propPicks(game: Game, rows: PropRow[], players: LiveSummary["players"],
     const player = players.find((item) => normalizeName(item.name) === normalizeName(row.playerName));
     if (!player) continue;
     const stat = propStat(row);
-    const actual = player.stats[stat] ?? (stat === "totalRebounds" ? player.stats.rebounds : undefined);
+    const actual = livePropActual(player, stat);
     const overLine = row.over.line;
     const underLine = row.under.line;
     const line = overLine ?? underLine;
     if (actual == null || line == null) continue;
     const expected = line * paceShare;
     const gap = actual - expected;
-    if (Math.abs(gap) < Math.max(2, line * 0.18)) continue;
+    const touchdownMarket = stat === "anytimeTouchdowns" || stat === "passingTouchdowns";
+    if (Math.abs(gap) < (touchdownMarket ? 0.35 : Math.max(2, line * 0.18))) continue;
     const side = gap > 0 ? "over" : "under";
     const sideLine = side === "over" ? (overLine ?? line) : (underLine ?? line);
     if (side === "over" && actual >= sideLine) continue;
@@ -265,7 +279,12 @@ function propPicks(game: Game, rows: PropRow[], players: LiveSummary["players"],
         score,
         title: `Live Player Momentum Prop · ${row.playerName}`,
         why: `${row.playerName} has ${actual} ${row.market} so far, ${gap > 0 ? "ahead of" : "behind"} the pace needed for ${sideLine}. Live ${side === "over" ? "Over" : "Under"} lean.`,
-        selection: `Live ${row.playerName} ${side === "over" ? "Over" : "Under"} ${sideLine}`,
+        selection:
+          row.marketKey === "touchdowns"
+            ? `Live ${row.playerName} Anytime TD`
+            : row.marketKey === "passing-tds"
+              ? `Live ${row.playerName} ${side === "over" ? "Over" : "Under"} ${sideLine} Pass TDs`
+              : `Live ${row.playerName} ${side === "over" ? "Over" : "Under"} ${sideLine}`,
         side,
         line: sideLine,
         odds: side === "over" ? row.over.odds : row.under.odds,
@@ -277,7 +296,11 @@ function propPicks(game: Game, rows: PropRow[], players: LiveSummary["players"],
       }),
     );
   }
-  return picks.sort((a, b) => b.score - a.score).slice(0, 2);
+  const ranked = picks.sort((a, b) => b.score - a.score);
+  const top = ranked.slice(0, 2);
+  const touchdown = ranked.find((pick) => pick.statType === "anytimeTouchdowns" || pick.statType === "passingTouchdowns");
+  if (touchdown && !top.some((pick) => pick.id === touchdown.id)) top.push(touchdown);
+  return top;
 }
 
 async function propsForLeague(league: LeagueId) {

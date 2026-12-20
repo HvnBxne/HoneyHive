@@ -40,11 +40,17 @@ export async function GET(request: NextRequest) {
         }
       }
     }
-    const values = valuesFor(log.games, defaultStat);
+    const statKey =
+      defaultStat === "touchdowns" || defaultStat === "anytimeTouchdowns"
+        ? "anytimeTouchdowns"
+        : defaultStat === "passing-tds" || defaultStat === "passingTouchdowns"
+          ? "passingTouchdowns"
+          : defaultStat;
+    const values = valuesFor(log.games, statKey);
     const modelLine = median(values);
     const line = liveLine ?? modelLine;
     const opponentAbbr = request.nextUrl.searchParams.get("opp") ?? undefined;
-    const hitRates = line != null ? computeHitRates(log.games, defaultStat, line, "over", opponentAbbr) : null;
+    const hitRates = line != null ? computeHitRates(log.games, statKey, line, "over", opponentAbbr) : null;
     const [board, injuries, teams] = await Promise.all([
       getScoreboard(league).catch(() => null),
       getLeagueInjuries(league).catch(() => []),

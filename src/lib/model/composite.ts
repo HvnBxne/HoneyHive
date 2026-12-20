@@ -92,6 +92,7 @@ export function workloadFloor(league: LeagueId, marketKey: string) {
   if (league === "nba") return 24;
   if (league === "mlb") return 3;
   if (marketKey.includes("passing")) return league === "ncaaf" ? 20 : 24;
+  if (marketKey.includes("touchdown")) return 4;
   if (marketKey.includes("rushing")) return 8;
   return 4;
 }

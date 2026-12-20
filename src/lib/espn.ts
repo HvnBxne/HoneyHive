@@ -386,6 +386,22 @@ export async function getPlayerGameLog(
           const value = parseStatValue(ev.stats?.[idx]);
           if (value !== null) stats[name] = value;
         });
+        if (league === "nfl" || league === "ncaaf") {
+          const skill =
+            stats.rushingTouchdowns != null ||
+            stats.receivingTouchdowns != null ||
+            stats.rushingYards != null ||
+            stats.receivingYards != null ||
+            stats.receptions != null ||
+            stats.rushingAttempts != null;
+          if (skill) {
+            stats.anytimeTouchdowns =
+              (stats.rushingTouchdowns ?? 0) +
+              (stats.receivingTouchdowns ?? 0) +
+              (stats.kickReturnTouchdowns ?? 0) +
+              (stats.puntReturnTouchdowns ?? 0);
+          }
+        }
         games.push({
           eventId,
           date: metaEv.gameDate ?? "",

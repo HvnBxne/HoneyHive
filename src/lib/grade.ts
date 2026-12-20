@@ -32,6 +32,8 @@ const STAT_ALIASES: Record<string, string[]> = {
   rushingYards: ["rushingYards", "rushing-yards", "rushing yards", "rush yds"],
   receivingYards: ["receivingYards", "receiving-yards", "receiving yards", "rec yds"],
   receptions: ["receptions", "reception"],
+  passingTouchdowns: ["passingTouchdowns", "passing-tds", "passing tds", "passing touchdowns", "pass tds"],
+  anytimeTouchdowns: ["anytimeTouchdowns", "touchdowns", "anytime touchdown", "anytime td"],
   points: ["points", "pts"],
   totalRebounds: ["totalRebounds", "rebounds", "reb", "rebound"],
   rebounds: ["rebounds", "totalRebounds", "reb"],
@@ -140,6 +142,12 @@ function playerStat(player: { stats: Record<string, number> }, statKey: string) 
   if (typeof player.stats[statKey] === "number") return player.stats[statKey];
   if (statKey === "rebounds" && typeof player.stats.totalRebounds === "number") return player.stats.totalRebounds;
   if (statKey === "totalRebounds" && typeof player.stats.rebounds === "number") return player.stats.rebounds;
+  if (statKey === "anytimeTouchdowns") {
+    const parts = ["rushingTouchdowns", "receivingTouchdowns", "kickReturnTouchdowns", "puntReturnTouchdowns"];
+    if (parts.some((key) => typeof player.stats[key] === "number")) {
+      return parts.reduce((sum, key) => sum + (player.stats[key] ?? 0), 0);
+    }
+  }
   return null;
 }
 

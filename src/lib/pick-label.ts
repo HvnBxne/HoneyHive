@@ -1,5 +1,7 @@
 export function shortPropMarket(market?: string | null, marketKey?: string | null) {
   const key = `${marketKey ?? ""} ${market ?? ""}`.toLowerCase();
+  if (key.includes("passing-tds") || key.includes("passing tds") || key.includes("passing touchdown")) return "Pass TDs";
+  if (key.includes("anytime") || (key.includes("touchdown") && !key.includes("passing"))) return "Anytime TD";
   if (key.includes("passing")) return "Pass Yds";
   if (key.includes("rushing")) return "Rush Yds";
   if (key.includes("receiving")) return "Rec Yds";

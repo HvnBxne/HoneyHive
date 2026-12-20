@@ -28,6 +28,8 @@ const MARKETS: Record<LeagueId, { key: string; label: string }[]> = {
     { key: "rushing-yards", label: "Rush Yds" },
     { key: "receiving-yards", label: "Rec Yds" },
     { key: "receptions", label: "Receptions" },
+    { key: "touchdowns", label: "Touchdowns" },
+    { key: "all", label: "All" },
   ],
   ncaaf: [
     { key: "passing-yards", label: "Pass Yds" },
@@ -57,6 +59,25 @@ const SORTS: { key: PropSort; label: string }[] = [
   { key: "edge", label: "Highest Edge" },
   { key: "odds", label: "Best Odds" },
 ];
+
+function touchdownHitNote(row: Row) {
+  const window = row.hitRates?.l10;
+  if (!window || window.total <= 0) return null;
+  if (row.marketKey === "touchdowns") return `Scored a TD in ${window.hits} of last ${window.total}`;
+  if (row.marketKey === "passing-tds") {
+    const line = row.over.line ?? row.under.line;
+    if (line == null) return null;
+    return `${Math.floor(line) + 1}+ Pass TDs in ${window.hits} of last ${window.total}`;
+  }
+  return null;
+}
+
+function propSelection(row: Row, side: "over" | "under") {
+  if (row.marketKey === "touchdowns") return "Anytime TD";
+  const line = side === "over" ? (row.over.line ?? row.under.line) : (row.under.line ?? row.over.line);
+  const unit = shortPropMarket(row.market, row.marketKey);
+  return `${side === "over" ? "Over" : "Under"} ${line ?? ""} ${unit}`.trim();
+}
 
 function historicalHitRate(row: Row) {
   return row.hitRates?.l10.pct ?? row.hitRates?.season.pct ?? row.hitRates?.l20.pct ?? row.hitRates?.l5.pct ?? null;
@@ -237,8 +258,7 @@ function PropsInner() {
                 : `/props?league=${row.league}&q=${encodeURIComponent(row.playerName)}`;
               const matched = gameForMatchup(games, row.matchup);
               const locked = lockedGameForMatchup(games, row.matchup);
-              const line = row.over.line ?? row.under.line;
-              const unit = shortPropMarket(row.market, row.marketKey);
+              const tdNote = touchdownHitNote(row);
               return (
                 <tr key={row.id} className="border-t border-white/5 bg-surface">
                   <td className="px-3 py-3">
@@ -249,6 +269,7 @@ function PropsInner() {
                     <div className="text-xs text-muted">
                       {row.matchup} · {row.market}
                     </div>
+                    {tdNote && <div className="mt-1 text-[11px] text-honey">{tdNote}</div>}
                     {looksLikeAltPropLine(row.over.line, row.under.line) && (
                       <div className="mt-1 text-[11px] text-muted">One side looks like an alternate line, so the model uses the main number only.</div>
                     )}
@@ -271,7 +292,7 @@ function PropsInner() {
                     </div>
                   </td>
                   <td className="px-3 py-3 tabular">
-                    o{row.over.line ?? "—"} / u{row.under.line ?? "—"}
+                    {row.marketKey === "touchdowns" ? "Anytime TD" : `o${row.over.line ?? "—"} / u${row.under.line ?? "—"}`}
                   </td>
                   <td className="px-3 py-3 text-xs">
                     <div className="flex flex-col gap-1">
@@ -287,7 +308,7 @@ function PropsInner() {
                                 kind: "prop",
                                 title: `${row.playerName} ${row.market}`,
                                 matchup: row.matchup ?? row.playerName,
-                                selection: `Over ${line ?? ""} ${unit}`.trim(),
+                                selection: propSelection(row, "over"),
                                 line: row.over.line ?? row.under.line,
                                 odds: row.over.odds,
                                 playerName: row.playerName,
@@ -316,7 +337,7 @@ function PropsInner() {
                                 kind: "prop",
                                 title: `${row.playerName} ${row.market}`,
                                 matchup: row.matchup ?? row.playerName,
-                                selection: `Under ${row.under.line ?? row.over.line ?? ""} ${unit}`.trim(),
+                                selection: propSelection(row, "under"),
                                 line: row.under.line ?? row.over.line,
                                 odds: row.under.odds,
                                 playerName: row.playerName,
