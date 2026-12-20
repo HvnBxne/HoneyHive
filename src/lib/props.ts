@@ -1,6 +1,7 @@
 import { getActionNetworkProps } from "./action-props";
 import { LEAGUE_MAP } from "./leagues";
 import { cached, fetchText, normalizeName, nowIso, parseAmerican } from "./http";
+import { quotesFromRow } from "./prop-quotes";
 import type { LeagueId, PropRow, PropSide } from "./types";
 
 const PROPS_TTL = 6 * 60_000;
@@ -136,7 +137,7 @@ function pickSide(current: PropSide, next: PropSide, lockedLine: number | null) 
 function dedupePrimary(rows: PropRow[]) {
   const seen = new Map<string, PropRow>();
   for (const row of rows) {
-    const key = `${normalizeName(row.playerName)}:${row.marketKey}`;
+    const key = `${row.league}:${row.matchup ?? ""}:${normalizeName(row.playerName)}:${row.marketKey}:${row.over.line ?? row.under.line ?? ""}`;
     if (!seen.has(key)) seen.set(key, row);
   }
   return [...seen.values()];
@@ -146,7 +147,7 @@ export function uniquePropRows(rows: PropRow[]) {
   const seen = new Set<string>();
   const unique: PropRow[] = [];
   for (const row of rows) {
-    const key = `${normalizeName(row.playerName)}:${row.marketKey}:${(row.matchup ?? "").toLowerCase()}`;
+    const key = `${row.league}:${normalizeName(row.playerName)}:${row.marketKey}:${(row.matchup ?? "").toLowerCase()}:${row.over.line ?? row.under.line ?? ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
     unique.push(row);
@@ -157,23 +158,24 @@ export function uniquePropRows(rows: PropRow[]) {
 function mergePropRows(primary: PropRow[], extra: PropRow[]) {
   const merged = new Map<string, PropRow>();
   for (const row of [...dedupePrimary(primary), ...extra]) {
-    const key = `${normalizeName(row.playerName)}:${row.marketKey}`;
+    const key = `${row.league}:${(row.matchup ?? "").toLowerCase()}:${normalizeName(row.playerName)}:${row.marketKey}:${row.over.line ?? row.under.line ?? ""}`;
     const prev = merged.get(key);
     if (!prev) {
-      merged.set(key, row);
+      merged.set(key, { ...row, quotes: quotesFromRow(row) });
       continue;
     }
     const lockedLine = prev.over.line ?? prev.under.line;
-    merged.set(key, {
+    const next = {
       ...prev,
       playerName: prev.playerName || row.playerName,
       matchup: prev.matchup || row.matchup,
       over: pickSide(prev.over, row.over, lockedLine),
-      under: pickSide(prev.under, row.under, prev.over.line ?? lockedLine),
+      under: pickSide(prev.under, row.under, lockedLine),
       bookLines: mergeBookLines(prev.bookLines, row.bookLines),
       gameState: prev.gameState ?? row.gameState,
       provenance: prev.provenance.source === "ScoresAndOdds" ? prev.provenance : row.provenance.source === "ScoresAndOdds" ? row.provenance : prev.provenance,
-    });
+    };
+    merged.set(key, { ...next, quotes: quotesFromRow({ ...next, quotes: [...(prev.quotes ?? []), ...(row.quotes ?? [])] }) });
   }
   return [...merged.values()];
 }

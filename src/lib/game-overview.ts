@@ -9,6 +9,7 @@ import { getStatyxSlate, mergeStatyxInjuries, statyxLeagueAllowed, statyxOpponen
 import { noVigPair } from "./odds";
 import { findGameFromMatchup } from "./pick-legs";
 import { looksLikeAltPropLine, shortPropMarket, signedLine } from "./pick-label";
+import { pairedOtherOdds } from "./prop-quotes";
 import { getProps, uniquePropRows } from "./props";
 import { loadSnapshot, snapshotLeague } from "./snapshot";
 import { deriveSignals, getSplits, matchSplitToGame } from "./splits";
@@ -29,10 +30,13 @@ import {
   teamAvailability,
 } from "./model";
 import type { GameSharpContext } from "./model/sharp";
+import { buildTotalHistory } from "./model/total-history";
+import { reconcileScoreboard } from "./scoreboard";
 import type {
   Game,
   GameLogEntry,
   GameOverviewCard,
+  GameProjection,
   GameOverviewPayload,
   LeagueId,
   OverviewPick,
@@ -53,7 +57,7 @@ function rate(hits: number, total: number) {
   };
 }
 
-function decided(results: TeamResult[], test: (row: TeamResult) => boolean | null) {
+function decided<T>(results: T[], test: (row: T) => boolean | null) {
   const flags: boolean[] = [];
   for (const row of results) {
     const value = test(row);
@@ -94,6 +98,7 @@ function fairNote(game: Game, side: "home" | "away") {
 function teamPick(
   game: Game,
   partial: Omit<OverviewPick, "league" | "eventId" | "matchup" | "homeAbbr" | "awayAbbr" | "provenance">,
+  provenance?: OverviewPick["provenance"],
 ): OverviewPick {
   return {
     ...partial,
@@ -102,11 +107,24 @@ function teamPick(
     matchup: `${game.away.abbr} @ ${game.home.abbr}`,
     homeAbbr: game.home.abbr,
     awayAbbr: game.away.abbr,
-    provenance: [
+    provenance: provenance ?? [
       { kind: "LIVE", source: game.odds?.lineLabel ?? game.odds?.provider ?? "Posted line", fetchedAt: game.provenance.fetchedAt },
       { kind: "MODEL", source: partial.basis === "player-log" ? "HoneyHive projection from ESPN game logs" : "HoneyHive projection from recent team results", fetchedAt: nowIso() },
     ],
   };
+}
+
+
+function presentProjection(projection: GameProjection | null): GameProjection | null {
+  if (!projection) return null;
+  const margin = projection.awayMean != null && projection.homeMean != null ? projection.awayMean - projection.homeMean : null;
+  const displayed = reconcileScoreboard(projection.totalMean, margin);
+  return { ...projection, displayAway: displayed.away, displayHome: displayed.home, marginClamped: displayed.clamped };
+}
+
+function sampleWindow(total: number, requested: number) {
+  if (total >= requested) return requested === 10 ? "Last 10" : `${requested} decided`;
+  return `${total} decided`;
 }
 
 function bestSide<T extends { compositeScore: number; hitRate: { pct: number | null; total: number } }>(left: T | null, right: T | null) {
@@ -175,7 +193,7 @@ function gameLevelPicks(
         line: spreadAwayLine,
         odds: game.odds.spreadAway.odds,
         side: game.away.abbr,
-        hitRate: { ...window, window: "Last 10" },
+        hitRate: { ...window, window: sampleWindow(window.total, 10) },
         compositeScore: scored.compositeScore,
         projection: scored.projection,
         availability: awayAvail.note,
@@ -226,7 +244,7 @@ function gameLevelPicks(
         line: spreadHomeLine,
         odds: game.odds.spreadHome.odds,
         side: game.home.abbr,
-        hitRate: { ...window, window: "Last 10" },
+        hitRate: { ...window, window: sampleWindow(window.total, 10) },
         compositeScore: scored.compositeScore,
         projection: scored.projection,
         availability: homeAvail.note,
@@ -245,23 +263,12 @@ function gameLevelPicks(
 
   const total = game.odds?.total;
   if (total != null && game.odds?.over?.odds != null && game.odds?.under?.odds != null) {
-    const pooled = new Map<string, TeamResult>();
-    for (const row of [...away, ...home]) pooled.set(row.eventId || `${row.date}:${row.teamScore}:${row.oppScore}`, row);
-    const games = [...pooled.values()];
-    const combined = games.map((row) => row.teamScore + row.oppScore);
-    const over = decided(games, (row) => {
-      const sum = row.teamScore + row.oppScore;
-      return sum === total ? null : sum > total;
-    });
-    const under = decided(games, (row) => {
-      const sum = row.teamScore + row.oppScore;
-      return sum === total ? null : sum < total;
-    });
-    const seasonCombined = (() => {
-      const pooledSeason = new Map<string, TeamResult>();
-      for (const row of [...awayResults, ...homeResults]) pooledSeason.set(row.eventId || `${row.date}:${row.teamScore}:${row.oppScore}`, row);
-      return [...pooledSeason.values()].map((row) => row.teamScore + row.oppScore);
-    })();
+    const history = buildTotalHistory(game.away.id, awayResults, game.home.id, homeResults, game.startUtc, { league: game.league });
+    const games = history.recent;
+    const combined = games.map((row) => row.total);
+    const over = decided(games, (row) => (row.total === total ? null : row.total > total));
+    const under = decided(games, (row) => (row.total === total ? null : row.total < total));
+    const seasonCombined = history.season.map((row) => row.total);
     const overScore = scoreTeamValues({
       game,
       values: combined,
@@ -308,7 +315,7 @@ function gameLevelPicks(
       line: total,
       odds: game.odds.over.odds,
       side: "over",
-      hitRate: { ...over, window: "Last 10" },
+      hitRate: { ...over, window: sampleWindow(over.total, 10) },
       compositeScore: overScore.compositeScore,
       projection: overScore.projection,
       availability,
@@ -331,7 +338,7 @@ function gameLevelPicks(
       line: total,
       odds: game.odds.under.odds,
       side: "under",
-      hitRate: { ...under, window: "Last 10" },
+      hitRate: { ...under, window: sampleWindow(under.total, 10) },
       compositeScore: underScore.compositeScore,
       projection: underScore.projection,
       availability,
@@ -381,7 +388,7 @@ function gameLevelPicks(
         line: null,
         odds: game.odds.mlAway.odds,
         side: game.away.abbr,
-        hitRate: { ...window, window: "Last 10" },
+        hitRate: { ...window, window: sampleWindow(window.total, 10) },
         compositeScore: scored.compositeScore,
         projection: scored.projection,
         availability: awayAvail.note,
@@ -428,7 +435,7 @@ function gameLevelPicks(
         line: null,
         odds: game.odds.mlHome.odds,
         side: game.home.abbr,
-        hitRate: { ...window, window: "Last 10" },
+        hitRate: { ...window, window: sampleWindow(window.total, 10) },
         compositeScore: scored.compositeScore,
         projection: scored.projection,
         availability: homeAvail.note,
@@ -488,8 +495,8 @@ function propPick(
   const underRates = useUnder && underLine != null ? computeHitRates(log.games, stat, underLine, "under") : null;
   const overWindow = overRates ? (overRates.l10.total >= MIN_SAMPLE ? overRates.l10 : overRates.season) : null;
   const underWindow = underRates ? (underRates.l10.total >= MIN_SAMPLE ? underRates.l10 : underRates.season) : null;
-  const overLabel = overRates && overRates.l10.total >= MIN_SAMPLE ? "Last 10" : "Season";
-  const underLabel = underRates && underRates.l10.total >= MIN_SAMPLE ? "Last 10" : "Season";
+  const overLabel = overRates ? overRates.l10.label ?? sampleWindow(overRates.l10.total, 10) : "Season";
+  const underLabel = underRates ? underRates.l10.label ?? sampleWindow(underRates.l10.total, 10) : "Season";
   const unit = shortPropMarket(row.market, row.marketKey);
   const opponentAbbr = row.teamHint && game.home.abbr === row.teamHint ? game.away.abbr : row.teamHint && game.away.abbr === row.teamHint ? game.home.abbr : "";
   const dvpAllowed = statyx && opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, row.position, row.marketKey) : null;
@@ -513,7 +520,7 @@ function propPick(
           leagueAvgAllowed: dvpLeague ?? leagueAvg,
           memoKey: `prop:${game.league}:${row.playerName}:${stat}`,
           sideOdds: row.over.odds,
-          otherOdds: overLine === underLine ? row.under.odds : null,
+          otherOdds: pairedOtherOdds(row, "over"),
           teamHint: row.teamHint ?? undefined,
           usageFactor,
         })
@@ -535,7 +542,7 @@ function propPick(
           leagueAvgAllowed: dvpLeague ?? leagueAvg,
           memoKey: `prop:${game.league}:${row.playerName}:${stat}`,
           sideOdds: row.under.odds,
-          otherOdds: overLine === underLine ? row.over.odds : null,
+          otherOdds: pairedOtherOdds(row, "under"),
           teamHint: row.teamHint ?? undefined,
           usageFactor,
         })
@@ -570,7 +577,10 @@ function propPick(
             game,
             sharpNotes: overModel.sharpNotes,
           }),
-        })
+        }, [
+          { kind: "LIVE", source: row.over.book || row.provenance.source, fetchedAt: row.provenance.fetchedAt },
+          { kind: "MODEL", source: "HoneyHive projection from ESPN game logs", fetchedAt: nowIso() },
+        ])
       : null;
   const under =
     underModel && !underModel.blocked && underLine != null && row.under.odds != null && underWindow?.pct != null
@@ -601,7 +611,10 @@ function propPick(
             game,
             sharpNotes: underModel.sharpNotes,
           }),
-        })
+        }, [
+          { kind: "LIVE", source: row.under.book || row.provenance.source, fetchedAt: row.provenance.fetchedAt },
+          { kind: "MODEL", source: "HoneyHive projection from ESPN game logs", fetchedAt: nowIso() },
+        ])
       : null;
   const chosen = bestSide(over, under);
   if (!chosen || chosen.hitRate.total < MIN_SAMPLE) return null;
@@ -695,7 +708,7 @@ async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Pro
     cards.push({
       game,
       picks: ranked.slice(0, 4),
-      projection: projectGame(game, awayResults, homeResults, context),
+      projection: presentProjection(projectGame(game, awayResults, homeResults, context)),
     });
     leftovers.push(...ranked.slice(4));
   }

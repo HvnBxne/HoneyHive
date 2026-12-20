@@ -8,7 +8,9 @@ import { fallbackAllowed, getLeagueInjuries, scorePropModel } from "@/lib/model"
 import { getStatyxSlate, mergeStatyxInjuries, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "@/lib/statyx";
 import { findGameFromMatchup } from "@/lib/pick-legs";
 import { looksLikeAltPropLine } from "@/lib/pick-label";
+import { pairedOtherOdds } from "@/lib/prop-quotes";
 import { getProps } from "@/lib/props";
+import { normalizeTeamAbbr } from "@/lib/hit-rates";
 import { resolveHeadshot } from "@/lib/headshots";
 import { displayPosition, inferPositionFromMarket, marketFitsPosition } from "@/lib/player-stats";
 import { normalizeName } from "@/lib/http";
@@ -103,8 +105,14 @@ export async function GET(request: NextRequest) {
             return { ...row, espnPlayerId: playerId ?? undefined, hitRates: null, stat, model: null };
           }
           const log = await getPlayerGameLog(league, playerId);
-          const opponent = row.matchup?.split(/@|vs\.?/i).map((s) => s.trim()) ?? [];
-          const oppAbbr = opponent.find((part) => part.length <= 4 && part === part.toUpperCase());
+          const matchedGame = findGameFromMatchup(games, row.matchup);
+          const oppAbbr = row.teamHint && matchedGame
+            ? normalizeTeamAbbr(matchedGame.home.abbr) === normalizeTeamAbbr(row.teamHint)
+              ? matchedGame.away.abbr
+              : normalizeTeamAbbr(matchedGame.away.abbr) === normalizeTeamAbbr(row.teamHint)
+                ? matchedGame.home.abbr
+                : undefined
+            : undefined;
           const hitRates = computeHitRates(log.games, stat, line, "over", oppAbbr);
           const game =
             findGameFromMatchup(games, row.matchup) ??
@@ -141,10 +149,32 @@ export async function GET(request: NextRequest) {
             leagueAvgAllowed: dvpLeague ?? fallbackAllowed(league),
             memoKey: `prop:${league}:${playerId}:${stat}`,
             sideOdds: row.over.odds,
-            otherOdds: row.over.line != null && row.under.line != null && row.over.line === row.under.line ? row.under.odds : null,
+            otherOdds: pairedOtherOdds(row, "over"),
             teamHint: row.teamHint ?? undefined,
             usageFactor: statyxUsageFactor(statyx, row.playerName, row.marketKey),
           }).view;
+          const underModel =
+            row.under.line != null && row.under.odds != null
+              ? scorePropModel({
+                  league,
+                  games: log.games,
+                  values: valuesFor(log.games, stat),
+                  marketKey: row.marketKey,
+                  line: row.under.line,
+                  side: "under",
+                  empiricalPct: computeHitRates(log.games, stat, row.under.line, "under", oppAbbr).l10.pct,
+                  playerName: row.playerName,
+                  game,
+                  injuries: mergedInjuries,
+                  opponentAllowed: dvpAllowed,
+                  leagueAvgAllowed: dvpLeague ?? fallbackAllowed(league),
+                  memoKey: `prop:${league}:${playerId}:${stat}:under`,
+                  sideOdds: row.under.odds,
+                  otherOdds: pairedOtherOdds(row, "under"),
+                  teamHint: row.teamHint ?? undefined,
+                  usageFactor: statyxUsageFactor(statyx, row.playerName, row.marketKey),
+                }).view
+              : null;
           return {
             ...row,
             espnPlayerId: playerId ?? undefined,
@@ -152,6 +182,10 @@ export async function GET(request: NextRequest) {
             stat,
             hitRates,
             model,
+            sides: {
+              over: { line: row.over.line, odds: row.over.odds, book: row.over.book, model },
+              under: row.under.line == null ? null : { line: row.under.line, odds: row.under.odds, book: row.under.book, model: underModel },
+            },
           };
         } catch {
           return { ...row, hitRates: null, model: null };

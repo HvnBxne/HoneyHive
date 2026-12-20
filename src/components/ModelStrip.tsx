@@ -57,7 +57,7 @@ export function GameProjectionStrip({
   return (
     <p className="mt-2 text-xs text-muted">
       {liveOrFinal ? "Pregame projection from recent games: " : ""}
-      Projected score {awayAbbr} {projection.awayMean ?? "—"}, {homeAbbr} {projection.homeMean ?? "—"}.
+      Projected score {awayAbbr} {projection.displayAway ?? projection.awayMean ?? "—"}, {homeAbbr} {projection.displayHome ?? projection.homeMean ?? "—"}.
       {projection.totalMean != null
         ? ` Projected total ${projection.totalMean} (median ${projection.totalMedian ?? "—"}, middle 80% ${projection.totalP10 ?? "—"}–${projection.totalP90 ?? "—"}).`
         : ""}

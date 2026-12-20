@@ -1,6 +1,6 @@
 import { findPlayerId, getMlbResearchSlate, getPlayerGameLog, getPlayerPosition, getScoreboard, getTeams, searchPlayers } from "./espn";
 import { resolveHeadshot } from "./headshots";
-import { computeHitRates, valuesFor } from "./hit-rates";
+import { computeHitRates, normalizeTeamAbbr, valuesFor } from "./hit-rates";
 import { cached, normalizeName } from "./http";
 import { LEAGUE_MAP } from "./leagues";
 import { getBoardWithLines } from "./lines";
@@ -191,19 +191,39 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
   const team = teams.find((item) => item.abbr === log.player.team);
   const props = stat.marketKey ? await getProps(league, stat.marketKey).catch(() => ({ rows: [] as PropRow[] })) : { rows: [] as PropRow[] };
   const live = props.rows.find((row) => normalizeName(row.playerName) === normalizeName(playerName));
-  const line = live?.over.line ?? live?.under.line ?? null;
-  const rates = line == null ? null : computeHitRates(games, resolvedStat, line, "over");
-  const dist = projectDistribution(valuesFor(games, resolvedStat));
-  const modelHit = dist && line != null ? modelHitProbability(dist, line, "over") : null;
+  const askedSide = /\bunder\b/i.test(question) ? "under" : "over";
+  const askedLineMatch = question.match(/\b(?:over|under)\s+(\d+(?:\.\d+)?)/i) ?? question.match(/\b(\d+(?:\.\d+)?)\s+(?:yards|yds|points|receptions|rebounds|assists)\b/i);
+  const askedLine = askedLineMatch ? Number(askedLineMatch[1]) : null;
+  const liveLine = askedSide === "under" ? live?.under.line ?? live?.over.line ?? null : live?.over.line ?? live?.under.line ?? null;
+  const line = askedLine ?? liveLine;
+  const hypothetical = askedLine != null && (liveLine == null || Math.abs(askedLine - liveLine) > 0.001);
+  const opponentToken = question.match(/\b(?:vs\.?|versus|against)\s+([A-Za-z]{2,3})\b/i)?.[1];
+  const opponentAbbr = opponentToken ? normalizeTeamAbbr(opponentToken) : "";
+  const opponentGames = opponentAbbr ? games.filter((game) => normalizeTeamAbbr(game.opponentAbbr) === opponentAbbr) : games;
+  const h2hAmbiguous = Boolean(opponentAbbr && opponentGames.length === 0 && games.some((game) => !game.opponentAbbr));
+  const scoped = opponentAbbr && !h2hAmbiguous ? opponentGames : games;
+  const rates = line == null ? null : computeHitRates(scoped, resolvedStat, line, askedSide, opponentAbbr || undefined);
+  const dist = projectDistribution(valuesFor(scoped, resolvedStat));
+  const modelHit = dist && line != null ? modelHitProbability(dist, line, askedSide) : null;
   const windowLabel = limit === 99 ? "this season" : `the last ${Math.min(limit, table.values.length || limit)} games`;
   const splitLabel = homeOnly ? " at home" : awayOnly ? " on the road" : "";
   const seasonValues = games.map((game) => game.stats[resolvedStat]).filter((value): value is number => typeof value === "number");
   const seasonTotal = seasonValues.reduce((acc, value) => acc + value, 0);
   const seasonText = seasonValues.length && limit !== 99 ? ` ${playerName} has ${fmt(seasonTotal)} ${stat.label} across ${seasonValues.length} games this season.` : "";
+  const sampleLabel = rates?.l10.label ?? `${rates?.l10.available ?? 0} available`;
+  const h2hText = opponentAbbr
+    ? h2hAmbiguous || !opponentGames.length
+      ? ` Head-to-head vs ${opponentAbbr} is unavailable.`
+      : opponentGames.length && !(rates?.h2h.total)
+        ? ` Head-to-head vs ${opponentAbbr}: ${rates?.h2h.hits ?? 0}/${rates?.h2h.total ?? 0} decided from ${opponentGames.length} game${opponentGames.length === 1 ? "" : "s"}.`
+        : ` Head-to-head vs ${opponentAbbr}: ${rates?.h2h.hits ?? 0}/${rates?.h2h.total ?? 0} decided.`
+    : "";
   const lineText =
     line == null
       ? "No live prop line is posted right now."
-      : `The live line is ${line} ${stat.label}. ${playerName} cleared that Over in ${rates?.l10.hits ?? 0} of the last ${rates?.l10.total ?? 0} decided games${modelHit == null ? "" : `, and the model hit chance is ${fmt(modelHit)}%`}.`;
+      : hypothetical
+        ? `Hypothetical ${askedSide} ${line} ${stat.label} is not a live posted price. ${playerName} hit that side in ${rates?.l10.hits ?? 0} of ${rates?.l10.total ?? 0} decided games (${sampleLabel}).${h2hText}`
+        : `The live line is ${line} ${stat.label}. ${playerName} hit the ${askedSide} in ${rates?.l10.hits ?? 0} of ${rates?.l10.total ?? 0} decided games (${sampleLabel})${modelHit == null ? "" : `, and the model hit chance is ${fmt(modelHit)}%`}.${h2hText}`;
   return nowAnswer(
     league,
     question,
@@ -511,13 +531,14 @@ async function answerProps(league: LeagueId, question: string, hits: AskAnswer["
   const scored = [];
   for (const row of sample) {
     const playerId = row.espnPlayerId ?? (await findPlayerId(league, row.playerName).catch(() => null));
-    const line = row.over.line ?? row.under.line;
+    const sideKey = /\bunder\b/.test(text) ? "under" : "over";
+    const line = sideKey === "under" ? row.under.line : row.over.line;
     if (!playerId || line == null) continue;
     const log = await getPlayerGameLog(league, playerId).catch(() => null);
     if (!log) continue;
-    const rates = computeHitRates(log.games, market.stat, line, /under/.test(text) ? "under" : "over");
+    const rates = computeHitRates(log.games, market.stat, line, sideKey);
     const dist = projectDistribution(valuesFor(log.games, market.stat));
-    const modelHit = dist ? modelHitProbability(dist, line, /under/.test(text) ? "under" : "over") : rates.l10.pct;
+    const modelHit = dist ? modelHitProbability(dist, line, sideKey) : rates.l10.pct;
     scored.push({ row, playerId, log, rates, modelHit, line });
   }
   scored.sort((a, b) => (b.modelHit ?? -1) - (a.modelHit ?? -1) || (b.rates.l10.pct ?? -1) - (a.rates.l10.pct ?? -1));

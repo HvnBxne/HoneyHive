@@ -38,6 +38,7 @@ import {
   type SharpNote,
 } from "./sharp";
 import { clipMargin } from "./sharp-math";
+import { buildTotalHistory } from "./total-history";
 
 export function pointsAllowed(results: TeamResult[]) {
   return average(results.slice(0, 10).map((row) => row.oppScore));
@@ -141,13 +142,11 @@ export function projectGame(
   if (context && away) away = shiftDistribution(away, cappedShift(context.expectedAwayScore, away.mean, context.scoreCap));
   if (context && home) home = shiftDistribution(home, cappedShift(context.expectedHomeScore, home.mean, context.scoreCap));
 
-  const pooled = new Map<string, number>();
-  for (const row of [...awayResults, ...homeResults]) {
-    pooled.set(row.eventId || `${row.date}:${row.teamScore}:${row.oppScore}`, row.teamScore + row.oppScore);
-  }
-  const totals = [...pooled.values()];
-  let totalDist = projectDistribution(windowValues(totals), `team-total:${game.league}:${game.id}`);
-  if (totalDist) totalDist = shrinkDistribution(totalDist, totals, average(totals), 5);
+  const history = buildTotalHistory(game.away.id, awayResults, game.home.id, homeResults, game.startUtc, { league: game.league });
+  const recentTotals = history.recent.map((row) => row.total);
+  const seasonTotals = history.season.map((row) => row.total);
+  let totalDist = projectDistribution(recentTotals, `team-total:${game.league}:${game.id}:${history.recent.map((row) => row.eventId).join("|")}`);
+  if (totalDist) totalDist = shrinkDistribution(totalDist, recentTotals, average(seasonTotals), 5);
   if (context && totalDist) totalDist = shiftDistribution(totalDist, cappedShift(context.expectedTotal, totalDist.mean, context.totalCap));
   if (!away && !home && !totalDist) return null;
   const line = game.odds?.total ?? null;
@@ -340,6 +339,9 @@ export function scorePropModel(input: {
       eligibility: eligibility.reason,
       availability: availabilityNote(flag),
       sample: dist?.sample ?? 0,
+      marketReference: anchored.reference,
+      vigAssumption: anchored.vigAssumption,
+      fairProbability: anchored.fairP == null ? null : Math.round(anchored.fairP * 1000) / 10,
     },
   };
 }

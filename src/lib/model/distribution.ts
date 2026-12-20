@@ -10,6 +10,11 @@ export type OutcomeDistribution = {
 };
 
 const memo = new Map<string, OutcomeDistribution | null>();
+const MODEL_VERSION = "dist-v2";
+
+function historyFingerprint(values: number[]) {
+  return values.map((value, index) => `${index}:${Number.isFinite(value) ? String(value) : "x"}`).join(",");
+}
 
 function percentile(sorted: number[], p: number) {
   if (!sorted.length) return 0;
@@ -28,10 +33,11 @@ function stdev(values: number[], mean: number) {
 }
 
 export function projectDistribution(values: number[], memoKey?: string): OutcomeDistribution | null {
-  if (memoKey && memo.has(memoKey)) return memo.get(memoKey) ?? null;
+  const cacheKey = memoKey ? `${MODEL_VERSION}:${memoKey}:${historyFingerprint(values)}` : undefined;
+  if (cacheKey && memo.has(cacheKey)) return memo.get(cacheKey) ?? null;
   const clean = values.filter((value) => Number.isFinite(value));
   if (clean.length < 5) {
-    if (memoKey) memo.set(memoKey, null);
+    if (cacheKey) memo.set(cacheKey, null);
     return null;
   }
   const window = clean.slice(0, 10);
@@ -45,9 +51,9 @@ export function projectDistribution(values: number[], memoKey?: string): Outcome
     stdev: Math.round(stdev(window, mean) * 10) / 10,
     sample: window.length,
   };
-  if (memoKey) {
+  if (cacheKey) {
     if (memo.size > 500) memo.clear();
-    memo.set(memoKey, result);
+    memo.set(cacheKey, result);
   }
   return result;
 }

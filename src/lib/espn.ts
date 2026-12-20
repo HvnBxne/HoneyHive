@@ -7,6 +7,7 @@ import {
   parseAmerican,
   parseLine,
 } from "./http";
+import { normalizeTeamAbbr } from "./hit-rates";
 import type {
   Game,
   GameLogEntry,
@@ -408,7 +409,7 @@ export async function getPlayerGameLog(
           eventId,
           date: metaEv.gameDate ?? "",
           opponent: metaEv.opponent?.displayName ?? "",
-          opponentAbbr: metaEv.opponent?.abbreviation ?? "",
+          opponentAbbr: normalizeTeamAbbr(metaEv.opponent?.abbreviation ?? ""),
           atVs: metaEv.atVs ?? "",
           home: metaEv.atVs === "vs",
           result: metaEv.gameResult,
@@ -417,6 +418,15 @@ export async function getPlayerGameLog(
         });
       }
     }
+    const seenEvents = new Set<string>();
+    const uniqueGames = games.filter((game) => {
+      const key = game.eventId || `${game.date}:${game.opponentAbbr}`;
+      if (seenEvents.has(key)) return false;
+      seenEvents.add(key);
+      return true;
+    });
+    games.length = 0;
+    games.push(...uniqueGames);
     games.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     const team = Object.values(data.events ?? {})[0]?.team;
     return {

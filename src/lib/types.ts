@@ -137,6 +137,9 @@ export type GameProjection = {
   hitProbability: number | null;
   side: "over" | "under" | null;
   line: number | null;
+  displayAway?: number | null;
+  displayHome?: number | null;
+  marginClamped?: boolean;
 };
 
 export type TrackRecord = {
@@ -167,7 +170,7 @@ export type OverviewPick = {
   statType?: string;
   homeAbbr: string;
   awayAbbr: string;
-  hitRate: { hits: number; total: number; pct: number | null; window: "Last 10" | "Season" };
+  hitRate: { hits: number; total: number; pct: number | null; window: string };
   compositeScore: number;
   projection: PickProjection | null;
   availability: string;
@@ -200,6 +203,9 @@ export type PropModelView = {
   eligibility: string;
   availability: string;
   sample: number;
+  marketReference?: "paired" | "single_price_estimate" | "none";
+  vigAssumption?: number | null;
+  fairProbability?: number | null;
 };
 
 export type SplitSide = {
@@ -261,6 +267,20 @@ export type PropRow = {
   over: PropSide;
   under: PropSide;
   bookLines?: Partial<Record<string, { over: PropSide; under: PropSide }>>;
+  quotes?: {
+    eventId: string;
+    league: string;
+    playerId: string;
+    market: string;
+    period: string;
+    settlementRules: string;
+    threshold: number;
+    sportsbook: string;
+    side: "over" | "under";
+    odds: number;
+    provider: string;
+    capturedAt: string;
+  }[];
   gameState?: "pre" | "in" | "post";
   provenance: Provenance;
 };
@@ -292,6 +312,9 @@ export type HitWindow = {
   hits: number;
   total: number;
   pct: number | null;
+  pushes?: number;
+  available?: number;
+  label?: string;
 };
 
 export type HitRates = {

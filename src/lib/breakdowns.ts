@@ -6,6 +6,7 @@ import { LEAGUE_MAP, LEAGUES } from "./leagues";
 import { getBoardWithLines } from "./lines";
 import { getLeagueInjuries, teamInjuryFlags, type InjuryFlag } from "./model/injuries";
 import { noVigPair } from "./odds";
+import { pairedOtherOdds } from "./prop-quotes";
 import { findGameFromMatchup } from "./pick-legs";
 import { inferPositionFromMarket } from "./player-stats";
 import { getProps } from "./props";
@@ -542,7 +543,7 @@ function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>,
       const odds = row.over.odds;
       if (odds == null || !Number.isFinite(odds) || odds === 0) continue;
       const fair = clamp((impliedProb(odds) / 1.04) * (1 + shift), 0.08, 0.72);
-      projection = Math.round(fair * 100) / 100;
+      projection = Math.round(-Math.log(1 - fair) * 100) / 100;
       lean = "over";
       chance = Math.round(fair * 1000) / 10;
     } else {
@@ -553,7 +554,7 @@ function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>,
       chance = anchoredHitChance(
         heuristic,
         side === "over" ? row.over.odds : row.under.odds,
-        side === "over" ? row.under.odds : row.over.odds,
+        pairedOtherOdds(row, side),
       );
     }
     const indexed = players[normalizeName(row.playerName)];

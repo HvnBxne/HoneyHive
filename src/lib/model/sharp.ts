@@ -7,10 +7,14 @@ import { clamp, round1, shrinkMean, sportSD } from "./sharp-math";
 
 export type SharpNote = { weight: number; text: string };
 
+export type MarketReference = "paired" | "single_price_estimate" | "none";
+
 export type MarketAnchor = {
   probability: number;
   fairP: number | null;
   usedMarket: boolean;
+  reference: MarketReference;
+  vigAssumption: number | null;
 };
 
 export type GameSharpContext = {
@@ -122,13 +126,21 @@ export function marketAnchor(
   cap: number,
 ): MarketAnchor {
   const pModel = clamp(modelPct / 100, 0.01, 0.99);
-  if (sideOdds == null || !Number.isFinite(sideOdds) || sideOdds === 0) {
-    return { probability: round1(pModel * 100), fairP: null, usedMarket: false };
+  const sideOk = sideOdds != null && Number.isFinite(sideOdds) && sideOdds !== 0;
+  const otherOk = otherOdds != null && Number.isFinite(otherOdds) && otherOdds !== 0;
+  if (!sideOk) {
+    return { probability: round1(pModel * 100), fairP: null, usedMarket: false, reference: "none", vigAssumption: null };
   }
-  const paired = otherOdds != null && Number.isFinite(otherOdds) && otherOdds !== 0;
+  const paired = otherOk;
   const fairP = paired ? noVigPair(sideOdds, otherOdds).fairA : clamp(americanToImplied(sideOdds) / 1.04, 0.05, 0.95);
   const blended = fairP + clamp(pModel - fairP, -cap, cap);
-  return { probability: round1(clamp(blended, 0.05, 0.95) * 100), fairP, usedMarket: true };
+  return {
+    probability: round1(clamp(blended, 0.05, 0.95) * 100),
+    fairP,
+    usedMarket: true,
+    reference: paired ? "paired" : "single_price_estimate",
+    vigAssumption: paired ? null : 0.04,
+  };
 }
 
 export function footballHitProbability(mean: number, line: number, side: "over" | "under", league: LeagueId) {

@@ -17,12 +17,12 @@ export function HitPill({ label, window }: { label: string; window?: HitWindow |
   const tone = hitRateTone(pct);
   return (
     <div className="min-w-[64px] text-center">
-      <div className="text-[10px] tracking-wide text-muted">{label}</div>
+      <div className="text-[10px] tracking-wide text-muted">{window?.label ?? label}</div>
       <div className={cls("mt-1 rounded-md px-1.5 py-1 text-xs font-semibold", TONE[tone])}>
         {pct == null ? "—" : `${Math.round(pct)}%`}
       </div>
       <div className="mt-0.5 text-[10px] text-muted">
-        {window && window.total > 0 ? `${window.hits}/${window.total}` : window ? "n/a" : ""}
+        {window && window.total > 0 ? `${window.hits}/${window.total}${window.pushes ? ` · ${window.pushes} push` : ""}` : window ? (window.available === 0 ? "0 available" : "n/a") : ""}
       </div>
     </div>
   );
