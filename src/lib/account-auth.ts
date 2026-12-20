@@ -9,10 +9,12 @@ const SESSION_DAYS = 30;
 export type SessionPayload = {
   uid: string;
   exp: number;
+  isAdmin?: boolean;
+  adminUser?: string;
 };
 
-export function publicUser(user: { id: string; displayName: string; username: string }) {
-  return { id: user.id, displayName: user.displayName, username: user.username };
+export function publicUser(user: { id: string; displayName: string; username: string; isAdmin?: boolean }) {
+  return { id: user.id, displayName: user.displayName, username: user.username, isAdmin: Boolean(user.isAdmin) };
 }
 
 export async function hashAccountPassword(password: string, salt = randomBytes(16).toString("hex")) {
@@ -43,11 +45,19 @@ function sign(payload: string, secret: string) {
   return createHmac("sha256", secret).update(payload).digest("base64url");
 }
 
-export function createSessionToken(userId: string) {
+export function sessionSigningReady() {
+  return Boolean(authSecret());
+}
+
+export function createSessionToken(userId: string, admin?: { isAdmin?: boolean; adminUser?: string }) {
   const secret = authSecret();
   if (!secret) throw new Error("Cloud sign-in is not configured.");
   const payload = Buffer.from(
-    JSON.stringify({ uid: userId, exp: Date.now() + SESSION_DAYS * 86_400_000 } satisfies SessionPayload),
+    JSON.stringify({
+      uid: userId,
+      exp: Date.now() + SESSION_DAYS * 86_400_000,
+      ...(admin?.isAdmin ? { isAdmin: true, adminUser: admin.adminUser } : {}),
+    } satisfies SessionPayload),
   ).toString("base64url");
   return `${payload}.${sign(payload, secret)}`;
 }

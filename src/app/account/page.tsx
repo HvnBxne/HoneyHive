@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { FavoritesPicker } from "@/components/FavoritesPicker";
+import { OwnerPanel } from "@/components/OwnerPanel";
 import { SportsbookFilter } from "@/components/SportsbookFilter";
 import { useAuth } from "@/components/AuthProvider";
 import { exportSyncCode, importSyncCode } from "@/lib/cloud-sync";
@@ -59,7 +60,7 @@ function SyncBackup() {
 }
 
 export default function AccountPage() {
-  const { user, openAuth, logout, cloudEnabled } = useAuth();
+  const { user, openAuth, logout, cloudEnabled, isAdmin } = useAuth();
 
   if (!user) {
     return (
@@ -124,6 +125,11 @@ export default function AccountPage() {
         </div>
       </div>
       {!cloudEnabled && <SyncBackup />}
+      {isAdmin && (
+        <div className="rounded-2xl border border-white/5 bg-surface p-4">
+          <OwnerPanel compact />
+        </div>
+      )}
       <FavoritesPicker />
       <Link href="/insights" className="inline-flex rounded-full bg-gold px-4 py-2 text-sm font-semibold text-bg">
         Open For You insights

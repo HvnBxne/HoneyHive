@@ -109,10 +109,19 @@ export function applyAccountProfile(user: PublicUser, profile: AccountProfile) {
 async function readJson(res: Response) {
   return (await res.json()) as {
     cloudEnabled?: boolean;
+    adminConfigured?: boolean;
+    isAdmin?: boolean;
+    ok?: boolean;
     user?: PublicUser | null;
     profile?: AccountProfile | null;
     error?: string;
   };
+}
+
+function adoptAdminSession(user: PublicUser) {
+  setCloudUser({ ...user, isAdmin: true });
+  setCloudSession(true);
+  window.dispatchEvent(new Event(AUTH_EVENT));
 }
 
 export async function fetchCloudSession() {
@@ -152,6 +161,10 @@ export async function cloudLogin(username: string, password: string) {
     body: JSON.stringify({ username, password, profile }),
   });
   const data = await readJson(res);
+  if (res.ok && data.user?.isAdmin && !data.profile) {
+    adoptAdminSession(data.user);
+    return { fallback: false as const, user: data.user };
+  }
   if (res.status === 503 || data.cloudEnabled === false) return { fallback: true as const };
   if (res.status === 401) return { fallback: false as const, missing: true as const, error: data.error };
   if (!res.ok || !data.user || !data.profile) throw new Error(data.error || "Could not sign in.");
@@ -171,8 +184,25 @@ export async function cloudLogout() {
   setCloudSession(false);
 }
 
+export async function adminLogin(username: string, password: string) {
+  const res = await fetch("/api/auth/admin-login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await readJson(res);
+  if (!res.ok || !data.user) throw new Error(data.error || "Could not sign in as owner.");
+  adoptAdminSession({ ...data.user, displayName: data.user.displayName || "Owner", id: data.user.id || `admin:${data.user.username}`, isAdmin: true });
+  return data.user;
+}
+
 export async function hydrateCloudSession() {
   const data = await fetchCloudSession();
+  if (data.user?.isAdmin && !data.profile) {
+    adoptAdminSession(data.user);
+    return data;
+  }
   if (!data.cloudEnabled || !data.user || !data.profile) {
     if (data.cloudEnabled) {
       setCloudUser(null);
@@ -190,6 +220,7 @@ export async function hydrateCloudSession() {
 
 export async function pushCloudProfile(profile = collectLocalProfile(), merge = false) {
   if (!cloudSessionActive()) return;
+  if (getCurrentUser()?.id.startsWith("admin:")) return;
   const res = await fetch("/api/account/sync", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },

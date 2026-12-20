@@ -7,7 +7,11 @@ export type StoredUser = {
   salt: string;
   hash: string;
   createdAt: string;
+  lastLoginAt?: string;
+  lastSyncedAt?: string;
 };
+
+const USER_INDEX_KEY = "hh:user-index";
 
 type RedisConfig = { url: string; token: string };
 
@@ -92,14 +96,55 @@ export async function getStoredUserById(userId: string) {
   return getStoredUser(username);
 }
 
+export async function indexStoredUsername(username: string) {
+  await redisCommand(["SADD", USER_INDEX_KEY, normalizeAccountId(username)]);
+}
+
 export async function saveStoredUser(user: StoredUser) {
   await redisSetJson(userKey(user.username), user);
   await redisCommand(["SET", accountKey(user.id), user.username]);
+  await indexStoredUsername(user.username);
+}
+
+export async function touchStoredUser(username: string, patch: Partial<Pick<StoredUser, "lastLoginAt" | "lastSyncedAt">>) {
+  const user = await getStoredUser(username);
+  if (!user) return null;
+  const next = { ...user, ...patch };
+  await saveStoredUser(next);
+  return next;
+}
+
+async function scanUsernames() {
+  const names = new Set<string>();
+  let cursor = "0";
+  for (let step = 0; step < 40; step += 1) {
+    const result = await redisCommand<[string | number, string[]]>(["SCAN", cursor, "MATCH", "hh:user:*", "COUNT", 200]);
+    if (!Array.isArray(result)) throw new Error("Cloud storage request failed.");
+    const next = result;
+    cursor = String(next[0] ?? "0");
+    for (const key of next[1] ?? []) {
+      if (key.startsWith("hh:user:")) names.add(key.slice("hh:user:".length));
+    }
+    if (cursor === "0") break;
+  }
+  return names;
+}
+
+export async function listStoredUsernames() {
+  const names = await scanUsernames();
+  const indexed = (await redisCommand<string[]>(["SMEMBERS", USER_INDEX_KEY])) ?? [];
+  for (const name of indexed) names.add(normalizeAccountId(name));
+  for (const name of names) await indexStoredUsername(name);
+  return [...names].sort();
+}
+
+export async function readStoredProfile(userId: string) {
+  const profile = await redisGetJson<AccountProfile>(profileKey(userId));
+  return profile ? sanitizeProfile(profile) : null;
 }
 
 export async function getStoredProfile(userId: string) {
-  const profile = await redisGetJson<AccountProfile>(profileKey(userId));
-  return profile ? sanitizeProfile(profile) : emptyProfile();
+  return (await readStoredProfile(userId)) ?? emptyProfile();
 }
 
 export async function saveStoredProfile(userId: string, profile: AccountProfile) {

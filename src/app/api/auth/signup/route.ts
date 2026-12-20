@@ -9,6 +9,7 @@ import {
   sessionCookieHeader,
   validateSignup,
 } from "@/lib/account-auth";
+import { usernameIsAllowlisted } from "@/lib/admin-auth";
 import { getStoredUser, saveStoredProfile, saveStoredUser } from "@/lib/account-store";
 
 export const runtime = "nodejs";
@@ -38,9 +39,9 @@ export async function POST(request: Request) {
       hash: hashed.hash,
       createdAt: new Date().toISOString(),
     };
-    await saveStoredUser(user);
+    await saveStoredUser({ ...user, lastLoginAt: user.createdAt });
     const profile = await saveStoredProfile(user.id, mergeProfiles(emptyProfile(), sanitizeProfile(body.profile)));
-    const response = jsonPrivate({ cloudEnabled: true, user: publicUser(user), profile });
+    const response = jsonPrivate({ cloudEnabled: true, user: publicUser({ ...user, isAdmin: usernameIsAllowlisted(user.username) }), profile });
     response.headers.set("Set-Cookie", sessionCookieHeader(request, createSessionToken(user.id)));
     return response;
   } catch (err) {

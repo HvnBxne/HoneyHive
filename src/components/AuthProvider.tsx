@@ -10,7 +10,7 @@ import {
   logoutAccount,
   type PublicUser,
 } from "@/lib/auth";
-import { cloudLogin, cloudLogout, cloudSignup, hydrateCloudSession } from "@/lib/cloud-sync";
+import { adminLogin, cloudLogin, cloudLogout, cloudSignup, hydrateCloudSession } from "@/lib/cloud-sync";
 import { FAVORITES_EVENT, hasFavorites, loadFavorites, migrateGuestFavorites, saveFavorites } from "@/lib/favorites";
 import { migrateGuestParlay } from "@/lib/parlay";
 import { migrateGuestTracker } from "@/lib/user-store";
@@ -26,12 +26,15 @@ type AuthContextValue = {
   favorites: Favorites;
   ready: boolean;
   cloudEnabled: boolean;
+  isAdmin: boolean;
+  adminConfigured: boolean;
   authOpen: boolean;
   authMode: "login" | "signup";
   openAuth: (mode?: "login" | "signup") => void;
   closeAuth: () => void;
   signup: (input: { displayName: string; username: string; password: string }) => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
+  ownerLogin: (username: string, password: string) => Promise<void>;
   logout: () => void;
   setFavorites: (favorites: Favorites) => void;
   refresh: () => void;
@@ -78,6 +81,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [ready, setReady] = useState(false);
   const [cloudEnabled, setCloudEnabled] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminConfigured, setAdminConfigured] = useState(false);
 
   const refresh = useCallback(() => {
     window.dispatchEvent(new Event(AUTH_EVENT));
@@ -89,6 +94,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .then((data) => {
         if (cancelled) return;
         setCloudEnabled(Boolean(data.cloudEnabled));
+        setIsAdmin(Boolean(data.isAdmin));
+        setAdminConfigured(Boolean(data.adminConfigured));
         refresh();
       })
       .catch(() => {
@@ -108,6 +115,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       favorites: snapshot.favorites,
       ready,
       cloudEnabled,
+      isAdmin: isAdmin || Boolean(snapshot.user?.isAdmin),
+      adminConfigured,
       authOpen,
       authMode,
       openAuth: (mode = "login") => {
@@ -146,10 +155,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         refresh();
         setAuthOpen(false);
+        void hydrateCloudSession().then((data) => {
+          setCloudEnabled(Boolean(data.cloudEnabled));
+          setIsAdmin(Boolean(data.isAdmin));
+          setAdminConfigured(Boolean(data.adminConfigured));
+          refresh();
+        });
+      },
+      ownerLogin: async (username, password) => {
+        await adminLogin(username, password);
+        const data = await hydrateCloudSession();
+        setCloudEnabled(Boolean(data.cloudEnabled));
+        setIsAdmin(true);
+        setAdminConfigured(Boolean(data.adminConfigured));
+        refresh();
+        setAuthOpen(false);
       },
       logout: () => {
         void cloudLogout();
         logoutAccount();
+        setIsAdmin(false);
         refresh();
       },
       setFavorites: (next) => {
@@ -158,7 +183,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       refresh,
     }),
-    [snapshot, authOpen, authMode, ready, cloudEnabled, refresh],
+    [snapshot, authOpen, authMode, ready, cloudEnabled, isAdmin, adminConfigured, refresh],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

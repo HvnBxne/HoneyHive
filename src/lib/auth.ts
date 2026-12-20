@@ -11,6 +11,7 @@ export type PublicUser = {
   id: string;
   displayName: string;
   username: string;
+  isAdmin?: boolean;
 };
 
 const ACCOUNTS_KEY = "honeyhive-accounts";
@@ -83,7 +84,7 @@ export function getSessionUserId() {
 export function getCloudUser(): PublicUser | null {
   const user = readJson<PublicUser | null>(CLOUD_USER_KEY, null);
   if (!user?.id || !user.username) return null;
-  return { id: user.id, displayName: user.displayName, username: user.username };
+  return { id: user.id, displayName: user.displayName, username: user.username, isAdmin: Boolean(user.isAdmin) };
 }
 
 export function setCloudUser(user: PublicUser | null) {
@@ -106,7 +107,7 @@ export function getCurrentUser(): PublicUser | null {
   if (!id) return null;
   const account = loadAccounts().find((item) => item.id === id);
   if (!account) return null;
-  return { id: account.id, displayName: account.displayName, username: account.username };
+  return { id: account.id, displayName: account.displayName, username: account.username, isAdmin: Boolean(cloud?.id === account.id && cloud.isAdmin) };
 }
 
 export function storageScope() {

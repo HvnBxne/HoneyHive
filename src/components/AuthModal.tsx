@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "./AuthProvider";
 
@@ -91,6 +92,13 @@ export function AuthModal() {
             {authMode === "signup" ? "Log In" : "Create Account"}
           </button>
         </p>
+        {authMode === "login" && (
+          <p className="mt-3 text-center text-xs text-muted">
+            <Link href="/admin" className="inline-flex min-h-10 items-center px-3 text-muted underline-offset-2 hover:text-honey hover:underline" onClick={closeAuth}>
+              Owner Sign In
+            </Link>
+          </p>
+        )}
       </div>
     </div>
   );
