@@ -63,9 +63,9 @@ body {
 .honeycomb-glow {
   background-color: #16110e;
   background-image:
-    radial-gradient(ellipse 64% 48% at 50% 22%, rgba(255, 184, 46, 0.98) 0%, rgba(255, 140, 0, 0.72) 22%, rgba(224, 90, 0, 0.34) 46%, rgba(78, 34, 8, 0.16) 64%, transparent 80%),
-    radial-gradient(ellipse 28% 20% at 46% 16%, rgba(255, 220, 150, 0.62) 0%, transparent 72%),
-    radial-gradient(ellipse 22% 16% at 58% 30%, rgba(255, 140, 0, 0.28) 0%, transparent 74%);
+    radial-gradient(ellipse 64% 46% at 50% 52%, rgba(255, 184, 46, 0.98) 0%, rgba(255, 140, 0, 0.72) 22%, rgba(224, 90, 0, 0.34) 46%, rgba(78, 34, 8, 0.16) 64%, transparent 80%),
+    radial-gradient(ellipse 28% 18% at 46% 48%, rgba(255, 220, 150, 0.62) 0%, transparent 72%),
+    radial-gradient(ellipse 22% 16% at 58% 56%, rgba(255, 140, 0, 0.28) 0%, transparent 74%);
 }
 
 .honeycomb-tiles {
@@ -74,10 +74,14 @@ body {
   background-repeat: repeat;
 }
 
+.honeycomb-honey {
+  overflow: visible;
+}
+
 .honeycomb-vignette {
   background:
-    radial-gradient(ellipse 90% 70% at 50% 24%, transparent 32%, rgba(8, 7, 6, 0.28) 62%, rgba(5, 4, 4, 0.7) 100%),
-    linear-gradient(180deg, rgba(8, 7, 6, 0.08), rgba(5, 4, 4, 0.42));
+    radial-gradient(ellipse 92% 74% at 50% 52%, transparent 26%, rgba(8, 7, 6, 0.3) 60%, rgba(5, 4, 4, 0.74) 100%),
+    linear-gradient(180deg, rgba(5, 4, 4, 0.46), transparent 22%, transparent 78%, rgba(5, 4, 4, 0.5));
 }
 
 body {
