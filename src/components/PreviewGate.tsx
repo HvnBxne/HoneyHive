@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { HoneyLogo } from "./Logo";
 import { useAuth } from "./AuthProvider";
 
-const PREVIEW_MS = 15_000;
+const PREVIEW_MS = 3_500;
 const PREVIEW_KEY = "honeyhive-preview-started";
 
 function readStoredStart() {
