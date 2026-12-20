@@ -9,11 +9,13 @@ import { AuthProvider, useAuth } from "./AuthProvider";
 import { CollabBadge, HoneycombBackdrop } from "./HoneycombBackdrop";
 import { ParlayDrawer } from "./ParlayDrawer";
 import { ParlayProvider, useParlay } from "./ParlayProvider";
+import { ResearchModules } from "./ResearchModules";
 import { api, cls, formatWhen } from "@/lib/client";
 import type { SearchHit } from "@/lib/types";
 
 const NAV = [
   { href: "/insights", label: "Insights" },
+  { href: "/ask", label: "Ask" },
   { href: "/live", label: "Live" },
   { href: "/games", label: "Games" },
   { href: "/props", label: "Props" },
@@ -85,6 +87,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [open, setOpen] = useState(false);
+  const [askLeague, setAskLeague] = useState("nfl");
   const [updatedAt, setUpdatedAt] = useState("");
   const [refreshing, setRefreshing] = useState(false);
 
@@ -130,11 +133,28 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             <HoneyLogo />
           </Link>
           <div className="relative order-3 w-full sm:order-none sm:min-w-0 sm:flex-1">
+            <div className="mb-2 flex flex-wrap gap-1">
+              {(["nfl", "nba", "mlb", "ncaaf"] as const).map((league) => (
+                <button
+                  key={league}
+                  type="button"
+                  onClick={() => setAskLeague(league)}
+                  className={cls("rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase", askLeague === league ? "bg-gold text-bg" : "bg-surface-2 text-muted")}
+                >
+                  {league}
+                </button>
+              ))}
+            </div>
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onFocus={() => visibleHits.length && setOpen(true)}
-              placeholder="Search games, teams, players, SEA vs PHI, Bowl…"
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || q.trim().length < 2) return;
+                setOpen(false);
+                router.push(`/ask?league=${askLeague}&q=${encodeURIComponent(q.trim())}`);
+              }}
+              placeholder="Ask about a player, team, or stat…"
               className="w-full rounded-full border border-white/10 bg-surface px-4 py-2.5 text-sm outline-none ring-gold/40 placeholder:text-muted focus:ring-2"
             />
             {open && visibleHits.length > 0 && (
@@ -175,6 +195,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           )}
         </div>
         <div className="mx-auto flex max-w-7xl flex-wrap gap-2 px-3 pb-2 md:hidden">
+          <Link href="/ask" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/ask") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
+            Ask
+          </Link>
           <Link href="/live" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/live") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
             Live
           </Link>
@@ -195,7 +218,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         <div className="px-3 pb-2 md:hidden">
           <CollabBadge />
         </div>
-        <nav className="mx-auto hidden max-w-7xl flex-wrap gap-1 px-6 pb-3 md:flex">
+        <nav className="mx-auto hidden max-w-7xl flex-wrap gap-1 px-6 pb-3 md:hidden">
           {NAV.map((item) => (
             <Link
               key={item.href}
@@ -234,7 +257,36 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           {refreshing ? "Refreshing…" : "Refresh"}
         </button>
       </div>
-      <main className="relative z-10 mx-auto w-full max-w-7xl overflow-x-hidden px-3 py-4 pb-44 sm:px-6 md:pb-10">{children}</main>
+      <div className="relative z-10 mx-auto grid w-full max-w-[1440px] gap-5 px-3 py-4 pb-44 sm:px-6 md:grid-cols-[168px_minmax(0,1fr)_280px] md:pb-10">
+        <aside className="hidden md:block">
+          <nav className="sticky top-28 space-y-1">
+            {NAV.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cls("block rounded-xl px-3 py-2 text-sm", active.startsWith(item.href) ? "bg-gold text-bg" : "text-muted hover:bg-surface hover:text-text")}
+              >
+                {item.label}
+              </Link>
+            ))}
+            <Link href="/guide" className={cls("block rounded-xl px-3 py-2 text-sm", active.startsWith("/guide") ? "bg-gold text-bg" : "text-muted hover:bg-surface hover:text-text")}>
+              Terms Guide
+            </Link>
+            <div className="px-1 pt-2">
+              <ParlayNavButton />
+            </div>
+            <div className="px-1 pt-2">
+              <CollabBadge />
+            </div>
+          </nav>
+        </aside>
+        <main className="min-w-0 overflow-x-hidden">{children}</main>
+        <aside className="hidden md:block">
+          <div className="sticky top-28 max-h-[calc(100vh-8rem)] overflow-auto pr-1">
+            <ResearchModules league={askLeague} compact />
+          </div>
+        </aside>
+      </div>
       <footer className="relative z-10 mx-auto max-w-7xl px-3 pb-40 text-xs text-muted sm:px-6 md:pb-8">
         <div className="rounded-2xl border border-white/5 bg-bg/85 p-3 backdrop-blur">
           <div className="mb-2">

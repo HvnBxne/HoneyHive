@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { jsonError, jsonOk } from "@/lib/api-response";
-import { getPlayerGameLog, getScoreboard } from "@/lib/espn";
+import { getPlayerGameLog, getScoreboard, getTeams } from "@/lib/espn";
 import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
 import { LEAGUE_MAP, MARKET_STAT, parseLeague } from "@/lib/leagues";
 import { fallbackAllowed, getLeagueInjuries, scorePropModel } from "@/lib/model";
@@ -42,10 +42,12 @@ export async function GET(request: NextRequest) {
     const line = liveLine ?? modelLine;
     const opponentAbbr = request.nextUrl.searchParams.get("opp") ?? undefined;
     const hitRates = line != null ? computeHitRates(log.games, defaultStat, line, "over", opponentAbbr) : null;
-    const [board, injuries] = await Promise.all([
+    const [board, injuries, teams] = await Promise.all([
       getScoreboard(league).catch(() => null),
       getLeagueInjuries(league).catch(() => []),
+      getTeams(league).catch(() => []),
     ]);
+    const teamRef = teams.find((team) => team.abbr === log.player.team);
     const gamesToday = board?.games ?? [];
     const matchedGame =
       findGameFromMatchup(gamesToday, liveProp?.matchup) ??
@@ -86,7 +88,7 @@ export async function GET(request: NextRequest) {
         : null;
     return jsonOk(
       {
-        player: { ...log.player, name: name || log.player.name },
+        player: { ...log.player, name: name || log.player.name, logo: teamRef?.logo, color: teamRef?.color },
         games: log.games,
         labels: log.labels,
         names: log.names,

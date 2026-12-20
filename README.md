@@ -17,6 +17,7 @@ Free sports pick research and analytics for **NCAAF, NBA, MLB, and NFL**. HoneyH
 - Automatic win/loss/push grading from ESPN final scores and box scores when you open My Picks
 - Browser accounts, favorite teams and players, and a For You insights feed
 - Global search by game, league, team, and player
+- Natural-language Ask bar. With `STATMUSE_API_KEY`, `/api/statmuse/ask` uses StatMuse and caches answers for about 12 minutes. Without the key, the same bar answers from ESPN game logs, schedules, and search.
 
 Every number is tagged **LIVE**, **MODEL**, or **USER**.
 
@@ -35,6 +36,8 @@ Production:
 npm run build
 npm start
 ```
+
+Optional: set `STATMUSE_API_KEY` in the Vercel environment to answer Ask questions from the StatMuse API. The key stays on the server.
 
 Live data is proxied through Next.js route handlers so browser CORS is not required. Responses are cached briefly on the server and with `Cache-Control` headers.
 

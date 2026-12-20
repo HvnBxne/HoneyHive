@@ -30,6 +30,7 @@ type EspnTeam = {
   location?: string;
   nickname?: string;
   logo?: string;
+  logos?: { href?: string }[];
   color?: string;
 };
 
@@ -41,7 +42,7 @@ function mapTeam(raw: EspnTeam | undefined, extras?: Partial<TeamRef>): TeamRef 
     shortName: raw?.shortDisplayName ?? raw?.name ?? "",
     location: raw?.location,
     nickname: raw?.nickname ?? raw?.name,
-    logo: raw?.logo,
+    logo: raw?.logo ?? raw?.logos?.[0]?.href,
     color: raw?.color,
     ...extras,
   };

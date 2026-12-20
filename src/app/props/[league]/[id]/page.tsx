@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { ProvenanceBadge } from "@/components/Badges";
+import { HeroAnswer } from "@/components/HeroAnswer";
+import { StatTable } from "@/components/StatTable";
 import { FavoritePlayerStar } from "@/components/FavoriteStar";
 import { ParlayButton } from "@/components/ParlayButton";
 import { PregameLock } from "@/components/PregameLock";
@@ -107,11 +109,67 @@ function PropDetailInner() {
   const locked = todayGame ? isPregameLocked(todayGame.statusState, todayGame.completed) : false;
   const unit = shortPropMarket(data.liveProp?.market, data.liveProp?.marketKey ?? stat);
 
+  const recent = data.games.slice(0, 10);
+  const recentValues = recent.map((game) => game.stats[stat]).filter((value): value is number => typeof value === "number");
+  const recentAvg = recentValues.length ? recentValues.reduce((sum, value) => sum + value, 0) / recentValues.length : null;
+  const recentTotal = recentValues.reduce((sum, value) => sum + value, 0);
+  let streak = 0;
+  if (recentAvg != null) {
+    const threshold = Math.round(recentAvg * 2) / 2;
+    for (const game of data.games) {
+      if ((game.stats[stat] ?? 0) > threshold) streak += 1;
+      else break;
+    }
+  }
+  const hits = recentAvg == null ? 0 : recentValues.filter((value) => value > Math.round(recentAvg * 2) / 2).length;
+
   return (
     <div className="space-y-4">
       <Link href={`/props?league=${params.league}`} className="text-sm text-gold">
         ← Props
       </Link>
+      {recentAvg != null && (
+        <>
+          <HeroAnswer
+            answer={{
+              league: params.league as LeagueId,
+              question: data.player.name,
+              source: "honeyhive",
+              provenance: { kind: "LIVE", source: "ESPN game log" },
+              answer: `${data.player.name} has averaged ${recentAvg.toFixed(1)} ${unit} over the last ${recentValues.length} games.`,
+              emblem: { name: data.player.name, logo: data.player.logo, color: data.player.color, image: data.player.headshot },
+              callout:
+                streak >= 3
+                  ? `Cleared ${Math.round(recentAvg * 2) / 2} ${unit} in ${streak} straight games`
+                  : `Cleared ${Math.round(recentAvg * 2) / 2} ${unit} in ${hits} of last ${recentValues.length}`,
+              columns: [],
+              rows: [],
+              hits: [],
+            }}
+          />
+          <StatTable
+            columns={[
+              { key: "date", label: "Date" },
+              { key: "opp", label: "Opp" },
+              { key: "result", label: "Result" },
+              { key: "stat", label: unit },
+            ]}
+            rows={recent.map((game) => ({
+              id: game.eventId,
+              label: `${game.atVs} ${game.opponentAbbr}`,
+              sublabel: game.date.slice(0, 10),
+              cells: {
+                date: game.date.slice(0, 10),
+                opp: game.opponentAbbr,
+                result: `${game.result ?? ""} ${game.score ?? ""}`.trim() || "—",
+                stat: game.stats[stat] == null ? "—" : String(game.stats[stat]),
+              },
+            }))}
+            average={{ date: "", opp: "", result: "", stat: recentAvg.toFixed(1) }}
+            total={{ date: "", opp: "", result: "", stat: String(recentTotal) }}
+          />
+        </>
+      )}
       <div className="rounded-2xl border border-white/5 bg-surface p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>

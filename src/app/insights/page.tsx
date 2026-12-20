@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
 import { GameOverviewSection } from "@/components/GameOverview";
+import { ResearchModules } from "@/components/ResearchModules";
 import { TermLabel } from "@/components/InfoTip";
 import { LivePicksLink } from "@/components/LivePicksLink";
 import { useAuth } from "@/components/AuthProvider";
@@ -111,6 +112,9 @@ export default function InsightsPage() {
         </div>
       )}
       {mode === "all" && <LeaguePills value={league} onChange={setLeague} />}
+      <div className="md:hidden">
+        <ResearchModules league={league} />
+      </div>
       {(mode === "all" || (user && hasFavorites(favorites))) && (
         <GameOverviewSection
           cards={overviewCards}

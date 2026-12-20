@@ -270,6 +270,8 @@ export type PlayerProfile = {
   team?: string;
   position?: string;
   headshot?: string;
+  logo?: string;
+  color?: string;
 };
 
 export type HitWindow = {
