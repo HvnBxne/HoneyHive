@@ -122,12 +122,15 @@ function GamesInner() {
       <div className="grid gap-3">
         {filtered.map((game) => {
           const expanded = expandedId === game.id;
+          const livePicks =
+            liveBoard.data?.games.find((card) => card.game.id === game.id)?.picks ??
+            (liveBoard.data?.picks ?? []).filter((pick) => pick.eventId === game.id);
           const legs = expanded
             ? buildGameLegs({
                 game,
                 props: propsLoad.data?.rows ?? [],
                 overviewPicks: overview.data?.games.flatMap((card) => card.picks) ?? [],
-                livePicks: (liveBoard.data?.picks ?? []).filter((pick) => pick.eventId === game.id),
+                livePicks,
                 liveCard: liveBoard.data?.games.find((card) => card.game.id === game.id) ?? null,
               })
             : [];
@@ -138,6 +141,7 @@ function GamesInner() {
               expanded={expanded}
               onToggle={() => setExpandedId(expanded ? null : game.id)}
               legs={legs}
+              livePicks={livePicks}
               legsLoading={expanded && (overview.loading || (game.statusState !== "post" && propsLoad.loading) || (game.statusState === "in" && liveBoard.loading))}
             />
           );

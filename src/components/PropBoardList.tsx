@@ -10,6 +10,7 @@ import { ParlayButton } from "@/components/ParlayButton";
 import { PlayerHeadshot } from "@/components/PlayerHeadshot";
 import { PregameLock } from "@/components/PregameLock";
 import { gameForMatchup, lockedGameForMatchup } from "@/lib/game-lock";
+import { livePropAnchor } from "@/lib/live-prop-board";
 import { looksLikeAltPropLine } from "@/lib/pick-label";
 import {
   historicalHitRate,
@@ -28,11 +29,13 @@ function PropSideTiles({
   href,
   matched,
   locked,
+  live = false,
 }: {
   row: PropBoardRow;
   href: string;
   matched: Game | null;
   locked: Game | null;
+  live?: boolean;
 }) {
   if (locked) {
     return (
@@ -47,8 +50,8 @@ function PropSideTiles({
   }
   return (
     <div className="flex flex-wrap gap-1.5">
-      {row.over.line != null && row.over.odds != null ? <ParlayButton compact leg={propLeg(row, "over", href, matched)} /> : null}
-      {row.under.line != null && row.under.odds != null ? <ParlayButton compact leg={propLeg(row, "under", href, matched)} /> : null}
+      {row.over.line != null && row.over.odds != null ? <ParlayButton compact leg={propLeg(row, "over", href, matched, live)} /> : null}
+      {row.under.line != null && row.under.odds != null ? <ParlayButton compact leg={propLeg(row, "under", href, matched, live)} /> : null}
     </div>
   );
 }
@@ -84,12 +87,18 @@ export function PropBoardList({
   games,
   analyticsSides,
   onAnalyticsSide,
+  live = false,
+  highlightPlayer,
 }: {
   rows: PropBoardRow[];
   games: Game[];
   analyticsSides: Record<string, "over" | "under">;
   onAnalyticsSide: (id: string, side: "over" | "under") => void;
+  live?: boolean;
+  highlightPlayer?: string | null;
 }) {
+  const mobileAnchors = new Set<string>();
+  const desktopAnchors = new Set<string>();
   return (
     <>
       <div className="grid gap-3 md:hidden">
@@ -98,10 +107,19 @@ export function PropBoardList({
           const view = propSideView(row, side);
           const matched = gameForMatchup(games, row.matchup, row.eventId);
           const href = propHref(row, side, matched);
-          const locked = lockedGameForMatchup(games, row.matchup, row.eventId);
+          const locked = live ? null : lockedGameForMatchup(games, row.matchup, row.eventId);
           const tdNote = touchdownHitNote(row, side);
+          const playerKey = row.playerName.toLowerCase();
+          const anchor = live && !mobileAnchors.has(playerKey) ? livePropAnchor(row.playerName) : undefined;
+          if (anchor) mobileAnchors.add(playerKey);
+          const highlighted = Boolean(highlightPlayer && playerKey === highlightPlayer.toLowerCase());
           return (
-            <article key={row.id} className="rounded-2xl border border-white/5 bg-surface p-3">
+            <article
+              key={row.id}
+              id={anchor}
+              data-live-prop={anchor}
+              className={`rounded-2xl border border-white/5 bg-surface p-3 ${highlighted ? "ring-2 ring-gold" : ""}`}
+            >
               <Link href={href} className="inline-flex items-center gap-2 font-semibold tracking-tight hover:text-gold">
                 <PlayerHeadshot name={row.playerName} league={row.league} playerId={row.espnPlayerId} headshot={row.headshot} />
                 {row.playerName}
@@ -127,7 +145,7 @@ export function PropBoardList({
                 </div>
               )}
               <div className="mt-2">
-                <PropSideTiles row={row} href={href} matched={matched} locked={locked} />
+                <PropSideTiles row={row} href={href} matched={matched} locked={locked} live={live} />
               </div>
               <div className="mt-2 grid grid-cols-5 gap-1">
                 <HitPill label="Last 5" window={view.hitRates?.l5} />
@@ -171,10 +189,18 @@ export function PropBoardList({
               const view = propSideView(row, side);
               const matched = gameForMatchup(games, row.matchup, row.eventId);
               const href = propHref(row, side, matched);
-              const locked = lockedGameForMatchup(games, row.matchup, row.eventId);
+              const locked = live ? null : lockedGameForMatchup(games, row.matchup, row.eventId);
               const tdNote = touchdownHitNote(row, side);
+              const highlighted = Boolean(highlightPlayer && row.playerName.toLowerCase() === highlightPlayer.toLowerCase());
+              const playerKey = row.playerName.toLowerCase();
+              const anchor = live && !desktopAnchors.has(playerKey) ? livePropAnchor(row.playerName) : undefined;
+              if (anchor) desktopAnchors.add(playerKey);
               return (
-                <tr key={row.id} className="border-t border-white/5 bg-surface">
+                <tr
+                  key={row.id}
+                  data-live-prop={anchor}
+                  className={`border-t border-white/5 bg-surface ${highlighted ? "ring-2 ring-inset ring-gold" : ""}`}
+                >
                   <td className="px-3 py-3">
                     <Link href={href} className="inline-flex items-center gap-2 font-medium hover:text-gold">
                       <PlayerHeadshot name={row.playerName} league={row.league} playerId={row.espnPlayerId} headshot={row.headshot} />
@@ -212,7 +238,7 @@ export function PropBoardList({
                     </div>
                   </td>
                   <td className="px-3 py-3 text-xs">
-                    <PropSideTiles row={row} href={href} matched={matched} locked={locked} />
+                    <PropSideTiles row={row} href={href} matched={matched} locked={locked} live={live} />
                   </td>
                   <td className="px-3 py-2"><HitPill label="Last 5" window={view.hitRates?.l5} /></td>
                   <td className="px-3 py-2"><HitPill label="Last 10" window={view.hitRates?.l10} /></td>

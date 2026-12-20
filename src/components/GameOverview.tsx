@@ -196,6 +196,7 @@ export function GameOverviewSection({
                   <GameMarketStrip game={game} />
                   <LiveGamePickActions
                     picks={liveBoard.data?.games.find((card) => card.game.id === game.id)?.picks ?? (liveBoard.data?.picks ?? []).filter((pick) => pick.eventId === game.id)}
+                    game={game}
                     loading={liveBoard.loading}
                   />
                 </div>

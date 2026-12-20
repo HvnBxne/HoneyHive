@@ -40,6 +40,7 @@ const EXTRA_BOOK_NAMES: { name: string; aliases: string[] }[] = [
   { name: "Pinnacle", aliases: ["pinnacle", "pinny"] },
   { name: "BetRivers", aliases: ["betrivers", "bet rivers"] },
   { name: "Hard Rock Bet", aliases: ["hard rock", "hardrock", "hard rock bet"] },
+  { name: "theScore", aliases: ["thescore", "the score"] },
 ];
 
 export function formatBookName(raw?: string | null) {

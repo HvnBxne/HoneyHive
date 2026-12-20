@@ -49,7 +49,11 @@ function LiveInner() {
   useEffect(() => {
     if (!data || loading) return;
     const playerId = focusPlayer ? `live-prop-${focusPlayer.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : "";
-    const target = (playerId && document.getElementById(playerId)) || (focusEventId ? document.getElementById(`live-game-${focusEventId}`) : null);
+    const playerNodes = playerId ? [...document.querySelectorAll<HTMLElement>(`[data-live-prop="${playerId}"], #${CSS.escape(playerId)}`)] : [];
+    const target =
+      playerNodes.find((node) => node.offsetParent !== null) ??
+      playerNodes[0] ??
+      (focusEventId ? document.getElementById(`live-game-${focusEventId}`) : null);
     target?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [data, loading, focusEventId, focusPlayer]);
 

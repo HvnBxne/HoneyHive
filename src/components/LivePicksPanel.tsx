@@ -5,10 +5,11 @@ import { useState } from "react";
 import { InfoTip, TermLabel } from "./InfoTip";
 import { LiveBadge } from "./LiveBadge";
 import { TeamScoreboard } from "./TeamScoreboard";
+import { LivePlayerProps } from "./LivePlayerProps";
 import { ParlayButton } from "./ParlayButton";
 import { PlayerHeadshot } from "./PlayerHeadshot";
 import { formatWhen } from "@/lib/client";
-import type { LiveGameCard, LivePick, LivePicksPayload } from "@/lib/types";
+import type { Game, LiveGameCard, LivePick, LivePicksPayload } from "@/lib/types";
 
 export function liveLeg(pick: LivePick) {
   return {
@@ -30,6 +31,7 @@ export function liveLeg(pick: LivePick) {
     awayAbbr: pick.awayAbbr,
     href: `/games/${pick.league}/${pick.eventId}`,
     live: true,
+    book: pick.book,
   };
 }
 
@@ -145,17 +147,19 @@ export function LiveGameHeader({
         {card.projectedTotal != null ? ` · pace projects ${card.projectedTotal}` : ""}
         {awayWp != null && homeWp != null ? ` · Live win chance ${game.away.abbr} ${awayWp}% / ${game.home.abbr} ${homeWp}%` : ""}
       </div>
-      <LiveGamePickActions picks={card.picks} highlightPlayer={highlightPlayer} />
+      <LiveGamePickActions picks={card.picks} game={game} highlightPlayer={highlightPlayer} />
     </div>
   );
 }
 
 export function LiveGamePickActions({
   picks,
+  game,
   loading = false,
   highlightPlayer,
 }: {
   picks: LivePick[];
+  game?: Game | null;
   loading?: boolean;
   highlightPlayer?: string | null;
 }) {
@@ -167,25 +171,7 @@ export function LiveGamePickActions({
   if (!props.length && !leans.length) return null;
   return (
     <div className="mt-3 space-y-2">
-      {!!props.length && (
-        <div>
-          <div className="text-[11px] font-medium uppercase tracking-wider text-muted">Live player props</div>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {props.map((pick) => {
-              const highlighted = Boolean(highlightPlayer && pick.playerName && pick.playerName.toLowerCase() === highlightPlayer.toLowerCase());
-              return (
-                <span
-                  key={pick.id}
-                  id={pick.playerName ? `live-prop-${pick.playerName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : undefined}
-                  className={highlighted ? "rounded-xl ring-2 ring-gold" : undefined}
-                >
-                  <ParlayButton compact leg={liveLeg(pick)} />
-                </span>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      <LivePlayerProps picks={props} game={game} highlightPlayer={highlightPlayer} />
       {!!leans.length && (
         <div className="space-y-1.5">
           {leans.map((pick) => (

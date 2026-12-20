@@ -89,6 +89,12 @@ export type LivePick = {
   espnPlayerId?: string;
   headshot?: string;
   statType?: string;
+  book?: string | null;
+  market?: string;
+  marketKey?: string;
+  position?: string;
+  teamHint?: string;
+  propRowId?: string;
   homeAbbr: string;
   awayAbbr: string;
   homeLogo?: string;

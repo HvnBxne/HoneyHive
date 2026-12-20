@@ -47,6 +47,7 @@ export type PropSort =
   | "hit"
   | "edge"
   | "odds"
+  | "name"
   | "highest-hit"
   | "hitRate"
   | "modelHit"
@@ -60,6 +61,7 @@ export const PROP_SORTS: { key: PropSort; label: string }[] = [
   { key: "hit", label: "Highest Hit Chance" },
   { key: "edge", label: "Highest Composite Score" },
   { key: "odds", label: "Best Odds" },
+  { key: "name", label: "Player Name" },
 ];
 
 export type PropBoardRow = SidedPropRow & { espnPlayerId?: string; stat?: string };
@@ -107,10 +109,11 @@ export function propHref(row: PropBoardRow, side: "over" | "under", matched: Gam
   return `/props/${row.league}/${row.espnPlayerId}?${params.toString()}`;
 }
 
-export function propLeg(row: PropBoardRow, side: "over" | "under", href: string, matched: Game | null): ParlayLeg {
+export function propLeg(row: PropBoardRow, side: "over" | "under", href: string, matched: Game | null, live = false): ParlayLeg {
   const line = side === "over" ? row.over.line : row.under.line;
   const odds = side === "over" ? row.over.odds : row.under.odds;
   const book = side === "over" ? row.over.book : row.under.book;
+  const inProgress = live || matched?.statusState === "in";
   return {
     id: `${row.id}:${side}`,
     league: row.league,
@@ -127,9 +130,10 @@ export function propLeg(row: PropBoardRow, side: "over" | "under", href: string,
     href,
     side,
     statType: row.stat ?? MARKET_STAT[row.marketKey] ?? row.marketKey,
-    eventId: matched?.id,
+    eventId: matched?.id ?? row.eventId,
     homeAbbr: matched?.home.abbr,
     awayAbbr: matched?.away.abbr,
+    live: inProgress || undefined,
   };
 }
 
@@ -245,6 +249,7 @@ export function sortPropRows(rows: PropBoardRow[], sort: PropSort, sides: Record
     if (mode === "odds") {
       return compareRanked(a, b, bestPayout(a), bestPayout(b), sampleA, sampleB, compositeA, compositeB);
     }
+    if (mode === "name") return a.playerName.localeCompare(b.playerName) || a.market.localeCompare(b.market);
     return a.playerName.localeCompare(b.playerName);
   });
 }

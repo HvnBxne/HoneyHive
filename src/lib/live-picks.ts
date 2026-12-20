@@ -5,7 +5,9 @@ import { LEAGUE_MAP, MARKET_STAT } from "./leagues";
 import { enrichGameLines } from "./lines";
 import { findGameFromMatchup } from "./pick-legs";
 import { shortPropMarket } from "./pick-label";
+import { dedupeLivePropPicks } from "./live-prop-board";
 import { getProps, uniquePropRows } from "./props";
+import { canonicalSportsbookId } from "./sportsbooks";
 import { getSplits, matchSplitToGame } from "./splits";
 import type { Game, LeagueId, LiveGameCard, LivePick, LivePicksPayload, PropRow, SplitGame } from "./types";
 
@@ -276,13 +278,14 @@ function propPicks(game: Game, rows: PropRow[], players: LiveSummary["players"],
       const conviction = convictionFor(score) ?? "Medium";
       const playerId = player?.id || row.espnPlayerId;
       const headshot = player?.headshot || row.headshot || espnHeadshotUrl(game.league, playerId);
+      const book = side === "over" ? row.over.book : row.under.book;
       const progress =
         actual == null
           ? `${row.playerName} has a posted live ${row.market} line of ${sideLine}.`
           : `${row.playerName} has ${actual} ${row.market} so far, ${gap > 0 ? "ahead of" : "behind"} the pace needed for ${sideLine}.`;
       picks.push(
         basePick(game, {
-          id: `live:${game.id}:prop:${normalizeName(row.playerName)}:${stat}:${side}`,
+          id: `live:${game.id}:prop:${normalizeName(row.playerName)}:${stat}:${side}:${sideLine}:${canonicalSportsbookId(book) || "book"}`,
           kind: "prop",
           conviction,
           score,
@@ -297,11 +300,17 @@ function propPicks(game: Game, rows: PropRow[], players: LiveSummary["players"],
           espnPlayerId: playerId,
           headshot,
           statType: stat,
+          book,
+          market: row.market,
+          marketKey: row.marketKey,
+          position: row.position,
+          teamHint: row.teamHint,
+          propRowId: row.id,
         }),
       );
     }
   }
-  return picks.sort((a, b) => b.score - a.score);
+  return dedupeLivePropPicks(picks).sort((a, b) => b.score - a.score);
 }
 
 async function propsForLeague(league: LeagueId) {

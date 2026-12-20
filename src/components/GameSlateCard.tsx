@@ -6,6 +6,7 @@ import { DeepStatSearch } from "./DeepStatSearch";
 import { FavoriteTeamStar } from "./FavoriteStar";
 import { LineSummary } from "./LineSummary";
 import { LiveBadge } from "./LiveBadge";
+import { LivePlayerProps } from "./LivePlayerProps";
 import { ParlayButton } from "./ParlayButton";
 import { PlayerHeadshot } from "./PlayerHeadshot";
 import { SplitPanel } from "./SplitPanel";
@@ -319,7 +320,7 @@ function applyLive(legs: LegCard[], picks: LivePick[], liveCard?: LiveGameCard |
         awayAbbr: pick.awayAbbr,
         href: `/games/${pick.league}/${pick.eventId}`,
         live: true,
-        book: liveCard?.game.odds?.provider,
+        book: pick.book ?? liveCard?.game.odds?.provider,
       },
       hit: hit ?? Math.round(pick.score),
       hitLabel: hit != null ? "Live win chance" : pick.kind === "prop" || pick.kind === "total" ? "Live pace" : "Live lean",
@@ -369,16 +370,19 @@ export function GameSlateCard({
   onToggle,
   legs,
   legsLoading,
+  livePicks = [],
 }: {
   game: GameRow;
   expanded: boolean;
   onToggle: () => void;
   legs: LegCard[];
   legsLoading: boolean;
+  livePicks?: LivePick[];
 }) {
   const live = game.statusState === "in";
   const final = game.statusState === "post" || game.completed;
   const status = live ? game.statusDetail || "Live" : final ? "Final" : formatWhen(game.startUtc);
+  const visibleLegs = live ? legs.filter((leg) => leg.leg?.kind !== "prop") : legs;
   return (
     <article className={`rounded-2xl border bg-surface p-3 ${live ? "border-miss/40" : "border-white/5"}`}>
       <div className="flex items-start justify-between gap-2">
@@ -404,7 +408,8 @@ export function GameSlateCard({
             <DeepStatSearch league={game.league} query={`${game.away.shortName || game.away.abbr} vs ${game.home.shortName || game.home.abbr}`} label="Ask HoneyHive" />
           </div>
           {legsLoading ? <div className="text-xs text-muted">Loading picks and hit chances…</div> : null}
-          {legs.map((leg) => (
+          {live ? <LivePlayerProps picks={livePicks} game={game} /> : null}
+          {visibleLegs.map((leg) => (
             <div key={leg.key} className="rounded-xl border border-white/10 bg-surface-2 px-3 py-2">
               <div className="flex items-start gap-2">
                 {leg.playerName ? (
@@ -429,7 +434,9 @@ export function GameSlateCard({
               </div>
             </div>
           ))}
-          {!legsLoading && !legs.length && !final ? <div className="text-xs text-muted">No addable lines are posted for this game right now.</div> : null}
+          {!legsLoading && !visibleLegs.length && !(live && livePicks.some((pick) => pick.kind === "prop")) && !final ? (
+            <div className="text-xs text-muted">No addable lines are posted for this game right now.</div>
+          ) : null}
           {!!game.signals?.length && (
             <div className="flex flex-wrap items-center gap-2">
               {uniqueSignals(game.signals).map((signal) => (
