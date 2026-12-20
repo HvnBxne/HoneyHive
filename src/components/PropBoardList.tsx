@@ -13,6 +13,7 @@ import { gameForMatchup, lockedGameForMatchup } from "@/lib/game-lock";
 import { looksLikeAltPropLine } from "@/lib/pick-label";
 import {
   historicalHitRate,
+  propHitBadge,
   propHref,
   propLeg,
   selectedSide,
@@ -110,6 +111,9 @@ export function PropBoardList({
                 {row.matchup} · {row.market}
               </div>
               {tdNote && <div className="mt-1 text-[11px] text-honey">{tdNote}</div>}
+              <div className="mt-1 inline-flex rounded-full bg-gold/15 px-2 py-0.5 text-xs font-semibold tabular-nums text-gold">
+                {propHitBadge(row, side)}
+              </div>
               <SideAnalyticsToggle row={row} side={side} onChange={(next) => onAnalyticsSide(row.id, next)} />
               {view.model && view.model.sample >= 5 && (
                 <div className="mt-1 text-[11px] tabular-nums text-muted">
@@ -126,9 +130,9 @@ export function PropBoardList({
                 <PropSideTiles row={row} href={href} matched={matched} locked={locked} />
               </div>
               <div className="mt-2 grid grid-cols-5 gap-1">
-                <HitPill label="L5" window={view.hitRates?.l5} />
-                <HitPill label="L10" window={view.hitRates?.l10} />
-                <HitPill label="L20" window={view.hitRates?.l20} />
+                <HitPill label="Last 5" window={view.hitRates?.l5} />
+                <HitPill label="Last 10" window={view.hitRates?.l10} />
+                <HitPill label="Last 20" window={view.hitRates?.l20} />
                 <HitPill label="Season" window={view.hitRates?.season} />
                 <HitPill label="H2H" window={view.hitRates?.h2h} />
               </div>
@@ -181,6 +185,9 @@ export function PropBoardList({
                       {row.matchup} · {row.market}
                     </div>
                     {tdNote && <div className="mt-1 text-[11px] text-honey">{tdNote}</div>}
+                    <div className="mt-1 inline-flex rounded-full bg-gold/15 px-2 py-0.5 text-xs font-semibold tabular-nums text-gold">
+                      {propHitBadge(row, side)}
+                    </div>
                     <SideAnalyticsToggle row={row} side={side} onChange={(next) => onAnalyticsSide(row.id, next)} />
                     {looksLikeAltPropLine(row.over.line, row.under.line) && (
                       <div className="mt-1 text-[11px] text-muted">One side looks like an alternate line, so the model uses the main number only.</div>
@@ -207,11 +214,11 @@ export function PropBoardList({
                   <td className="px-3 py-3 text-xs">
                     <PropSideTiles row={row} href={href} matched={matched} locked={locked} />
                   </td>
-                  <td className="px-3 py-2"><HitPill label="" window={view.hitRates?.l5} /></td>
-                  <td className="px-3 py-2"><HitPill label="" window={view.hitRates?.l10} /></td>
-                  <td className="px-3 py-2"><HitPill label="" window={view.hitRates?.l20} /></td>
-                  <td className="px-3 py-2"><HitPill label="" window={view.hitRates?.season} /></td>
-                  <td className="px-3 py-2"><HitPill label="" window={view.hitRates?.h2h} /></td>
+                  <td className="px-3 py-2"><HitPill label="Last 5" window={view.hitRates?.l5} /></td>
+                  <td className="px-3 py-2"><HitPill label="Last 10" window={view.hitRates?.l10} /></td>
+                  <td className="px-3 py-2"><HitPill label="Last 20" window={view.hitRates?.l20} /></td>
+                  <td className="px-3 py-2"><HitPill label="Season" window={view.hitRates?.season} /></td>
+                  <td className="px-3 py-2"><HitPill label="H2H" window={view.hitRates?.h2h} /></td>
                 </tr>
               );
             })}

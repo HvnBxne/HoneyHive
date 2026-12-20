@@ -11,6 +11,8 @@ import { filterPropForBook } from "../src/lib/sportsbooks.ts";
 import { askCacheKey, parsePlayerPropQuery, resolveTeamToken, routeAskIntent, summarizeLastFive, uniquePlayerMatch, usableStatMuse, HYPOTHETICAL_THRESHOLD } from "../src/lib/ask-prop.ts";
 import { mergeAskAnswers } from "../src/lib/search-engine.ts";
 import { compareProjections } from "../src/lib/breakdown-adjust.ts";
+import { marketMatchesFilter, propHitBadge, sortPropRows } from "../src/lib/prop-board.ts";
+import { positionMatchesFilter } from "../src/lib/player-stats.ts";
 
 function row(eventId, date, teamScore, oppScore, oppId, oppAbbr) {
   return { eventId, date, teamScore, oppScore, home: false, neutral: false, oppId, oppAbbr };
@@ -598,4 +600,149 @@ test("Breakdowns vs Insights comparison uses away-home margin", () => {
   assert.equal(reversed.marginA, -9.4);
   assert.equal(reversed.marginB, 7.6);
   assert.equal(reversed.oppositeWinner, true);
+});
+
+function hitWindow(pct, total, hits = pct == null ? 0 : Math.round((pct / 100) * total)) {
+  return { hits, total, pct, pushes: 0, available: total, label: "Last 10" };
+}
+
+function hitRates(pct, total) {
+  const window = hitWindow(pct, total);
+  return { l5: window, l10: window, l20: window, season: window, h2h: window, home: window, away: window };
+}
+
+function sortFixture(id, playerName, options = {}) {
+  const model =
+    options.hit == null
+      ? null
+      : {
+          mean: 0.6,
+          median: 1,
+          p10: 0,
+          p90: 1.2,
+          hitProbability: options.hit,
+          compositeScore: options.score ?? 50,
+          eligible: true,
+          eligibility: "test",
+          availability: "Active",
+          sample: options.sample ?? 10,
+        };
+  const rates = options.rates === undefined ? hitRates(options.hist ?? options.hit ?? 0, options.total ?? 10) : options.rates;
+  const side = {
+    line: 0.5,
+    odds: options.odds ?? -110,
+    book: "DraftKings",
+    model,
+    hitRates: rates,
+  };
+  return {
+    id,
+    league: "nfl",
+    playerName,
+    market: options.market ?? "Anytime Touchdown",
+    marketKey: options.marketKey ?? "touchdowns",
+    position: options.position ?? "RB",
+    matchup: options.matchup ?? "BUF vs CHI",
+    over: { line: 0.5, odds: options.odds ?? -110, book: "DraftKings" },
+    under: { line: null, odds: null, book: null },
+    model,
+    hitRates: rates,
+    sides: { over: side, under: null },
+    provenance: { kind: "LIVE", source: "test", fetchedAt: "2026-12-20T12:00:00Z" },
+  };
+}
+
+function metricFor(row, sort) {
+  const side = row.sides.over;
+  if (sort === "edge" || sort === "composite") return side.model?.compositeScore;
+  if (sort === "odds") {
+    const odds = row.over.odds;
+    return odds > 0 ? 1 + odds / 100 : 1 + 100 / Math.abs(odds);
+  }
+  if (sort === "l5" || sort === "l10" || sort === "season") return side.hitRates?.[sort]?.pct;
+  return side.model?.hitProbability;
+}
+
+function assertMonotonic(rows, sort) {
+  const values = rows.map((row) => metricFor(row, sort));
+  let seenMissing = false;
+  let previous = Infinity;
+  for (const value of values) {
+    const finite = typeof value === "number" && Number.isFinite(value);
+    if (!finite) {
+      seenMissing = true;
+      continue;
+    }
+    assert.equal(seenMissing, false, `${sort} placed a missing metric ahead of ${value}`);
+    assert.ok(value <= previous + 1e-9, `${sort} is not descending: ${previous} then ${value}`);
+    previous = value;
+  }
+}
+
+test("prop sorts keep missing model and null hit rates behind every real percentage", () => {
+  const rows = [
+    sortFixture("cook", "James Cook", { hit: 74.1, score: 72, sample: 10, hist: 90, odds: -220 }),
+    sortFixture("beaux", "Beaux Collins", { hit: null, hist: 0, total: 4, score: 90, odds: -230, position: "WR" }),
+    sortFixture("hubbard", "Chuba Hubbard", { hit: 72.9, score: 67, sample: 10, hist: 70, odds: -250 }),
+    sortFixture("zero", "Zero Model", { hit: 0, score: 40, sample: 8, hist: 0, odds: 150 }),
+    sortFixture("nan", "Nan Model", { hit: Number.NaN, hist: 0, total: 4, odds: 200, position: "WR" }),
+    sortFixture("null-rates", "Null Rates", { hit: null, rates: null, odds: 400, position: "WR" }),
+    sortFixture("tie-b", "Tie Beta", { hit: 72.9, score: 60, sample: 6, hist: 50, odds: -105 }),
+    sortFixture("tie-a", "Tie Alpha", { hit: 72.9, score: 60, sample: 6, hist: 50, odds: -105 }),
+    sortFixture("pass", "Passing Only", { hit: 80, market: "Passing Yards", marketKey: "passing-yards", position: "QB", matchup: "KC vs LV" }),
+  ];
+
+  const hitModes = ["hit", "highest-hit", "hitRate", "modelHit"];
+  for (const sort of hitModes) {
+    const ranked = sortPropRows(rows, sort, {});
+    assert.deepEqual(
+      ranked.map((row) => row.playerName),
+      ["Passing Only", "James Cook", "Chuba Hubbard", "Tie Alpha", "Tie Beta", "Zero Model", "Nan Model", "Beaux Collins", "Null Rates"],
+    );
+    assert.equal(ranked.findIndex((row) => row.playerName === "Beaux Collins") > ranked.findIndex((row) => row.playerName === "Chuba Hubbard"), true);
+    assertMonotonic(ranked, "hit");
+  }
+
+  for (const sort of ["edge", "composite", "odds", "l5", "l10", "season"]) {
+    const ranked = sortPropRows(rows, sort, {});
+    assertMonotonic(ranked, sort);
+  }
+
+  const defaults = sortPropRows(rows, "default", {});
+  assert.deepEqual(
+    defaults.map((row) => row.id),
+    rows.map((row) => row.id),
+  );
+
+  const filtered = rows.filter((row) => {
+    if (!marketMatchesFilter(row, "touchdowns")) return false;
+    if (!positionMatchesFilter("nfl", row.position, "WR")) return false;
+    const needle = "co";
+    return row.playerName.toLowerCase().includes(needle) || (row.matchup ?? "").toLowerCase().includes(needle);
+  });
+  const filteredRanked = sortPropRows(filtered, "hit", {});
+  assert.deepEqual(
+    filteredRanked.map((row) => row.playerName),
+    ["Beaux Collins"],
+  );
+  assert.equal(propHitBadge(rows[0], "over"), "Model 74.1%");
+  assert.equal(propHitBadge(rows[1], "over"), "0% hist");
+  assert.equal(propHitBadge(rows[3], "over"), "Model 0%");
+  assert.equal(propHitBadge(rows[5], "over"), "Model N/A");
+
+  const games = Array.from({ length: 14 }, (_, index) => ({
+    eventId: `g${index}`,
+    date: `2026-12-${String(index + 1).padStart(2, "0")}`,
+    opponent: "Bears",
+    opponentAbbr: index === 0 ? "CHI" : "DET",
+    atVs: "vs",
+    home: true,
+    stats: { anytimeTouchdowns: index < 12 ? 1 : 0 },
+  }));
+  const rates = computeHitRates(games, "anytimeTouchdowns", 0.5, "over", "CHI");
+  assert.equal(rates.l5.label, "Last 5");
+  assert.equal(rates.l10.label, "Last 10");
+  assert.equal(rates.l20.label, "Last 20 (14)");
+  assert.equal(rates.season.label, "Season (14)");
+  assert.equal(rates.h2h.label, "H2H (1)");
 });

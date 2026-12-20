@@ -8,19 +8,33 @@ export function normalizeTeamAbbr(value: string | null | undefined) {
   return abbr;
 }
 
-export function windowHits(values: number[], line: number, side: "over" | "under" = "over", requested = values.length): HitWindow {
+function inferredWindowName(requested: number) {
+  if (requested === 5) return "Last 5";
+  if (requested === 10) return "Last 10";
+  if (requested === 20) return "Last 20";
+  return "Season";
+}
+
+export function windowHits(
+  values: number[],
+  line: number,
+  side: "over" | "under" = "over",
+  requested = values.length,
+  name = inferredWindowName(requested),
+): HitWindow {
   const finite = values.filter((value) => Number.isFinite(value));
   const pushes = finite.filter((value) => value === line).length;
   const decided = finite.filter((value) => value !== line);
   const hits = decided.filter((value) => (side === "over" ? value > line : value < line)).length;
-  const label = finite.length < requested ? `${finite.length} available` : requested === 10 ? "Last 10" : requested === 5 ? "Last 5" : requested === 20 ? "Last 20" : `${finite.length} available`;
+  const alwaysCount = name === "Season" || name === "H2H" || name === "Home" || name === "Away";
+  const label = alwaysCount || finite.length < requested ? `${name} (${finite.length})` : name;
   return {
     hits,
     total: decided.length,
     pct: decided.length ? Math.round((hits / decided.length) * 1000) / 10 : null,
     pushes,
     available: finite.length,
-    label: finite.length === 0 ? "0 available" : label,
+    label,
   };
 }
 
@@ -62,13 +76,13 @@ export function computeHitRates(
   const away = valuesFor(unique, stat, { home: false });
   const h2h = opponentAbbr ? valuesFor(unique, stat, { opponentAbbr }) : [];
   return {
-    l5: windowHits(all.slice(0, 5), line, side, 5),
-    l10: windowHits(all.slice(0, 10), line, side, 10),
-    l20: windowHits(all.slice(0, 20), line, side, 20),
-    season: windowHits(all, line, side, all.length),
-    h2h: windowHits(h2h, line, side, h2h.length),
-    home: windowHits(home, line, side, home.length),
-    away: windowHits(away, line, side, away.length),
+    l5: windowHits(all.slice(0, 5), line, side, 5, "Last 5"),
+    l10: windowHits(all.slice(0, 10), line, side, 10, "Last 10"),
+    l20: windowHits(all.slice(0, 20), line, side, 20, "Last 20"),
+    season: windowHits(all, line, side, all.length, "Season"),
+    h2h: windowHits(h2h, line, side, h2h.length, "H2H"),
+    home: windowHits(home, line, side, home.length, "Home"),
+    away: windowHits(away, line, side, away.length, "Away"),
   };
 }
 

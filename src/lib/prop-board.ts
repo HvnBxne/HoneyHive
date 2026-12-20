@@ -42,7 +42,18 @@ export const PROP_POSITIONS: Record<LeagueId, string[]> = {
   mlb: ["All", "Pitchers", "Batters"],
 };
 
-export type PropSort = "default" | "hit" | "edge" | "odds";
+export type PropSort =
+  | "default"
+  | "hit"
+  | "edge"
+  | "odds"
+  | "highest-hit"
+  | "hitRate"
+  | "modelHit"
+  | "composite"
+  | "l5"
+  | "l10"
+  | "season";
 
 export const PROP_SORTS: { key: PropSort; label: string }[] = [
   { key: "default", label: "Default" },
@@ -127,15 +138,47 @@ export function historicalHitRate(row: PropBoardRow, side: "over" | "under" = pr
   return rates?.l10.pct ?? rates?.season.pct ?? rates?.l20.pct ?? rates?.l5.pct ?? null;
 }
 
+function finiteMetric(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) ? value : Number.NEGATIVE_INFINITY;
+}
+
 function hitChance(row: PropBoardRow, side: "over" | "under" = propRowSide(row)) {
-  const model = propSideView(row, side).model?.hitProbability;
-  if (typeof model === "number" && Number.isFinite(model)) return model;
-  return null;
+  return finiteMetric(propSideView(row, side).model?.hitProbability);
 }
 
 function edgeRank(row: PropBoardRow, side: "over" | "under" = propRowSide(row)) {
-  const score = propSideView(row, side).model?.compositeScore;
-  return typeof score === "number" && Number.isFinite(score) ? score : null;
+  return finiteMetric(propSideView(row, side).model?.compositeScore);
+}
+
+function windowRate(row: PropBoardRow, side: "over" | "under", key: "l5" | "l10" | "season") {
+  return finiteMetric(propSideView(row, side).hitRates?.[key]?.pct);
+}
+
+function windowSample(row: PropBoardRow, side: "over" | "under", key: "l5" | "l10" | "season") {
+  return finiteMetric(propSideView(row, side).hitRates?.[key]?.total);
+}
+
+function modelSample(row: PropBoardRow, side: "over" | "under") {
+  const view = propSideView(row, side);
+  if (typeof view.model?.hitProbability === "number" && Number.isFinite(view.model.hitProbability)) {
+    return finiteMetric(view.model.sample);
+  }
+  return finiteMetric(view.hitRates?.l10?.total);
+}
+
+export function propHitBadge(row: PropBoardRow, side: "over" | "under" = propRowSide(row)) {
+  const model = propSideView(row, side).model?.hitProbability;
+  if (typeof model === "number" && Number.isFinite(model)) return `Model ${model}%`;
+  const historical = historicalHitRate(row, side);
+  if (historical === 0) return "0% hist";
+  if (typeof historical === "number" && Number.isFinite(historical)) return `Hit Rate ${historical}%`;
+  return "Model N/A";
+}
+
+function normalizeSort(sort: PropSort) {
+  if (sort === "highest-hit" || sort === "hitRate" || sort === "modelHit") return "hit";
+  if (sort === "composite") return "edge";
+  return sort;
 }
 
 function payout(odds: number | null | undefined) {
@@ -145,25 +188,64 @@ function payout(odds: number | null | undefined) {
 
 function bestPayout(row: PropBoardRow) {
   const values = [payout(row.over.odds), payout(row.under.odds)].filter((value): value is number => value != null);
-  return values.length ? Math.max(...values) : null;
+  return values.length ? Math.max(...values) : Number.NEGATIVE_INFINITY;
 }
 
-function compareDesc(left: number | null, right: number | null) {
-  return (right ?? -1) - (left ?? -1);
+function compareDesc(left: number, right: number) {
+  if (left === right) return 0;
+  return right > left ? 1 : -1;
+}
+
+function compareRanked(
+  left: PropBoardRow,
+  right: PropBoardRow,
+  primaryLeft: number,
+  primaryRight: number,
+  sampleLeft: number,
+  sampleRight: number,
+  compositeLeft: number,
+  compositeRight: number,
+) {
+  return (
+    compareDesc(primaryLeft, primaryRight) ||
+    compareDesc(sampleLeft, sampleRight) ||
+    compareDesc(compositeLeft, compositeRight) ||
+    left.playerName.localeCompare(right.playerName)
+  );
 }
 
 export function sortPropRows(rows: PropBoardRow[], sort: PropSort, sides: Record<string, "over" | "under">) {
-  if (sort === "default") return rows;
+  const mode = normalizeSort(sort);
+  if (mode === "default") return rows;
   return [...rows].sort((a, b) => {
     const sideA = selectedSide(a, sides[a.id]);
     const sideB = selectedSide(b, sides[b.id]);
-    if (sort === "hit") {
-      return compareDesc(hitChance(a, sideA), hitChance(b, sideB)) || compareDesc(edgeRank(a, sideA), edgeRank(b, sideB));
+    const sampleA = modelSample(a, sideA);
+    const sampleB = modelSample(b, sideB);
+    const compositeA = edgeRank(a, sideA);
+    const compositeB = edgeRank(b, sideB);
+    if (mode === "hit") {
+      return compareRanked(a, b, hitChance(a, sideA), hitChance(b, sideB), sampleA, sampleB, compositeA, compositeB);
     }
-    if (sort === "edge") {
-      return compareDesc(edgeRank(a, sideA), edgeRank(b, sideB)) || compareDesc(hitChance(a, sideA), hitChance(b, sideB));
+    if (mode === "edge") {
+      return compareRanked(a, b, compositeA, compositeB, sampleA, sampleB, hitChance(a, sideA), hitChance(b, sideB));
     }
-    return compareDesc(bestPayout(a), bestPayout(b)) || compareDesc(hitChance(a, sideA), hitChance(b, sideB));
+    if (mode === "l5" || mode === "l10" || mode === "season") {
+      return compareRanked(
+        a,
+        b,
+        windowRate(a, sideA, mode),
+        windowRate(b, sideB, mode),
+        windowSample(a, sideA, mode),
+        windowSample(b, sideB, mode),
+        compositeA,
+        compositeB,
+      );
+    }
+    if (mode === "odds") {
+      return compareRanked(a, b, bestPayout(a), bestPayout(b), sampleA, sampleB, compositeA, compositeB);
+    }
+    return a.playerName.localeCompare(b.playerName);
   });
 }
 

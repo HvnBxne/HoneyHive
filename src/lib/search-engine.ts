@@ -655,7 +655,15 @@ async function answerProps(league: LeagueId, question: string, hits: AskAnswer["
     const modelHit = sides[sideKey]?.model?.hitProbability ?? null;
     scored.push({ row, playerId, log, rates, modelHit, line });
   }
-  scored.sort((a, b) => (b.modelHit ?? -1) - (a.modelHit ?? -1) || (b.rates.l10.pct ?? -1) - (a.rates.l10.pct ?? -1));
+  const rankMetric = (value: number | null | undefined) => (typeof value === "number" && Number.isFinite(value) ? value : Number.NEGATIVE_INFINITY);
+  const compareRank = (left: number, right: number) => (left === right ? 0 : right > left ? 1 : -1);
+  scored.sort(
+    (a, b) =>
+      compareRank(rankMetric(a.modelHit), rankMetric(b.modelHit)) ||
+      compareRank(rankMetric(a.rates.l10.pct), rankMetric(b.rates.l10.pct)) ||
+      b.rates.l10.total - a.rates.l10.total ||
+      a.row.playerName.localeCompare(b.row.playerName),
+  );
   const side = /under/.test(text) ? "Under" : "Over";
   return nowAnswer(
     league,
