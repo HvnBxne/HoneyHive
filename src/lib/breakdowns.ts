@@ -549,7 +549,7 @@ function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>,
       const allowed = opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, row.position, row.marketKey) : null;
       const leagueAllowed = statyxLeagueAllowed(statyx, row.marketKey, row.position);
       if (allowed != null && leagueAllowed) shift += Math.max(-0.06, Math.min(0.06, ((allowed - leagueAllowed) / leagueAllowed) * 0.2));
-      const usage = statyxUsageFactor(statyx, row.playerName, row.marketKey);
+      const usage = statyxUsageFactor(statyx, row.playerName, row.marketKey, injuries, teamHint);
       if (usage != null) shift += usage - 1;
       shift = clamp(shift, -0.12, 0.12);
     }

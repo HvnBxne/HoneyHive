@@ -123,7 +123,7 @@ export async function GET(request: NextRequest) {
       leagueAvgAllowed: statyxLeagueAllowed(statyx, marketKey, position ?? log.player.position) ?? fallbackAllowed(league),
       opponentAbbr,
       teamHint: log.player.team,
-      usageFactor: statyxUsageFactor(statyx, name || log.player.name, marketKey),
+      usageFactor: statyxUsageFactor(statyx, name || log.player.name, marketKey, mergedInjuries, log.player.team),
       snapshotId: quoteIndex?.snapshotId,
       modelVersion: PROP_MODEL_VERSION,
       memoKey: `prop:${league}:${id}:${defaultStat}`,

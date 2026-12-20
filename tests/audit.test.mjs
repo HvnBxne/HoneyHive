@@ -16,6 +16,7 @@ import { positionMatchesFilter } from "../src/lib/player-stats.ts";
 import { filterAvailablePropRows, injuryBlocksPick, injuryForPlayer } from "../src/lib/model/injuries.ts";
 import { scorePropModel } from "../src/lib/model/evaluate.ts";
 import { rankInsightPicks } from "../src/lib/insight-ranks.ts";
+import { allocateOffensiveSnaps, statyxUsageFactor } from "../src/lib/statyx.ts";
 
 function row(eventId, date, teamScore, oppScore, oppId, oppAbbr) {
   return { eventId, date, teamScore, oppScore, home: false, neutral: false, oppId, oppAbbr };
@@ -877,4 +878,39 @@ test("Out and Injured Reserve players stay off projected props and model picks",
   ]);
   assert.deepEqual(ranked.spotlight.map((pick) => pick.id), ["active-rb"]);
   assert.equal(ranked.valuePlays.some((pick) => pick.id === "love-ir"), false);
+});
+
+test("Out and IR snaps redistribute by season and depth-chart share", () => {
+  const slate = {
+    usage: [
+      { playerName: "Jeremiyah Love", teamAbbr: "ARI", position: "RB", snapPct: 0.62, targets: 18, routePct: 0.4, passingEpa: null, yardsPerRoute: null },
+      { playerName: "Tyler Allgeier", teamAbbr: "ARI", position: "RB", snapPct: 0.34, targets: 12, routePct: 0.3, passingEpa: null, yardsPerRoute: null },
+      { playerName: "Bam Knight", teamAbbr: "ARI", position: "RB", snapPct: 0.16, targets: 4, routePct: 0.15, passingEpa: null, yardsPerRoute: null },
+    ],
+    depth: [
+      { playerName: "Jeremiyah Love", teamAbbr: "ARI", position: "RB", depth: 1 },
+      { playerName: "Tyler Allgeier", teamAbbr: "ARI", position: "RB", depth: 2 },
+      { playerName: "Bam Knight", teamAbbr: "ARI", position: "RB", depth: 3 },
+    ],
+    starters: new Set(["jeremiyah love"]),
+  };
+  const injuries = [{ name: "Jeremiyah Love", status: "Injured Reserve", teamAbbr: "ARI", playerId: "4870808" }];
+  const snaps = allocateOffensiveSnaps(slate, "ARI", injuries, "rushing-yards");
+  const love = snaps.find((row) => row.playerName === "Jeremiyah Love");
+  const allgeier = snaps.find((row) => row.playerName === "Tyler Allgeier");
+  const knight = snaps.find((row) => row.playerName === "Bam Knight");
+  assert.equal(love?.allocatedSnapPct, 0);
+  assert.ok(allgeier && knight);
+  const allgeierGain = allgeier.allocatedSnapPct - allgeier.snapPct;
+  const knightGain = knight.allocatedSnapPct - knight.snapPct;
+  assert.ok(allgeierGain > knightGain);
+  assert.ok(Math.abs(allgeierGain - knightGain) > 0.05);
+  assert.ok(knight.allocatedSnapPct < allgeier.allocatedSnapPct);
+  assert.ok(allgeier.allocatedSnapPct <= 0.78);
+  assert.ok(knight.allocatedSnapPct <= 0.78);
+  const healthyTotal = allgeier.allocatedSnapPct + knight.allocatedSnapPct;
+  assert.ok(healthyTotal <= 0.62 + 0.34 + 0.16 + 1e-9);
+  const allgeierFactor = statyxUsageFactor(slate, "Tyler Allgeier", "rushing-yards", injuries, "ARI");
+  const knightFactor = statyxUsageFactor(slate, "Bam Knight", "rushing-yards", injuries, "ARI");
+  assert.ok(allgeierFactor != null && knightFactor != null && allgeierFactor > knightFactor);
 });

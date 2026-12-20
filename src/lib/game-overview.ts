@@ -487,7 +487,7 @@ function propPick(
   const opponentAbbr = teamHint && normalizeTeamAbbr(game.home.abbr) === teamHint ? normalizeTeamAbbr(game.away.abbr) : teamHint && normalizeTeamAbbr(game.away.abbr) === teamHint ? normalizeTeamAbbr(game.home.abbr) : "";
   const dvpAllowed = statyx && opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, row.position, row.marketKey) : null;
   const opponentAllowed = dvpAllowed ?? opponentAllowedForProp(game, row, awayAllowed, homeAllowed);
-  const usageFactor = statyx ? statyxUsageFactor(statyx, row.playerName, row.marketKey) : null;
+  const usageFactor = statyx ? statyxUsageFactor(statyx, row.playerName, row.marketKey, injuries, row.teamHint) : null;
   const dvpLeague = statyx ? statyxLeagueAllowed(statyx, row.marketKey, row.position) : null;
   const sides = evaluateRowSides(
     { ...row, espnPlayerId: playerId ?? row.espnPlayerId, eventId: row.eventId || game.id },

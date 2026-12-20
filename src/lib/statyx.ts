@@ -1,6 +1,6 @@
 import { cached, normalizeName } from "./http";
 import { formatBookName } from "./sportsbooks";
-import { unavailableStatus, type InjuryFlag } from "./model/injuries";
+import { injuryBlocksPick, injuryForPlayer, unavailableStatus, type InjuryFlag } from "./model/injuries";
 import type { Game, LeagueId, PropRow } from "./types";
 
 const BASE = "https://api.statyx.io/v1";
@@ -499,11 +499,110 @@ export function statyxLeagueAllowed(slate: StatyxSlate, marketKey: string, posit
   return statSum / gameSum;
 }
 
-export function statyxUsageFactor(slate: StatyxSlate, playerName: string, marketKey: string) {
+function snapShare(value: number | null | undefined) {
+  if (value == null || !Number.isFinite(value) || value <= 0) return 0;
+  return value > 1 ? Math.min(1, value / 100) : Math.min(1, value);
+}
+
+function skillGroup(position: string) {
+  const pos = position.toUpperCase();
+  if (pos === "RB" || pos === "FB" || pos === "HB") return "RB";
+  if (pos === "WR" || pos === "TE" || pos === "QB") return pos;
+  return "";
+}
+
+function snapCeiling(group: string) {
+  if (group === "RB") return 0.78;
+  if (group === "TE") return 0.9;
+  if (group === "QB") return 1;
+  return 0.98;
+}
+
+function roleWeight(depth: number | null, starter: boolean) {
+  if (depth != null && Number.isFinite(depth) && depth >= 1) return 1 / depth;
+  return starter ? 1 : 0.45;
+}
+
+function seasonWeight(row: StatyxUsage, marketKey: string, targetTotal: number) {
+  const snap = snapShare(row.snapPct);
+  const receiving = marketKey === "receiving-yards" || marketKey === "receptions" || marketKey === "touchdowns";
+  if (!receiving) return Math.max(0.02, snap || 0.02);
+  const targets = row.targets != null && targetTotal > 0 ? row.targets / targetTotal : snap;
+  return Math.max(0.02, snap * 0.55 + targets * 0.45);
+}
+
+export type SnapAllocation = {
+  playerName: string;
+  position: string;
+  depth: number | null;
+  snapPct: number;
+  allocatedSnapPct: number;
+  available: boolean;
+};
+
+export function allocateOffensiveSnaps(
+  slate: Pick<StatyxSlate, "usage" | "depth" | "starters">,
+  teamAbbr: string,
+  injuries: InjuryFlag[],
+  marketKey = "rushing-yards",
+): SnapAllocation[] {
+  const team = teamAbbr.toUpperCase();
+  const rows = slate.usage.filter((row) => row.teamAbbr.toUpperCase() === team && skillGroup(row.position));
+  const targetTotal = rows.reduce((sum, row) => sum + (row.targets ?? 0), 0);
+  const players = rows.map((row) => {
+    const depth = slate.depth.find((item) => normalizeName(item.playerName) === normalizeName(row.playerName) && (!item.teamAbbr || item.teamAbbr.toUpperCase() === team))?.depth ?? null;
+    const available = !injuryBlocksPick(injuryForPlayer({ name: row.playerName, teamAbbr: team }, injuries));
+    const snap = snapShare(row.snapPct);
+    return {
+      row,
+      depth,
+      available,
+      snap,
+      group: skillGroup(row.position),
+      weight: seasonWeight(row, marketKey, targetTotal) * roleWeight(depth, slate.starters.has(normalizeName(row.playerName))),
+      allocated: available ? snap : 0,
+    };
+  });
+  for (const group of ["QB", "RB", "WR", "TE"]) {
+    const members = players.filter((item) => item.group === group);
+    let leftover = members.filter((item) => !item.available).reduce((sum, item) => sum + item.snap, 0);
+    const ceiling = snapCeiling(group);
+    for (let pass = 0; pass < 2 && leftover > 1e-6; pass += 1) {
+      const open = members.filter((item) => item.available && item.allocated < ceiling - 1e-6);
+      const weightSum = open.reduce((sum, item) => sum + item.weight, 0);
+      if (!open.length || weightSum <= 0) break;
+      let used = 0;
+      for (const item of open) {
+        const gain = Math.min(ceiling - item.allocated, leftover * (item.weight / weightSum));
+        item.allocated += gain;
+        used += gain;
+      }
+      leftover -= used;
+    }
+  }
+  return players
+    .map((item) => ({
+      playerName: item.row.playerName,
+      position: item.row.position,
+      depth: item.depth,
+      snapPct: item.snap,
+      allocatedSnapPct: Math.round(item.allocated * 1000) / 1000,
+      available: item.available,
+    }))
+    .sort((a, b) => a.playerName.localeCompare(b.playerName));
+}
+
+export function statyxUsageFactor(
+  slate: Pick<StatyxSlate, "usage" | "depth" | "starters">,
+  playerName: string,
+  marketKey: string,
+  injuries: InjuryFlag[] = [],
+  teamAbbr?: string | null,
+) {
   const row = slate.usage.find((item) => normalizeName(item.playerName) === normalizeName(playerName));
   if (!row) return null;
   let factor = 1;
-  if (row.snapPct != null) factor += Math.max(-0.05, Math.min(0.05, (row.snapPct - 0.65) * 0.12));
+  if (row.snapPct != null) factor += Math.max(-0.05, Math.min(0.05, (snapShare(row.snapPct) - 0.65) * 0.12));
   if ((marketKey === "receiving-yards" || marketKey === "receptions") && row.routePct != null) {
     factor += Math.max(-0.04, Math.min(0.04, (row.routePct - 0.7) * 0.1));
   }
@@ -513,7 +612,14 @@ export function statyxUsageFactor(slate: StatyxSlate, playerName: string, market
   if ((marketKey === "receiving-yards" || marketKey === "receptions") && row.yardsPerRoute != null) {
     factor += Math.max(-0.03, Math.min(0.03, (row.yardsPerRoute - 1.4) * 0.03));
   }
-  return Math.max(0.92, Math.min(1.08, factor));
+  const base = Math.max(0.92, Math.min(1.08, factor));
+  const team = (teamAbbr || row.teamAbbr || "").toUpperCase();
+  if (!injuries.length || !team) return base;
+  const allocated = allocateOffensiveSnaps(slate, team, injuries, marketKey).find((item) => normalizeName(item.playerName) === normalizeName(playerName));
+  if (!allocated || !allocated.available || allocated.snapPct <= 0) return base;
+  const depthCap = allocated.depth != null && allocated.depth >= 3 ? 1.18 : 1.32;
+  const bump = Math.max(1, Math.min(depthCap, allocated.allocatedSnapPct / allocated.snapPct));
+  return Math.max(0.92, Math.min(1.32, base * bump));
 }
 
 export function statyxDefenseNote(slate: StatyxSlate, teamAbbr: string, opponentAbbr: string) {
