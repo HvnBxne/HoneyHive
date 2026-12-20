@@ -10,6 +10,7 @@ import { fullPropMarket, shortPropMarket, signedLine } from "./pick-label";
 import { getActionNetworkProps } from "./action-props";
 import { getPropsForScan } from "./props";
 import { formatBookName } from "./sportsbooks";
+import { getStatyxSlate, mergeStatyxPropBooks, statyxConfigured, statyxGameBooks } from "./statyx";
 import type { Game, LeagueId, PropRow } from "./types";
 
 export type ArbMarketFilter = "all" | "game" | "props";
@@ -411,18 +412,40 @@ async function scanLeague(league: LeagueId, market: ArbMarketFilter, fresh: bool
   let propCount = 0;
 
   if (market !== "props") {
-    const books = await listArbGameBookOdds(league, games, fresh);
+    const [books, statyx] = await Promise.all([listArbGameBookOdds(league, games, fresh), getStatyxSlate(league)]);
     for (const game of games) {
-      const rows = books.get(game.id) ?? [];
+      const rows = [...(books.get(game.id) ?? [])];
+      for (const extra of statyxGameBooks(game, statyx)) {
+        if (rows.some((book) => book.bookId === extra.bookId)) continue;
+        rows.push({
+          bookId: extra.bookId,
+          book: extra.book,
+          moneylines: [
+            ...(extra.mlAway != null ? [{ side: "away" as const, odds: extra.mlAway }] : []),
+            ...(extra.mlHome != null ? [{ side: "home" as const, odds: extra.mlHome }] : []),
+          ],
+          spreads: [
+            ...(extra.spreadAway != null && extra.spreadAwayOdds != null ? [{ side: "away" as const, line: extra.spreadAway, odds: extra.spreadAwayOdds }] : []),
+            ...(extra.spreadHome != null && extra.spreadHomeOdds != null ? [{ side: "home" as const, line: extra.spreadHome, odds: extra.spreadHomeOdds }] : []),
+          ],
+          totals: [
+            ...(extra.total != null && extra.overOdds != null ? [{ side: "over" as const, line: extra.total, odds: extra.overOdds }] : []),
+            ...(extra.total != null && extra.underOdds != null ? [{ side: "under" as const, line: extra.total, odds: extra.underOdds }] : []),
+          ],
+        });
+      }
       for (const book of rows) bookNames.add(book.book);
       found.push(...scanGame(game, rows, fetchedAt));
     }
   }
 
   if (market !== "game") {
-    const props = await getPropsForScan(league).catch(() => ({ rows: [] as PropRow[], fetchedAt }));
+    const [props, statyx] = await Promise.all([
+      getPropsForScan(league).catch(() => ({ rows: [] as PropRow[], fetchedAt })),
+      getStatyxSlate(league),
+    ]);
     const extra = league === "ncaaf" ? await getActionNetworkProps(league, "receptions", "Receptions").catch(() => [] as PropRow[]) : [];
-    const rows = [...props.rows, ...extra];
+    const rows = mergeStatyxPropBooks([...props.rows, ...extra], statyx);
     propCount = rows.length;
     for (const row of rows) {
       for (const lines of Object.values(row.bookLines ?? {})) {
@@ -472,7 +495,9 @@ export async function scanArbitrage(input: {
         pairs: pairs.length,
         books: bookNames.length,
         bookNames,
-        sources: ["Action Network odds", "Action Network props", "ESPN scoreboard"],
+        sources: statyxConfigured()
+          ? ["Action Network odds", "Action Network props", "ESPN scoreboard", "Statyx odds board"]
+          : ["Action Network odds", "Action Network props", "ESPN scoreboard"],
       },
     };
   };

@@ -280,6 +280,7 @@ export function scorePropModel(input: {
   sideOdds?: number | null;
   otherOdds?: number | null;
   teamHint?: string;
+  usageFactor?: number | null;
 }): { blocked: boolean; view: PropModelView; projection: PickProjection | null; sharpNotes: string[] } {
   const eligibility = checkEligibility(input.league, input.games, input.marketKey);
   const flag = injuryFor(input.playerName, input.injuries);
@@ -298,6 +299,9 @@ export function scorePropModel(input: {
       if (input.side === "over") {
         notes.push({ weight: bump * 20, text: "A key teammate is out, so this player should get more chances." });
       }
+    }
+    if (input.usageFactor != null && Number.isFinite(input.usageFactor) && input.usageFactor !== 1) {
+      dist = scaleDistribution(dist, input.usageFactor);
     }
   }
   const modelPct = dist ? modelHitProbability(dist, input.line, input.side) : input.empiricalPct ?? 50;

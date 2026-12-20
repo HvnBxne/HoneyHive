@@ -4,6 +4,7 @@ import { getPlayerGameLog, getPlayerPosition, getScoreboard, getTeams } from "@/
 import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
 import { LEAGUE_MAP, MARKET_STAT, parseLeague } from "@/lib/leagues";
 import { fallbackAllowed, getLeagueInjuries, scorePropModel } from "@/lib/model";
+import { getStatyxSlate, mergeStatyxInjuries, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "@/lib/statyx";
 import { findGameFromMatchup } from "@/lib/pick-legs";
 import { getProps } from "@/lib/props";
 import { filterPropForBook, parseBookParam } from "@/lib/sportsbooks";
@@ -53,11 +54,13 @@ export async function GET(request: NextRequest) {
     const line = liveLine ?? modelLine;
     const opponentAbbr = request.nextUrl.searchParams.get("opp") ?? undefined;
     const hitRates = line != null ? computeHitRates(games, statKey, line, "over", opponentAbbr) : null;
-    const [board, injuries, teams] = await Promise.all([
+    const [board, injuries, teams, statyx] = await Promise.all([
       getScoreboard(league).catch(() => null),
       getLeagueInjuries(league).catch(() => []),
       getTeams(league).catch(() => []),
+      getStatyxSlate(league),
     ]);
+    const mergedInjuries = mergeStatyxInjuries(injuries, statyx.injuries);
     const teamRef = teams.find((team) => team.abbr === log.player.team);
     const gamesToday = board?.games ?? [];
     const matchedGame =
@@ -91,9 +94,11 @@ export async function GET(request: NextRequest) {
             empiricalPct: hitRates?.l10.pct ?? hitRates?.season.pct ?? null,
             playerName: name || log.player.name,
             game: stubGame,
-            injuries,
-            opponentAllowed: null,
-            leagueAvgAllowed: fallbackAllowed(league),
+            injuries: mergedInjuries,
+            opponentAllowed: opponentAbbr
+              ? statyxOpponentAllowed(statyx, opponentAbbr, position ?? log.player.position, liveProp?.marketKey ?? defaultStat)
+              : null,
+            leagueAvgAllowed: statyxLeagueAllowed(statyx, liveProp?.marketKey ?? defaultStat) ?? fallbackAllowed(league),
             memoKey: `prop:${league}:${id}:${defaultStat}`,
             sideOdds: liveProp?.over.odds,
             otherOdds:
@@ -101,6 +106,7 @@ export async function GET(request: NextRequest) {
                 ? liveProp.under.odds
                 : null,
             teamHint: log.player.team,
+            usageFactor: statyxUsageFactor(statyx, name || log.player.name, liveProp?.marketKey ?? defaultStat),
           }).view
         : null;
     return jsonOk(

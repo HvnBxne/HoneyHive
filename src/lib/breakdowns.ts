@@ -9,6 +9,18 @@ import { noVigPair } from "./odds";
 import { findGameFromMatchup } from "./pick-legs";
 import { inferPositionFromMarket } from "./player-stats";
 import { getProps } from "./props";
+import {
+  getStatyxSlate,
+  mergeStatyxInjuries,
+  statyxDefenseNote,
+  statyxDepthFor,
+  statyxLeagueAllowed,
+  statyxOpponentAllowed,
+  statyxScoreShift,
+  statyxStarter,
+  statyxUsageFactor,
+  type StatyxSlate,
+} from "./statyx";
 import type { GameBreakdown, BreakdownProp, CoachingSide, InjuryImpact } from "./breakdown-types";
 import type { Game, LeagueId, PropRow } from "./types";
 
@@ -487,7 +499,7 @@ function selectPropRows(rows: PropRow[]) {
   return mixed.slice(0, 8);
 }
 
-function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>, avgs: { pace: number | null; passRate: number | null; pointsAgainst: number | null }, players: Record<string, { id: string; position: string; team: string }>) {
+function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>, avgs: { pace: number | null; passRate: number | null; pointsAgainst: number | null }, players: Record<string, { id: string; position: string; team: string }>, statyx?: StatyxSlate) {
   const matched = rows.filter((row) => row.gameState !== "post" && findGameFromMatchup([game], row.matchup));
   const picked: BreakdownProp[] = [];
   for (const row of selectPropRows(matched)) {
@@ -512,7 +524,16 @@ function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>,
       era: null,
       sacksTaken: null,
     };
-    const shift = propShift(row, blended, opponent, avgs);
+    let shift = propShift(row, blended, opponent, avgs);
+    if (statyx) {
+      const opponentAbbr = teamHint === game.home.abbr ? game.away.abbr : teamHint === game.away.abbr ? game.home.abbr : "";
+      const allowed = opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, row.position, row.marketKey) : null;
+      const leagueAllowed = statyxLeagueAllowed(statyx, row.marketKey);
+      if (allowed != null && leagueAllowed) shift += Math.max(-0.06, Math.min(0.06, ((allowed - leagueAllowed) / leagueAllowed) * 0.2));
+      const usage = statyxUsageFactor(statyx, row.playerName, row.marketKey);
+      if (usage != null) shift += usage - 1;
+      shift = clamp(shift, -0.12, 0.12);
+    }
     const logo = teamHint === game.away.abbr ? game.away.logo : teamHint === game.home.abbr ? game.home.logo : undefined;
     let projection: number | null;
     let lean: "over" | "under" | null;
@@ -665,7 +686,7 @@ function usageQuery(flag: InjuryFlag) {
   return `${flag.name} stats this season`;
 }
 
-function injuryContext(game: Game, injuries: InjuryFlag[], props: PropRow[], usage: UsageIndex, awayShape: TeamShape | undefined, homeShape: TeamShape | undefined) {
+function injuryContext(game: Game, injuries: InjuryFlag[], props: PropRow[], usage: UsageIndex, awayShape: TeamShape | undefined, homeShape: TeamShape | undefined, statyx?: StatyxSlate) {
   const notes: InjuryImpact[] = [];
   let awayDelta = 0;
   let homeDelta = 0;
@@ -720,6 +741,15 @@ function injuryContext(game: Game, injuries: InjuryFlag[], props: PropRow[], usa
         opp = (rusher ? 0.8 : 0.3) * weight;
       }
       if (!note) continue;
+      const depth = statyx ? statyxDepthFor(statyx, flag.name) : null;
+      const starter = statyx ? statyxStarter(statyx, flag.name) || depth?.depth === 1 : false;
+      if (starter) {
+        note = `${note} The depth chart lists ${flag.name} as a starter, so this absence hits the first unit.`;
+      } else if (depth && depth.depth > 1) {
+        note = `${note} The depth chart lists ${flag.name} at depth ${depth.depth}, so this is treated as a backup or depth absence.`;
+        own *= 0.45;
+        opp *= 0.45;
+      }
       notes.push({
         teamAbbr: side.team.abbr,
         playerName: flag.name,
@@ -744,14 +774,16 @@ function injuryContext(game: Game, injuries: InjuryFlag[], props: PropRow[], usa
 }
 
 async function breakdownLeague(league: LeagueId, eventId?: string) {
-  const [board, standings, shapes, props, injuries, players] = await Promise.all([
+  const [board, standings, shapes, props, injuries, players, statyx] = await Promise.all([
     getBoardWithLines(league).catch(() => null),
     loadStandings(league).catch(() => [] as Standing[]),
     loadTeamShapes(league).catch(() => new Map<string, TeamShape>()),
     getProps(league, "all").catch(() => ({ rows: [] as PropRow[], fetchedAt: nowIso() })),
     getLeagueInjuries(league).catch(() => [] as InjuryFlag[]),
     getLeaguePlayerIndex(league).catch(() => ({}) as Record<string, { id: string; position: string; team: string }>),
+    getStatyxSlate(league),
   ]);
+  const mergedInjuries = mergeStatyxInjuries(injuries, statyx.injuries);
   const usage = await loadUsage(league, props.rows).catch(() => ({ leaders: new Map<string, Set<string>>(), props: new Set<string>() }));
   const avgs = leagueAverages(standings, shapes);
   const games = (board?.games ?? []).filter((game) => (eventId ? game.id === eventId : game.statusState !== "post" && !game.completed));
@@ -763,10 +795,12 @@ async function breakdownLeague(league: LeagueId, eventId?: string) {
     const divisional = sameGroup(awayStanding, homeStanding);
     const stakes = stakesFor(league, divisional, awayStanding, homeStanding);
     const projection = projectGame(game, awayStanding, homeStanding, awayShape, homeShape, avgs);
-    const injuriesForGame = injuryContext(game, injuries, props.rows, usage, awayShape, homeShape);
+    const injuriesForGame = injuryContext(game, mergedInjuries, props.rows, usage, awayShape, homeShape, statyx);
     if (projection.awayScore != null && projection.homeScore != null) {
-      projection.awayScore = round1(Math.max(0, projection.awayScore + injuriesForGame.awayDelta));
-      projection.homeScore = round1(Math.max(0, projection.homeScore + injuriesForGame.homeDelta));
+      const awayShift = statyxScoreShift(statyx, game.away.abbr, game.home.abbr);
+      const homeShift = statyxScoreShift(statyx, game.home.abbr, game.away.abbr);
+      projection.awayScore = round1(Math.max(0, projection.awayScore + injuriesForGame.awayDelta + awayShift));
+      projection.homeScore = round1(Math.max(0, projection.homeScore + injuriesForGame.homeDelta + homeShift));
       projection.total = round1(projection.awayScore + projection.homeScore);
       projection.spreadHome = round1(projection.awayScore - projection.homeScore);
       const margin = projection.homeScore - projection.awayScore;
@@ -774,6 +808,9 @@ async function breakdownLeague(league: LeagueId, eventId?: string) {
       projection.winProbHome = Math.round(winHome * 1000) / 10;
       projection.winProbAway = Math.round((1 - winHome) * 1000) / 10;
       if (injuriesForGame.notes.length) projection.explanation = `${projection.explanation} ${injuriesForGame.summary}`;
+      const awayNote = statyxDefenseNote(statyx, game.away.abbr, game.home.abbr);
+      const homeNote = statyxDefenseNote(statyx, game.home.abbr, game.away.abbr);
+      if (awayNote || homeNote) projection.explanation = `${projection.explanation} ${[awayNote, homeNote].filter(Boolean).join(" ")}`;
     }
     const market = marketScores(game);
     const favorite = projection.homeScore != null && projection.awayScore != null ? (projection.homeScore >= projection.awayScore ? game.home.shortName : game.away.shortName) : null;
@@ -812,7 +849,7 @@ async function breakdownLeague(league: LeagueId, eventId?: string) {
         { label: `${game.away.abbr} pass defense`, query: `${game.away.name} passing yards allowed this season` },
         { label: `${game.home.abbr} pass defense`, query: `${game.home.name} passing yards allowed this season` },
       ],
-      props: buildProps(game, props.rows, shapes, avgs, players),
+      props: buildProps(game, props.rows, shapes, avgs, players, statyx),
     } satisfies GameBreakdown;
   });
 }

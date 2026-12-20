@@ -1,4 +1,5 @@
 import { jsonPrivate } from "@/lib/api-response";
+import { statyxConfigured } from "@/lib/statyx";
 import { getScoreboard } from "@/lib/espn";
 import { getProps } from "@/lib/props";
 import { getSplits } from "@/lib/splits";
@@ -20,6 +21,7 @@ export async function GET() {
   const names = ["espn-nfl", "espn-nba", "espn-ncaaf", "espn-mlb", "splits-nfl", "props-nfl", "props-nba"];
   return jsonPrivate({
     ok: checks.every((c) => c.status === "fulfilled"),
+    statyxConfigured: statyxConfigured(),
     checks: checks.map((c, i) => ({
       name: names[i],
       status: c.status,

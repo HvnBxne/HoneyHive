@@ -5,6 +5,7 @@ import { computeHitRates, valuesFor } from "@/lib/hit-rates";
 import { LEAGUE_MAP, MARKET_STAT, parseLeague } from "@/lib/leagues";
 import { getBoardWithLines } from "@/lib/lines";
 import { fallbackAllowed, getLeagueInjuries, scorePropModel } from "@/lib/model";
+import { getStatyxSlate, mergeStatyxInjuries, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "@/lib/statyx";
 import { findGameFromMatchup } from "@/lib/pick-legs";
 import { looksLikeAltPropLine } from "@/lib/pick-label";
 import { getProps } from "@/lib/props";
@@ -75,10 +76,12 @@ export async function GET(request: NextRequest) {
       model?: PropModelView | null;
     })[] = [];
     if (enrich) {
-      const [injuries, board] = await Promise.all([
+      const [injuries, board, statyx] = await Promise.all([
         getLeagueInjuries(league).catch(() => []),
         getBoardWithLines(league).catch(() => null),
+        getStatyxSlate(league),
       ]);
+      const mergedInjuries = mergeStatyxInjuries(injuries, statyx.injuries);
       const games = board?.games ?? [];
       const mapped = await mapPool(rows, 8, async (row) => {
         try {
@@ -119,6 +122,10 @@ export async function GET(request: NextRequest) {
               away: { id: "", abbr: "", name: "", shortName: "" },
               provenance: { kind: "MODEL", source: "HoneyHive" },
             } satisfies Game);
+          const opponentAbbr =
+            row.teamHint && game.home.abbr === row.teamHint ? game.away.abbr : row.teamHint && game.away.abbr === row.teamHint ? game.home.abbr : "";
+          const dvpAllowed = opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, row.position, row.marketKey) : null;
+          const dvpLeague = statyxLeagueAllowed(statyx, row.marketKey);
           const model = scorePropModel({
             league,
             games: log.games,
@@ -129,13 +136,14 @@ export async function GET(request: NextRequest) {
             empiricalPct: hitRates.l10.pct ?? hitRates.season.pct,
             playerName: row.playerName,
             game,
-            injuries,
-            opponentAllowed: null,
-            leagueAvgAllowed: fallbackAllowed(league),
+            injuries: mergedInjuries,
+            opponentAllowed: dvpAllowed,
+            leagueAvgAllowed: dvpLeague ?? fallbackAllowed(league),
             memoKey: `prop:${league}:${playerId}:${stat}`,
             sideOdds: row.over.odds,
             otherOdds: row.over.line != null && row.under.line != null && row.over.line === row.under.line ? row.under.odds : null,
             teamHint: row.teamHint ?? undefined,
+            usageFactor: statyxUsageFactor(statyx, row.playerName, row.marketKey),
           }).view;
           return {
             ...row,
