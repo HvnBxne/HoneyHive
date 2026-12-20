@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { HoneyLogo } from "./Logo";
 import { AuthModal } from "./AuthModal";
 import { AuthProvider, useAuth } from "./AuthProvider";
@@ -12,7 +12,9 @@ import { ParlayProvider, useParlay } from "./ParlayProvider";
 import { PlayerHeadshot } from "./PlayerHeadshot";
 import { ResearchModules } from "./ResearchModules";
 import { SearchChips } from "./SearchChips";
+import { TrafficPing } from "./TrafficPing";
 import { api, cls, formatWhen } from "@/lib/client";
+import { noteSport } from "@/lib/traffic-client";
 import type { SearchHit } from "@/lib/types";
 
 const NAV = [
@@ -288,6 +290,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                     type="button"
                     onClick={() => {
                       setAskLeague(league);
+                      noteSport(league);
                       closeMenu();
                     }}
                     className={cls(
@@ -372,7 +375,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                   <button
                     key={league}
                     type="button"
-                    onClick={() => setAskLeague(league)}
+                    onClick={() => {
+                      setAskLeague(league);
+                      noteSport(league);
+                    }}
                     className={cls("rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase", askLeague === league ? "bg-gold text-bg" : "bg-surface-2 text-muted")}
                   >
                     {league}
@@ -528,6 +534,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           })}
         </div>
       </nav>
+      <Suspense fallback={null}>
+        <TrafficPing />
+      </Suspense>
       <ParlayDrawer />
       <AuthModal />
     </div>

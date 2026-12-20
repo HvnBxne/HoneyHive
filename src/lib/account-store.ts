@@ -49,7 +49,7 @@ function profileKey(userId: string) {
   return `hh:profile:${userId}`;
 }
 
-async function redisCommand<T>(command: unknown[]): Promise<T | null> {
+export async function redisCommand<T>(command: unknown[]): Promise<T | null> {
   const config = redisConfig();
   if (!config) throw new Error("Cloud storage is not connected.");
   const res = await fetch(config.url, {
@@ -67,6 +67,24 @@ async function redisCommand<T>(command: unknown[]): Promise<T | null> {
   const data = (await res.json()) as { result?: T | null; error?: string };
   if (data.error) throw new Error("Cloud storage request failed.");
   return (data.result ?? null) as T | null;
+}
+
+export async function redisPipeline(commands: unknown[][]): Promise<unknown[]> {
+  const config = redisConfig();
+  if (!config) throw new Error("Cloud storage is not connected.");
+  const res = await fetch(`${config.url}/pipeline`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${config.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(commands),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error("Cloud storage request failed.");
+  const data = (await res.json()) as Array<{ result?: unknown; error?: string }>;
+  if (!Array.isArray(data) || data.some((item) => item?.error)) throw new Error("Cloud storage request failed.");
+  return data.map((item) => item?.result ?? null);
 }
 
 async function redisGetJson<T>(key: string): Promise<T | null> {

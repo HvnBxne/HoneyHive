@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { LeaguePills } from "@/components/Badges";
+import { noteSport } from "@/lib/traffic-client";
 import { LivePicksBoard } from "@/components/LivePicksPanel";
 import { api } from "@/lib/client";
 import type { LivePicksPayload } from "@/lib/types";
@@ -55,6 +56,7 @@ function LiveInner() {
           type="button"
           onClick={() => {
             setLeague("all");
+            noteSport(null);
             setLoading(true);
           }}
           className={`rounded-full px-3 py-1.5 text-sm font-semibold ${league === "all" ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}

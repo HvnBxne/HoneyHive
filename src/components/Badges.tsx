@@ -1,6 +1,10 @@
+"use client";
+
+import { useEffect } from "react";
 import type { Provenance, SplitSignal } from "@/lib/types";
 import { cls } from "@/lib/client";
 import { signalTermId, type TermId } from "@/lib/glossary";
+import { noteSport } from "@/lib/traffic-client";
 import { InfoTip } from "./InfoTip";
 
 function provenanceTerm(kind: Provenance["kind"]): TermId {
@@ -77,6 +81,9 @@ export function LeaguePills({
     { id: "mlb", label: "MLB" },
     { id: "nfl", label: "NFL" },
   ];
+  useEffect(() => {
+    noteSport(value);
+  }, [value]);
   return (
     <div className="flex flex-wrap gap-2">
       {leagues.map((league) => (
