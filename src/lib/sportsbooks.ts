@@ -58,6 +58,7 @@ export function formatBookName(raw?: string | null) {
     }
   }
   if (needle === "bet365") return "bet365";
+  if (needle === "dk") return "DraftKings";
   return raw
     .split(/[\s_-]+/)
     .filter(Boolean)

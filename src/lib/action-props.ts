@@ -1,5 +1,6 @@
 import { cached, fetchJson, nowIso } from "./http";
 import { LEAGUE_MAP } from "./leagues";
+import { anBookIndex, resolveIndexedBook, type ResolvedAnBook } from "./an-books";
 import { PREFERRED_BOOKS, type PreferredBookId } from "./sportsbooks";
 import type { LeagueId, PropRow, PropSide } from "./types";
 
@@ -43,6 +44,10 @@ type AnOutcome = {
   line_status?: string;
 };
 
+function currentPropOutcome(outcome: AnOutcome) {
+  return !outcome.line_status || outcome.line_status === "normal";
+}
+
 function gameStateOf(status?: string): PropRow["gameState"] {
   const value = (status ?? "").toLowerCase();
   if (value === "complete" || value === "closed" || value === "final") return "post";
@@ -70,7 +75,7 @@ function betterOdds(next: number | null, current: number | null) {
 }
 
 function mainOutcomes(outcomes: AnOutcome[] | undefined) {
-  return (outcomes ?? []).filter((outcome) => !outcome.is_alt_market && outcome.line_status !== "suspended");
+  return (outcomes ?? []).filter((outcome) => !outcome.is_alt_market && currentPropOutcome(outcome) && outcome.line_status !== "suspended");
 }
 
 function modalLine(outcomes: AnOutcome[]) {
@@ -105,7 +110,7 @@ function sideFromOutcomes(outcomes: AnOutcome[], side: "over" | "under" | "yes",
   return { line: chosen, odds: best.odds ?? null, book };
 }
 
-function bookSide(outcomes: AnOutcome[] | undefined, book: PreferredBookId, anytime: boolean) {
+function bookSide(outcomes: AnOutcome[] | undefined, book: string, anytime: boolean) {
   const main = mainOutcomes(outcomes);
   if (!main.length) return null;
   const over = sideFromOutcomes(main, anytime ? "yes" : "over", book, anytime);
@@ -164,7 +169,7 @@ function matchupFor(game: AnGame, teamId?: number) {
 function rowsFromGame(league: LeagueId, marketKey: string, marketLabel: string, game: AnGame, payload: {
   players?: Record<string, AnPlayer> | AnPlayer[];
   player_props?: Record<string, AnProp[]>;
-}) {
+}, books: Map<number, ResolvedAnBook>) {
   const pick = MARKET_PICK[marketKey];
   if (!pick) return [] as PropRow[];
   const players = Array.isArray(payload.players)
@@ -180,9 +185,16 @@ function rowsFromGame(league: LeagueId, marketKey: string, marketLabel: string, 
     const bookLines: NonNullable<PropRow["bookLines"]> = {};
     for (const [bookId, outcomes] of Object.entries(prop.lines ?? {})) {
       const preferred = BOOK_BY_AN_ID.get(Number(bookId));
-      if (!preferred) continue;
-      const lines = bookSide(phaseOutcomes(outcomes, gameState), preferred, anytime);
-      if (lines) bookLines[preferred] = lines;
+      const resolved = resolveIndexedBook(books, Number(bookId));
+      const key = preferred ?? resolved?.id;
+      const label = preferred ? PREFERRED_BOOKS.find((book) => book.id === preferred)?.name ?? preferred : resolved?.name;
+      if (!key || !label) continue;
+      const lines = bookSide(phaseOutcomes(outcomes, gameState), label, anytime);
+      if (!lines) continue;
+      const prev = bookLines[key];
+      if (!prev || (lines.over.odds ?? -Infinity) > (prev.over.odds ?? -Infinity) || (lines.under.odds ?? -Infinity) > (prev.under.odds ?? -Infinity)) {
+        bookLines[key] = lines;
+      }
     }
     let best = bestAcrossBooks(bookLines, anytime);
     if (best.over.line == null && best.under.line == null) {
@@ -212,7 +224,10 @@ function rowsFromGame(league: LeagueId, marketKey: string, marketLabel: string, 
 export async function getActionNetworkProps(league: LeagueId, marketKey: string, marketLabel: string): Promise<PropRow[]> {
   if (!MARKET_PICK[marketKey] || league === "mlb") return [];
   return cached(`an:props:${league}:${marketKey}`, PROPS_TTL, async () => {
-    const games = await loadActionScoreboard(league).catch(() => [] as AnGame[]);
+    const [games, books] = await Promise.all([
+      loadActionScoreboard(league).catch(() => [] as AnGame[]),
+      anBookIndex().catch(() => new Map<number, ResolvedAnBook>()),
+    ]);
     if (!games.length) return [];
     const pick = MARKET_PICK[marketKey];
     const groups = await mapPool(games, 6, async (game) => {
@@ -222,9 +237,9 @@ export async function getActionNetworkProps(league: LeagueId, marketKey: string,
           player_props?: Record<string, AnProp[]>;
         }>(`https://api.actionnetwork.com/web/v2/games/${game.id}/props?stateCode=NJ&customPickType=${pick}`, {
           headers: AN_HEADERS,
-          timeoutMs: 12000,
+          timeoutMs: 3500,
         });
-        return rowsFromGame(league, marketKey, marketLabel, game, payload);
+        return rowsFromGame(league, marketKey, marketLabel, game, payload, books);
       } catch {
         return [] as PropRow[];
       }

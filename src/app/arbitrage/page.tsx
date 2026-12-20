@@ -1,11 +1,16 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+
+import { BetSlipHint } from "@/components/BetSlipHint";
 import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
 import { PlayerHeadshot } from "@/components/PlayerHeadshot";
-import { api, formatWhen } from "@/lib/client";
+import { useParlay } from "@/components/ParlayProvider";
+import { api } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
-import { PREFERRED_BOOKS, bookDisplayName, type PreferredBookId } from "@/lib/sportsbooks";
+import { MARKET_STAT } from "@/lib/leagues";
+import type { ParlayLeg } from "@/lib/parlay";
+import { PREFERRED_BOOKS, type PreferredBookId } from "@/lib/sportsbooks";
 import type { ArbMarketFilter, ArbOpportunity, ArbitragePayload } from "@/lib/arbitrage";
 import type { LeagueId } from "@/lib/types";
 import { useLoad } from "@/lib/use-load";
@@ -16,6 +21,17 @@ const MARKET_OPTIONS = [
   { id: "props", label: "Player Props" },
 ];
 
+function formatEtTime(iso?: string) {
+  if (!iso) return "just now";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return `${new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date)} ET`;
+}
+
 function TeamLogo({ src, label }: { src?: string; label?: string }) {
   if (!src) return null;
   return (
@@ -25,14 +41,62 @@ function TeamLogo({ src, label }: { src?: string; label?: string }) {
   );
 }
 
-function SideTile({ side }: { side: ArbOpportunity["side1"] }) {
+function sideKey(item: ArbOpportunity, side: ArbOpportunity["side1"], index: 1 | 2) {
+  if (item.kind === "prop" || item.kind === "total") return /^under\b/i.test(side.label) ? "under" : "over";
+  if (index === 1) return item.awayAbbr || "away";
+  return item.homeAbbr || "home";
+}
+
+function arbLeg(item: ArbOpportunity, side: ArbOpportunity["side1"], index: 1 | 2): ParlayLeg {
+  const key = sideKey(item, side, index);
+  return {
+    id: `arb:${item.id}:${key}:${side.bookId}`,
+    league: item.league,
+    kind: item.kind,
+    title: item.kind === "prop" ? `${item.playerName ?? item.title} ${item.marketLabel}` : item.matchup,
+    matchup: item.matchup,
+    selection: side.label,
+    line: side.line,
+    odds: side.odds,
+    book: side.book,
+    playerName: item.playerName,
+    playerId: item.playerId,
+    headshot: item.headshot,
+    href: item.eventId ? `/games/${item.league}/${item.eventId}` : undefined,
+    side: key,
+    statType: item.marketKey ? MARKET_STAT[item.marketKey] ?? item.marketKey : undefined,
+    eventId: item.eventId,
+    homeAbbr: item.homeAbbr,
+    awayAbbr: item.awayAbbr,
+    live: item.live,
+  };
+}
+
+function booksNeeded(item: ArbOpportunity) {
+  const books = [...new Set([item.side1.book, item.side2.book].filter(Boolean))];
+  if (books.length === 1) return `Sportsbook needed: ${books[0]}`;
+  return `Sportsbooks needed: ${books.join(" + ")}`;
+}
+
+function SideTile({ item, side, index }: { item: ArbOpportunity; side: ArbOpportunity["side1"]; index: 1 | 2 }) {
+  const { has, toggle } = useParlay();
+  const leg = arbLeg(item, side, index);
+  const active = has(leg.id);
   return (
-    <div className="rounded-2xl border border-white/5 bg-surface-2 px-3 py-2">
-      <div className="text-sm font-semibold tracking-tight">{side.label}</div>
-      <div className="mt-1 text-base font-bold tabular-nums text-honey">{formatOdds(side.odds)}</div>
-      <div className="mt-0.5 text-xs text-muted">{side.book}</div>
-      <div className="mt-1 text-xs font-semibold tabular-nums text-text">{side.splitPct.toFixed(1)}% split</div>
-    </div>
+    <button
+      type="button"
+      aria-pressed={active}
+      aria-label={`${active ? "Remove" : "Add"} ${side.label} ${formatOdds(side.odds)} ${side.book}`}
+      onClick={() => toggle(leg)}
+      className={`rounded-2xl border px-3 py-2 text-left ${active ? "border-gold bg-gold text-bg" : "border-gold/35 bg-surface-2 text-text"}`}
+    >
+      <div className="text-sm font-semibold tracking-tight">
+        <span className="font-bold">{active ? "✓" : "+"}</span> {side.label}
+      </div>
+      <div className={`mt-1 text-base font-bold tabular-nums ${active ? "text-bg" : "text-honey"}`}>{formatOdds(side.odds)}</div>
+      <div className={`mt-0.5 text-xs ${active ? "text-bg/80" : "text-muted"}`}>{side.book}</div>
+      <div className={`mt-1 text-xs font-semibold tabular-nums ${active ? "text-bg" : "text-text"}`}>{side.splitPct.toFixed(1)}% split</div>
+    </button>
   );
 }
 
@@ -72,10 +136,11 @@ function ArbCard({ item, near }: { item: ArbOpportunity; near?: boolean }) {
         )}
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <SideTile side={item.side1} />
-        <SideTile side={item.side2} />
+        <SideTile item={item} side={item.side1} index={1} />
+        <SideTile item={item} side={item.side2} index={2} />
       </div>
-      <p className="mt-2 text-[11px] text-muted">Lines updated {formatWhen(item.fetchedAt)}</p>
+      <p className="mt-2 text-xs leading-5 text-text">{booksNeeded(item)}</p>
+      <p className="mt-1 text-[11px] text-muted">Lines updated {formatEtTime(item.fetchedAt)}</p>
     </article>
   );
 }
@@ -84,18 +149,28 @@ export default function ArbitragePage() {
   const [league, setLeague] = useState<LeagueId | "all">("all");
   const [market, setMarket] = useState<ArbMarketFilter>("all");
   const [book, setBook] = useState<PreferredBookId>("all");
-  const [refreshKey, setRefreshKey] = useState(0);
-  const refreshRef = useRef(false);
-  const { data, error, loading } = useLoad(`arb:${league}:${market}:${book}:${refreshKey}`, () => {
-    const refresh = refreshRef.current;
-    refreshRef.current = false;
-    return api<ArbitragePayload>(`/api/arbitrage?league=${league}&market=${market}&book=${book}${refresh ? "&refresh=1" : ""}`);
+  const freshRef = useRef<boolean | null>(null);
+  const { data, error, loading } = useLoad(`arb:${league}:${market}:${book}`, () => {
+    if (freshRef.current == null) {
+      const fromQuery = new URLSearchParams(window.location.search).get("fresh") === "1";
+      let fromRefresh = false;
+      try {
+        fromRefresh = window.sessionStorage.getItem("honeyhive-arb-fresh") === "1";
+        if (fromRefresh) window.sessionStorage.removeItem("honeyhive-arb-fresh");
+      } catch {
+        fromRefresh = false;
+      }
+      freshRef.current = fromQuery || fromRefresh;
+    }
+    const fresh = freshRef.current;
+    freshRef.current = false;
+    return api<ArbitragePayload>(`/api/arbitrage?league=${league}&market=${market}&book=${book}${fresh ? "&fresh=1" : ""}`);
   });
 
   const summary = useMemo(() => {
     const sport = league === "all" ? "All Sports" : league.toUpperCase();
     const marketLabel = MARKET_OPTIONS.find((item) => item.id === market)?.label ?? "All";
-    const bookLabel = book === "all" ? "All Sportsbooks" : bookDisplayName(book);
+    const bookLabel = PREFERRED_BOOKS.find((item) => item.id === book)?.name ?? "All Sportsbooks";
     return `Filters · ${sport} · ${marketLabel} · ${bookLabel}`;
   }, [league, market, book]);
 
@@ -105,23 +180,12 @@ export default function ArbitragePage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Arbitrage</h1>
-          <p className="mt-1 text-sm text-muted">
-            Arbitrage happens when two sportsbooks disagree enough on opposite sides of the same line that backing both locks in a small profit no matter what happens.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            refreshRef.current = true;
-            setRefreshKey((value) => value + 1);
-          }}
-          className="shrink-0 rounded-full bg-gold px-3 py-1.5 text-xs font-bold text-bg"
-        >
-          Refresh
-        </button>
+      <div>
+        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Arbitrage</h1>
+        <p className="mt-1 text-sm text-muted">
+          Arbitrage happens when two sportsbooks disagree enough on opposite sides of the same line that backing both locks in a small profit no matter what happens.
+        </p>
+        {data ? <p className="mt-2 text-sm font-semibold text-text">Updated {formatEtTime(data.updatedAt)}</p> : null}
       </div>
 
       <FiltersMenu
@@ -156,11 +220,16 @@ export default function ArbitragePage() {
           setBook("all");
         }}
       />
+      <BetSlipHint />
 
       {data ? (
-        <p className="text-xs text-muted">
-          Scanned {data.scanned.games} open games and {data.scanned.props} player props. Updated {formatWhen(data.updatedAt)}.
-        </p>
+        <div className="space-y-1 text-xs text-muted">
+          <p>
+            Scanned {data.scanned.books} sportsbooks across {data.scanned.games} games & {data.scanned.props} player props.
+          </p>
+          {data.scanned.bookNames?.length ? <p>Sportsbooks swept: {data.scanned.bookNames.join(", ")}.</p> : null}
+          <p>Sources: {(data.scanned.sources ?? []).join(", ")}. Updated {formatEtTime(data.updatedAt)}.</p>
+        </div>
       ) : null}
       {loading && <div className="text-sm text-muted">Scanning live sportsbook lines…</div>}
       {error && <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">Live lines unavailable. {error}</div>}

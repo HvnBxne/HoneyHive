@@ -122,8 +122,22 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     try {
       const data = await api<{ updatedAt: string; snapshotUpdatedAt: string | null }>("/api/freshness?refresh=1");
       setUpdatedAt(data.updatedAt || data.snapshotUpdatedAt || "");
+      if (pathname.startsWith("/arbitrage")) {
+        try {
+          window.sessionStorage.setItem("honeyhive-arb-fresh", "1");
+        } catch {
+          // Reload still refreshes the page if session storage is blocked.
+        }
+      }
       window.location.reload();
     } catch {
+      if (pathname.startsWith("/arbitrage")) {
+        try {
+          window.sessionStorage.setItem("honeyhive-arb-fresh", "1");
+        } catch {
+          // Reload still refreshes the page if session storage is blocked.
+        }
+      }
       window.location.reload();
     }
   }

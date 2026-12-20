@@ -6,6 +6,7 @@ import {
   PREFERRED_BOOKS,
   bookById,
   bookDisplayName,
+  formatBookName,
   oddsLookLikeBook,
   type PreferredBookId,
 } from "./sportsbooks";
@@ -18,6 +19,8 @@ type AnRawOutcome = {
   value?: number;
   odds?: number;
   is_live?: boolean;
+  is_alt_market?: boolean;
+  line_status?: string;
 };
 
 function sideLine(line?: number | null, odds?: number | null): MarketLine {
@@ -140,6 +143,155 @@ export type GameBookOdds = {
   book: string;
   odds: GameOdds;
 };
+
+function currentOutcome(row: AnRawOutcome, started: boolean) {
+  if (row.line_status && row.line_status !== "normal") return false;
+  if (row.odds == null || !Number.isFinite(row.odds) || row.odds === 0) return false;
+  return started ? row.is_live === true : row.is_live !== true;
+}
+
+export type ArbBookGameOdds = {
+  bookId: string;
+  book: string;
+  moneylines: { side: "away" | "home"; odds: number }[];
+  spreads: { side: "away" | "home"; line: number; odds: number }[];
+  totals: { side: "over" | "under"; line: number; odds: number }[];
+};
+
+async function loadArbBookBoard(league: LeagueId, fresh: boolean) {
+  const meta = LEAGUE_MAP[league];
+  const { arbBookIds } = await import("./an-books");
+  const ids = (await arbBookIds().catch(() => "")) || ACTION_BOOK_IDS;
+  const load = () =>
+    fetchJson<{ games?: Record<string, unknown>[] }>(
+      `https://api.actionnetwork.com/web/v2/scoreboard/${meta.anLeague}?period=game&bookIds=${ids}`,
+      { headers: { Origin: "https://www.actionnetwork.com", Referer: "https://www.actionnetwork.com/" }, timeoutMs: 5000 },
+    );
+  const loadWithFallback = async () => {
+    try {
+      return await load();
+    } catch {
+      return fetchJson<{ games?: Record<string, unknown>[] }>(
+        `https://api.actionnetwork.com/web/v2/scoreboard/${meta.anLeague}?period=game&bookIds=${ACTION_BOOK_IDS}`,
+        { headers: { Origin: "https://www.actionnetwork.com", Referer: "https://www.actionnetwork.com/" }, timeoutMs: 5000 },
+      );
+    }
+  };
+  if (fresh) return loadWithFallback();
+  return cached(`an:arb-books:${league}`, 45_000, loadWithFallback);
+}
+
+function quotesForBook(
+  game: Game,
+  event: Record<string, AnRawOutcome[]> | undefined,
+  bookId: string,
+  book: string,
+): ArbBookGameOdds | null {
+  if (!event) return null;
+  const started = game.statusState !== "pre";
+  const take = (rows: AnRawOutcome[] | undefined, side: string) =>
+    (rows ?? []).filter((row) => row.side === side && currentOutcome(row, started));
+  const moneylines: ArbBookGameOdds["moneylines"] = [];
+  const spreads: ArbBookGameOdds["spreads"] = [];
+  const totals: ArbBookGameOdds["totals"] = [];
+  for (const side of ["away", "home"] as const) {
+    const ml = take(event.moneyline, side).find((row) => !row.is_alt_market) ?? take(event.moneyline, side)[0];
+    const odds = parseAmerican(ml?.odds);
+    if (odds != null) moneylines.push({ side, odds });
+    for (const row of take(event.spread, side)) {
+      const line = row.value;
+      const price = parseAmerican(row.odds);
+      if (line == null || !Number.isFinite(line) || price == null) continue;
+      spreads.push({ side, line, odds: price });
+    }
+  }
+  for (const side of ["over", "under"] as const) {
+    for (const row of take(event.total, side)) {
+      const line = row.value;
+      const price = parseAmerican(row.odds);
+      if (line == null || !Number.isFinite(line) || price == null) continue;
+      totals.push({ side, line, odds: price });
+    }
+  }
+  if (!moneylines.length && !spreads.length && !totals.length) return null;
+  return { bookId, book, moneylines, spreads, totals };
+}
+
+function betterPrice(next: number, current: number | undefined) {
+  return current == null || next > current;
+}
+
+function mergeBookOdds(current: ArbBookGameOdds | undefined, next: ArbBookGameOdds): ArbBookGameOdds {
+  if (!current) return next;
+  const moneylines = [...current.moneylines];
+  for (const row of next.moneylines) {
+    const prev = moneylines.find((item) => item.side === row.side);
+    if (!prev) moneylines.push(row);
+    else if (betterPrice(row.odds, prev.odds)) prev.odds = row.odds;
+  }
+  const spreads = [...current.spreads];
+  for (const row of next.spreads) {
+    const prev = spreads.find((item) => item.side === row.side && Math.abs(item.line - row.line) < 0.001);
+    if (!prev) spreads.push(row);
+    else if (betterPrice(row.odds, prev.odds)) prev.odds = row.odds;
+  }
+  const totals = [...current.totals];
+  for (const row of next.totals) {
+    const prev = totals.find((item) => item.side === row.side && Math.abs(item.line - row.line) < 0.001);
+    if (!prev) totals.push(row);
+    else if (betterPrice(row.odds, prev.odds)) prev.odds = row.odds;
+  }
+  return { ...current, moneylines, spreads, totals };
+}
+
+export async function listArbGameBookOdds(league: LeagueId, games: Game[], fresh = false): Promise<Map<string, ArbBookGameOdds[]>> {
+  const [{ anBookIndex, resolveIndexedBook }, raw] = await Promise.all([
+    import("./an-books"),
+    loadArbBookBoard(league, fresh).catch(() => null),
+  ]);
+  const index = await anBookIndex().catch(() => new Map());
+  const rawGames = raw?.games ?? [];
+  const byGame = new Map<string, ArbBookGameOdds[]>();
+  for (const game of games) {
+    const rawGame = matchRawAnGame(game, rawGames);
+    const markets = (rawGame?.markets ?? {}) as Record<string, { event?: Record<string, AnRawOutcome[]> }>;
+    const merged = new Map<string, ArbBookGameOdds>();
+    for (const [rawId, payload] of Object.entries(markets)) {
+      const resolved = resolveIndexedBook(index, Number(rawId));
+      if (!resolved) continue;
+      const quotes = quotesForBook(game, payload?.event, resolved.id, resolved.name);
+      if (!quotes) continue;
+      merged.set(resolved.id, mergeBookOdds(merged.get(resolved.id), quotes));
+    }
+    const provider = formatBookName(game.odds?.provider || game.odds?.lineLabel);
+    if (provider && game.odds && hasUsableOdds(game.odds)) {
+      const id = provider.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      if (!merged.has(id)) {
+        const fallback = quotesFromGameOdds(game, id, provider);
+        if (fallback) merged.set(id, fallback);
+      }
+    }
+    byGame.set(game.id, [...merged.values()]);
+  }
+  return byGame;
+}
+
+function quotesFromGameOdds(game: Game, bookId: string, book: string): ArbBookGameOdds | null {
+  const odds = game.odds;
+  if (!odds) return null;
+  const moneylines: ArbBookGameOdds["moneylines"] = [];
+  const spreads: ArbBookGameOdds["spreads"] = [];
+  const totals: ArbBookGameOdds["totals"] = [];
+  if (odds.mlAway?.odds != null) moneylines.push({ side: "away", odds: odds.mlAway.odds });
+  if (odds.mlHome?.odds != null) moneylines.push({ side: "home", odds: odds.mlHome.odds });
+  if (odds.spreadAway?.line != null && odds.spreadAway.odds != null) spreads.push({ side: "away", line: odds.spreadAway.line, odds: odds.spreadAway.odds });
+  if (odds.spreadHome?.line != null && odds.spreadHome.odds != null) spreads.push({ side: "home", line: odds.spreadHome.line, odds: odds.spreadHome.odds });
+  const total = odds.over?.line ?? odds.under?.line ?? odds.total;
+  if (total != null && odds.over?.odds != null) totals.push({ side: "over", line: odds.over.line ?? total, odds: odds.over.odds });
+  if (total != null && odds.under?.odds != null) totals.push({ side: "under", line: odds.under.line ?? total, odds: odds.under.odds });
+  if (!moneylines.length && !spreads.length && !totals.length) return null;
+  return { bookId, book, moneylines, spreads, totals };
+}
 
 export async function listGameBookOdds(league: LeagueId, games: Game[]): Promise<Map<string, GameBookOdds[]>> {
   const raw = await loadBookBoard(league).catch(() => null);

@@ -1,4 +1,4 @@
-import { listGameBookOdds } from "./book-lines";
+import { listArbGameBookOdds, type ArbBookGameOdds } from "./book-lines";
 import { getLeaguePlayerIndex } from "./espn";
 import { espnHeadshotUrl } from "./headshots";
 import { cached, normalizeName, nowIso } from "./http";
@@ -7,8 +7,9 @@ import { getBoardWithLines } from "./lines";
 import { americanToDecimal } from "./parlay";
 import { findGameFromMatchup } from "./pick-legs";
 import { fullPropMarket, shortPropMarket, signedLine } from "./pick-label";
-import { getProps } from "./props";
-import { bookDisplayName, formatBookName, type PreferredBookId } from "./sportsbooks";
+import { getActionNetworkProps } from "./action-props";
+import { getPropsForScan } from "./props";
+import { formatBookName } from "./sportsbooks";
 import type { Game, LeagueId, PropRow } from "./types";
 
 export type ArbMarketFilter = "all" | "game" | "props";
@@ -36,6 +37,8 @@ export type ArbOpportunity = {
   homeLogo?: string;
   awayAbbr?: string;
   homeAbbr?: string;
+  eventId?: string;
+  marketKey?: string;
   side1: ArbSide;
   side2: ArbSide;
   implied: number;
@@ -48,11 +51,11 @@ export type ArbOpportunity = {
 export type ArbitragePayload = {
   league: string;
   market: ArbMarketFilter;
-  book: PreferredBookId;
+  book: string;
   updatedAt: string;
   arbs: ArbOpportunity[];
   nearArbs: ArbOpportunity[];
-  scanned: { games: number; props: number; pairs: number };
+  scanned: { games: number; props: number; pairs: number; books: number; bookNames: string[]; sources: string[] };
 };
 
 type Quote = {
@@ -143,6 +146,8 @@ function opportunity(input: {
   homeLogo?: string;
   awayAbbr?: string;
   homeAbbr?: string;
+  eventId?: string;
+  marketKey?: string;
 }): ArbOpportunity | null {
   const implied = impliedOf(input.side1, input.side2);
   if (!Number.isFinite(implied) || implied <= 0) return null;
@@ -162,6 +167,8 @@ function opportunity(input: {
     homeLogo: input.homeLogo,
     awayAbbr: input.awayAbbr,
     homeAbbr: input.homeAbbr,
+    eventId: input.eventId,
+    marketKey: input.marketKey,
     side1: {
       label: input.label1,
       line: input.side1.line,
@@ -207,8 +214,8 @@ async function withPlayerHeadshots(items: ArbOpportunity[]) {
   });
 }
 
-function bookAllowed(item: ArbOpportunity, book: PreferredBookId) {
-  if (book === "all") return true;
+function bookAllowed(item: ArbOpportunity, book: string) {
+  if (!book || book === "all") return true;
   return item.side1.bookId === book || item.side2.bookId === book;
 }
 
@@ -216,7 +223,7 @@ function openGame(game: Game) {
   return game.statusState !== "post" && !game.completed;
 }
 
-function scanGame(game: Game, books: { bookId: string; book: string; odds: NonNullable<Game["odds"]> }[], fetchedAt: string) {
+function scanGame(game: Game, books: ArbBookGameOdds[], fetchedAt: string) {
   const found: ArbOpportunity[] = [];
   const matchup = `${game.away.abbr} @ ${game.home.abbr}`;
   const live = game.statusState === "in";
@@ -225,6 +232,7 @@ function scanGame(game: Game, books: { bookId: string; book: string; odds: NonNu
     matchup,
     live,
     fetchedAt,
+    eventId: game.id,
     awayLogo: game.away.logo,
     homeLogo: game.home.logo,
     awayAbbr: game.away.abbr,
@@ -234,10 +242,12 @@ function scanGame(game: Game, books: { bookId: string; book: string; odds: NonNu
   const mlAway: Quote[] = [];
   const mlHome: Quote[] = [];
   for (const book of books) {
-    const away = quote(book.bookId, book.book, book.odds.mlAway?.odds ?? NaN, null);
-    const home = quote(book.bookId, book.book, book.odds.mlHome?.odds ?? NaN, null);
-    if (away) mlAway.push(away);
-    if (home) mlHome.push(home);
+    const away = book.moneylines.find((row) => row.side === "away");
+    const home = book.moneylines.find((row) => row.side === "home");
+    const awayQuote = quote(book.bookId, book.book, away?.odds ?? NaN, null);
+    const homeQuote = quote(book.bookId, book.book, home?.odds ?? NaN, null);
+    if (awayQuote) mlAway.push(awayQuote);
+    if (homeQuote) mlHome.push(homeQuote);
   }
   const mlPair = pairQuotes(dropStaleLiveQuotes(mlAway, live), dropStaleLiveQuotes(mlHome, live));
   if (mlPair) {
@@ -257,21 +267,21 @@ function scanGame(game: Game, books: { bookId: string; book: string; odds: NonNu
 
   const spreadLines = new Set<number>();
   for (const book of books) {
-    if (book.odds.spreadAway?.line != null) spreadLines.add(book.odds.spreadAway.line);
-    if (book.odds.spreadHome?.line != null) spreadLines.add(-book.odds.spreadHome.line);
+    for (const row of book.spreads) {
+      if (row.side === "away") spreadLines.add(row.line);
+      else spreadLines.add(-row.line);
+    }
   }
   for (const awayLine of spreadLines) {
     const awayQuotes: Quote[] = [];
     const homeQuotes: Quote[] = [];
     for (const book of books) {
-      if (sameLine(book.odds.spreadAway?.line, awayLine)) {
-        const item = quote(book.bookId, book.book, book.odds.spreadAway?.odds ?? NaN, awayLine);
-        if (item) awayQuotes.push(item);
-      }
-      if (sameLine(book.odds.spreadHome?.line, -awayLine)) {
-        const item = quote(book.bookId, book.book, book.odds.spreadHome?.odds ?? NaN, -awayLine);
-        if (item) homeQuotes.push(item);
-      }
+      const away = book.spreads.find((row) => row.side === "away" && sameLine(row.line, awayLine));
+      const home = book.spreads.find((row) => row.side === "home" && sameLine(row.line, -awayLine));
+      const awayQuote = quote(book.bookId, book.book, away?.odds ?? NaN, awayLine);
+      const homeQuote = quote(book.bookId, book.book, home?.odds ?? NaN, -awayLine);
+      if (awayQuote) awayQuotes.push(awayQuote);
+      if (homeQuote) homeQuotes.push(homeQuote);
     }
     const pair = pairQuotes(dropStaleLiveQuotes(awayQuotes, live), dropStaleLiveQuotes(homeQuotes, live));
     if (!pair) continue;
@@ -291,23 +301,18 @@ function scanGame(game: Game, books: { bookId: string; book: string; odds: NonNu
 
   const totals = new Set<number>();
   for (const book of books) {
-    const line = book.odds.over?.line ?? book.odds.under?.line ?? book.odds.total;
-    if (line != null) totals.add(line);
+    for (const row of book.totals) totals.add(row.line);
   }
   for (const total of totals) {
     const overQuotes: Quote[] = [];
     const underQuotes: Quote[] = [];
     for (const book of books) {
-      const overLine = book.odds.over?.line ?? book.odds.total;
-      const underLine = book.odds.under?.line ?? book.odds.total;
-      if (sameLine(overLine, total)) {
-        const item = quote(book.bookId, book.book, book.odds.over?.odds ?? NaN, total);
-        if (item) overQuotes.push(item);
-      }
-      if (sameLine(underLine, total)) {
-        const item = quote(book.bookId, book.book, book.odds.under?.odds ?? NaN, total);
-        if (item) underQuotes.push(item);
-      }
+      const over = book.totals.find((row) => row.side === "over" && sameLine(row.line, total));
+      const under = book.totals.find((row) => row.side === "under" && sameLine(row.line, total));
+      const overQuote = quote(book.bookId, book.book, over?.odds ?? NaN, total);
+      const underQuote = quote(book.bookId, book.book, under?.odds ?? NaN, total);
+      if (overQuote) overQuotes.push(overQuote);
+      if (underQuote) underQuotes.push(underQuote);
     }
     const pair = pairQuotes(dropStaleLiveQuotes(overQuotes, live), dropStaleLiveQuotes(underQuotes, live));
     if (!pair) continue;
@@ -342,7 +347,7 @@ function propQuotes(row: PropRow) {
   if (books.length) {
     for (const [bookId, lines] of books) {
       if (!lines) continue;
-      const name = bookDisplayName(bookId as PreferredBookId) || formatBookName(lines.over.book || lines.under.book);
+      const name = formatBookName(lines.over.book || lines.under.book) || bookId;
       if (lines.over.line != null) add(overs, lines.over.line, quote(bookId, name, lines.over.odds ?? NaN, lines.over.line));
       if (lines.under.line != null) add(unders, lines.under.line, quote(bookId, name, lines.under.odds ?? NaN, lines.under.line));
     }
@@ -382,6 +387,8 @@ function scanProp(row: PropRow, game: Game | undefined, fetchedAt: string) {
       label2: `Under ${line} ${short}`,
       live,
       fetchedAt: row.provenance.fetchedAt || fetchedAt,
+      eventId: game?.id,
+      marketKey: row.marketKey,
       playerName: row.playerName,
       playerId: row.espnPlayerId,
       headshot: row.headshot,
@@ -395,62 +402,80 @@ function scanProp(row: PropRow, game: Game | undefined, fetchedAt: string) {
   return found;
 }
 
-async function scanLeague(league: LeagueId, market: ArbMarketFilter) {
+async function scanLeague(league: LeagueId, market: ArbMarketFilter, fresh: boolean) {
   const board = await getBoardWithLines(league).catch(() => null);
   const games = (board?.games ?? []).filter(openGame);
-  const fetchedAt = board?.fetchedAt || nowIso();
+  const fetchedAt = nowIso();
   const found: ArbOpportunity[] = [];
+  const bookNames = new Set<string>();
   let propCount = 0;
 
   if (market !== "props") {
-    const books = await listGameBookOdds(league, games);
-    for (const game of games) found.push(...scanGame(game, books.get(game.id) ?? [], fetchedAt));
-  }
-
-  if (market !== "game") {
-    const props = await getProps(league, "all").catch(() => ({ rows: [] as PropRow[], fetchedAt }));
-    propCount = props.rows.length;
-    for (const row of props.rows) {
-      const game = findGameFromMatchup(board?.games ?? [], row.matchup);
-      found.push(...scanProp(row, game, props.fetchedAt || fetchedAt));
+    const books = await listArbGameBookOdds(league, games, fresh);
+    for (const game of games) {
+      const rows = books.get(game.id) ?? [];
+      for (const book of rows) bookNames.add(book.book);
+      found.push(...scanGame(game, rows, fetchedAt));
     }
   }
 
-  return { found, games: games.length, props: propCount, fetchedAt };
+  if (market !== "game") {
+    const props = await getPropsForScan(league).catch(() => ({ rows: [] as PropRow[], fetchedAt }));
+    const extra = league === "ncaaf" ? await getActionNetworkProps(league, "receptions", "Receptions").catch(() => [] as PropRow[]) : [];
+    const rows = [...props.rows, ...extra];
+    propCount = rows.length;
+    for (const row of rows) {
+      for (const lines of Object.values(row.bookLines ?? {})) {
+        const name = formatBookName(lines?.over.book || lines?.under.book);
+        if (name) bookNames.add(name);
+      }
+      const game = findGameFromMatchup(board?.games ?? [], row.matchup);
+      found.push(...scanProp(row, game, fetchedAt));
+    }
+  }
+
+  return { found, games: games.length, props: propCount, fetchedAt, bookNames: [...bookNames] };
 }
 
 export async function scanArbitrage(input: {
   league?: LeagueId | "all";
   market?: ArbMarketFilter;
-  book?: PreferredBookId;
+  book?: string;
+  fresh?: boolean;
 }): Promise<ArbitragePayload> {
   const league = input.league ?? "all";
   const market = input.market ?? "all";
-  const book = input.book ?? "all";
-  return cached(`arbitrage:${league}:${market}:${book}`, 45_000, async () => {
+  const book = input.book || "all";
+  const fresh = Boolean(input.fresh);
+  const run = async () => {
     const leagues = league === "all" ? LEAGUE_IDS : [league];
-    const scans = await Promise.all(leagues.map((id) => scanLeague(id, market)));
+    const scans = await Promise.all(leagues.map((id) => scanLeague(id, market, fresh)));
     const pairs = scans.flatMap((scan) => scan.found).filter((item) => bookAllowed(item, book));
     const arbs = pairs.filter((item) => item.arb).sort((a, b) => b.returnPct - a.returnPct || a.implied - b.implied);
     const nearArbs = pairs
       .filter((item) => !item.arb)
       .sort((a, b) => a.implied - b.implied || b.returnPct - a.returnPct)
       .slice(0, 12);
-    const stamps = scans.map((scan) => scan.fetchedAt).filter(Boolean).sort();
     const shownArbs = await withPlayerHeadshots(arbs);
     const shownNear = arbs.length ? [] : await withPlayerHeadshots(nearArbs);
+    const bookNames = [...new Set(scans.flatMap((scan) => scan.bookNames))].sort((a, b) => a.localeCompare(b));
     return {
       league,
       market,
       book,
-      updatedAt: stamps.at(-1) || nowIso(),
+      updatedAt: nowIso(),
       arbs: shownArbs,
       nearArbs: shownNear,
       scanned: {
         games: scans.reduce((sum, scan) => sum + scan.games, 0),
         props: scans.reduce((sum, scan) => sum + scan.props, 0),
         pairs: pairs.length,
+        books: bookNames.length,
+        bookNames,
+        sources: ["Action Network odds", "Action Network props", "ESPN scoreboard"],
       },
     };
-  });
+  };
+  if (fresh) return run();
+  return cached(`arbitrage:${league}:${market}:${book}`, 45_000, run);
 }

@@ -3,7 +3,6 @@ import { jsonError, jsonOk } from "@/lib/api-response";
 import { scanArbitrage, type ArbMarketFilter } from "@/lib/arbitrage";
 import { cacheClear } from "@/lib/http";
 import { isLeagueId } from "@/lib/leagues";
-import { parseBookParam } from "@/lib/sportsbooks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,10 +16,14 @@ export async function GET(request: NextRequest) {
   const leagueParam = request.nextUrl.searchParams.get("league");
   const league = leagueParam === "all" || !leagueParam ? "all" : isLeagueId(leagueParam) ? leagueParam : "all";
   const market = parseMarket(request.nextUrl.searchParams.get("market"));
-  const book = parseBookParam(request.nextUrl.searchParams.get("book"));
-  if (request.nextUrl.searchParams.get("refresh") === "1") cacheClear();
+  const book = request.nextUrl.searchParams.get("book") || "all";
+  const fresh = request.nextUrl.searchParams.get("fresh") === "1" || request.nextUrl.searchParams.get("refresh") === "1";
+  if (fresh) cacheClear();
   try {
-    const payload = await scanArbitrage({ league, market, book });
+    const payload = await scanArbitrage({ league, market, book, fresh });
+    if (fresh) {
+      return Response.json(payload, { headers: { "Cache-Control": "no-store" } });
+    }
     return jsonOk(payload, 45);
   } catch (err) {
     return jsonError({

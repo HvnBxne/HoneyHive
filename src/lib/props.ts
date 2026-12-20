@@ -238,3 +238,7 @@ export async function getProps(league: LeagueId, marketKey: string): Promise<{
         : (meta.propMarkets.find((market) => market.key === marketKey) ?? meta.propMarkets[0]).key;
   return cached(`props:${league}:${resolved}`, PROPS_TTL, () => loadPropMarket(league, resolved));
 }
+
+export async function getPropsForScan(league: LeagueId) {
+  return getProps(league, "all");
+}
