@@ -24,6 +24,7 @@ const ABBR_ALIAS: Record<string, string> = {
   LA: "LAR",
   JAC: "JAX",
   WAS: "WSH",
+  WF: "WAKE",
   NY: "NYK",
   GS: "GSW",
   NO: "NOP",

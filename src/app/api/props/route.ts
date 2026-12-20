@@ -190,7 +190,11 @@ export async function GET(request: NextRequest) {
         snapshotId: index.snapshotId,
         modelVersion: PROP_MODEL_VERSION,
         unavailable: payload.unavailable ?? null,
-        rows: enrich ? enriched : rows,
+        rows: (enrich ? enriched : rows).map((row) => {
+          const publicRow = { ...row };
+          delete publicRow.quotes;
+          return publicRow;
+        }),
         provenance: { kind: "LIVE", source: "ScoresAndOdds", fetchedAt: payload.fetchedAt },
       },
       120,

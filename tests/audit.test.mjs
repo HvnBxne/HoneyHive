@@ -503,6 +503,79 @@ test("Ask HoneyHive parsing, routing, and merge guards", () => {
   assert.match(keyA, /90.5/);
 });
 
+test("quote snapshot ids stay short on a multi-market slate", () => {
+  const snapshotAt = "2026-12-20T12:00:00Z";
+  const markets = ["passing-yards", "rushing-yards", "receiving-yards", "receptions", "touchdowns"];
+  const rows = [];
+  for (let i = 0; i < 1200; i++) {
+    const marketKey = markets[i % markets.length];
+    rows.push(
+      rawOffer(
+        `slate-${i}`,
+        { line: 20.5 + (i % 40), odds: -110 - (i % 9), book: "DraftKings" },
+        { line: 20.5 + (i % 40), odds: -108 - (i % 7), book: "DraftKings" },
+        {
+          eventId: `evt-${i % 16}`,
+          playerName: `Player ${i}`,
+          espnPlayerId: `p${i}`,
+          matchup: `A${i % 16} @ H${i % 16}`,
+          marketKey,
+          fetchedAt: snapshotAt,
+        },
+      ),
+    );
+  }
+  const index = buildQuoteIndex(rows, { snapshotAt });
+  const again = buildQuoteIndex(rows, { snapshotAt });
+  assert.equal(index.snapshotId, again.snapshotId);
+  assert.ok(index.snapshotId.length <= 64, `snapshotId length ${index.snapshotId.length}`);
+  assert.match(index.snapshotId, /^[0-9a-f]{16}$/);
+  assert.ok(index.quotes.length > 1000);
+
+  const changed = rows.map((row, i) => (i === 0 ? { ...row, over: { ...row.over, odds: -101 } } : row));
+  assert.notEqual(buildQuoteIndex(changed, { snapshotAt }).snapshotId, index.snapshotId);
+
+  const sides = rows.slice(0, 40).map((row) => {
+    const evaluated = evaluateRowSides(
+      row,
+      {
+        league: "nfl",
+        games: [],
+        stat: "passingYards",
+        marketKey: row.marketKey,
+        playerName: row.playerName,
+        game: {
+          id: row.eventId,
+          league: "nfl",
+          name: row.matchup,
+          shortName: row.matchup,
+          startUtc: snapshotAt,
+          status: "",
+          statusState: "pre",
+          statusDetail: "",
+          completed: false,
+          home: { id: "", abbr: "H", name: "Home", shortName: "Home" },
+          away: { id: "", abbr: "A", name: "Away", shortName: "Away" },
+          provenance: { kind: "LIVE", source: "test" },
+        },
+        injuries: [],
+        opponentAllowed: 220,
+        leagueAvgAllowed: 220,
+        snapshotId: index.snapshotId,
+        memoKey: `prop:nfl:${row.espnPlayerId}:${row.marketKey}`,
+      },
+      index,
+    );
+    assert.ok(!evaluated.over || (evaluated.over.snapshotId ?? "").length <= 64);
+    assert.ok(!evaluated.under || (evaluated.under.snapshotId ?? "").length <= 64);
+    return evaluated;
+  });
+
+  const payload = JSON.stringify({ snapshotId: index.snapshotId, rows: rows.map((row, i) => ({ ...row, sides: sides[i] ?? null })) });
+  assert.ok(payload.length < 2_000_000, `payload length ${payload.length}`);
+  assert.equal(payload.includes(index.quotes.map((quote) => quote.eventId).join(";")), false);
+});
+
 test("Breakdowns vs Insights comparison uses away-home margin", () => {
   const opposite = compareProjections({ away: 25.5, home: 16.1 }, { away: 16.0, home: 23.6 });
   assert.equal(opposite.marginA, 9.4);

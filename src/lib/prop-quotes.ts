@@ -74,6 +74,20 @@ function normalizeThreshold(value: number) {
   return (Math.round(value * 1000) / 1000).toFixed(3);
 }
 
+/** Compact deterministic digest so slate fingerprints stay short in API payloads. */
+export function compactDigest(value: string) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5 ^ 0xabcdef01;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code + i;
+    h2 = Math.imul(h2, 0x01000193);
+  }
+  return (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
+}
+
 function sameThreshold(left: number | null | undefined, right: number | null | undefined) {
   return finiteThreshold(left) && finiteThreshold(right) && Math.abs(left - right) < 0.001;
 }
@@ -189,8 +203,8 @@ export function buildQuoteIndex(
     }
   }
   const quotes = [...chosen.values()].sort((a, b) => quoteKey(a).localeCompare(quoteKey(b)));
-  const snapshotId = quotes.map((quote) => `${quoteKey(quote)}:${quote.odds}:${quote.capturedAt}`).join(";");
-  return { snapshotId: snapshotId || `empty:${snapshotAt}`, snapshotAt, quotes };
+  const fingerprint = quotes.map((quote) => `${quoteKey(quote)}:${quote.odds}:${quote.capturedAt}`).join(";") || `empty:${snapshotAt}`;
+  return { snapshotId: compactDigest(fingerprint), snapshotAt, quotes };
 }
 
 export function oppositeQuote(quotes: PropQuote[], offer: PropQuote) {

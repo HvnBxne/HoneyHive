@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BetSlipHint } from "@/components/BetSlipHint";
+import { GamePropsPanel } from "@/components/GamePropsPanel";
 import { ParlayButton } from "@/components/ParlayButton";
 import { PlayerHeadshot } from "@/components/PlayerHeadshot";
 import { api } from "@/lib/client";
@@ -176,6 +177,7 @@ export function GameBreakdownCard({
   defaultExpanded?: boolean;
 }) {
   const [open, setOpen] = useState(defaultExpanded);
+  const [propsOpen, setPropsOpen] = useState(false);
   const projectedSpread = item.projection.spreadHome;
   return (
     <article className="rounded-2xl border border-white/5 bg-surface p-3">
@@ -251,6 +253,18 @@ export function GameBreakdownCard({
         <span>{open ? "Hide breakdown" : "Full Breakdown"}</span>
         <span aria-hidden className="text-gold">{open ? "▴" : "▾"}</span>
       </button>
+
+      <button
+        type="button"
+        aria-expanded={propsOpen}
+        onClick={() => setPropsOpen((value) => !value)}
+        className="mt-2 flex w-full items-center justify-between rounded-xl bg-surface-2 px-3 py-2 text-left text-sm font-semibold text-text"
+      >
+        <span>{propsOpen ? "Hide props" : "Props"}</span>
+        <span aria-hidden className="text-gold">{propsOpen ? "▴" : "▾"}</span>
+      </button>
+
+      {propsOpen ? <GamePropsPanel item={item} /> : null}
 
       {open ? (
         <div className="mt-3 space-y-3">
