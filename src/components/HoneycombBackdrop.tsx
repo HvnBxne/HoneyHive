@@ -2,11 +2,6 @@ export function HoneycombBackdrop() {
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
       <div className="honeycomb-grid absolute inset-0" />
-      <div className="honeycomb-watermark absolute inset-0">
-        {Array.from({ length: 18 }).map((_, index) => (
-          <span key={index}>HvnBxne X WicksPicks</span>
-        ))}
-      </div>
     </div>
   );
 }
