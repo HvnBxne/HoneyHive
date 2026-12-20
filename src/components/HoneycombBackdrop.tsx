@@ -1,14 +1,12 @@
 const DRIPS = [
-  { x: 83.1, y: 406.6, len: 36, wide: 7.4 },
-  { x: 166.3, y: 442.6, len: 48, wide: 8.2 },
-  { x: 249.4, y: 406.6, len: 32, wide: 6.8 },
-  { x: 124.7, y: 478.6, len: 30, wide: 6.6 },
-  { x: 207.8, y: 442.6, len: 54, wide: 8.6 },
-  { x: 311.8, y: 442.6, len: 40, wide: 7.6 },
+  { x: 62.4, y: 442.6, len: 26, wide: 5.8 },
+  { x: 332.6, y: 334.6, len: 22, wide: 5.4 },
+  { x: 270.2, y: 442.6, len: 28, wide: 6 },
+  { x: 83.1, y: 550.6, len: 24, wide: 5.6 },
 ] as const;
 
 function honeyCell(cx: number, cy: number) {
-  const size = 20.4;
+  const size = 18.6;
   const hw = (size * Math.sqrt(3)) / 2;
   return [
     [cx, cy - size],
@@ -25,26 +23,25 @@ function honeyCell(cx: number, cy: number) {
 function HoneyDrip({ x, y, len, wide }: { x: number; y: number; len: number; wide: number }) {
   const tip = y + len;
   const path = [
-    `M ${x - wide * 0.95} ${y - 2}`,
-    `C ${x - wide * 1.15} ${y + len * 0.18}, ${x - wide * 0.95} ${y + len * 0.42}, ${x - wide * 0.55} ${y + len * 0.62}`,
-    `C ${x - wide * 0.28} ${y + len * 0.78}, ${x - wide * 0.42} ${tip - 7}, ${x} ${tip}`,
-    `C ${x + wide * 0.42} ${tip - 7}, ${x + wide * 0.28} ${y + len * 0.78}, ${x + wide * 0.55} ${y + len * 0.62}`,
-    `C ${x + wide * 0.95} ${y + len * 0.42}, ${x + wide * 1.15} ${y + len * 0.18}, ${x + wide * 0.95} ${y - 2}`,
-    `Q ${x} ${y + 3.5}, ${x - wide * 0.95} ${y - 2}`,
+    `M ${x - wide * 0.9} ${y - 1.5}`,
+    `C ${x - wide * 1.05} ${y + len * 0.22}, ${x - wide * 0.8} ${y + len * 0.48}, ${x - wide * 0.42} ${y + len * 0.68}`,
+    `C ${x - wide * 0.2} ${y + len * 0.82}, ${x - wide * 0.34} ${tip - 6}, ${x} ${tip}`,
+    `C ${x + wide * 0.34} ${tip - 6}, ${x + wide * 0.2} ${y + len * 0.82}, ${x + wide * 0.42} ${y + len * 0.68}`,
+    `C ${x + wide * 0.8} ${y + len * 0.48}, ${x + wide * 1.05} ${y + len * 0.22}, ${x + wide * 0.9} ${y - 1.5}`,
+    `Q ${x} ${y + 2.8}, ${x - wide * 0.9} ${y - 1.5}`,
     "Z",
   ].join(" ");
   return (
-    <g>
+    <g opacity="0.58">
       <path d={path} fill="url(#honey-drip)" />
       <path
-        d={`M ${x - wide * 0.35} ${y + 4} C ${x - wide * 0.55} ${y + len * 0.28}, ${x - wide * 0.28} ${y + len * 0.5}, ${x - wide * 0.12} ${y + len * 0.62}`}
+        d={`M ${x - wide * 0.28} ${y + 3} C ${x - wide * 0.42} ${y + len * 0.3}, ${x - wide * 0.18} ${y + len * 0.52}, ${x - 0.6} ${y + len * 0.64}`}
         fill="none"
-        stroke="rgba(255, 246, 214, 0.55)"
-        strokeWidth="1.4"
+        stroke="rgba(255, 246, 214, 0.38)"
+        strokeWidth="1.1"
         strokeLinecap="round"
       />
-      <ellipse cx={x} cy={tip - 1.5} rx={wide * 0.48} ry={wide * 0.42} fill="#f0a012" />
-      <ellipse cx={x - wide * 0.16} cy={tip - 2.6} rx={wide * 0.16} ry={wide * 0.12} fill="rgba(255, 248, 220, 0.75)" />
+      <ellipse cx={x} cy={tip - 1.2} rx={wide * 0.42} ry={wide * 0.36} fill="#f0a012" opacity="0.7" />
     </g>
   );
 }
@@ -57,21 +54,21 @@ export function HoneycombBackdrop() {
       <div className="honeycomb-vignette absolute inset-0" />
       <svg className="honeycomb-honey absolute inset-0 h-full w-full" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">
         <defs>
-          <linearGradient id="honey-fill" x1="0" y1="0" x2="0.2" y2="1">
-            <stop offset="0%" stopColor="#ffcf4d" stopOpacity="0.82" />
-            <stop offset="52%" stopColor="#f59e0b" stopOpacity="0.74" />
-            <stop offset="100%" stopColor="#b45309" stopOpacity="0.7" />
+          <linearGradient id="honey-fill" x1="0" y1="0" x2="0.15" y2="1">
+            <stop offset="0%" stopColor="#ffcf4d" stopOpacity="0.42" />
+            <stop offset="55%" stopColor="#f59e0b" stopOpacity="0.34" />
+            <stop offset="100%" stopColor="#b45309" stopOpacity="0.28" />
           </linearGradient>
           <linearGradient id="honey-drip" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#ffcf4d" />
-            <stop offset="46%" stopColor="#f59e0b" />
-            <stop offset="100%" stopColor="#b45309" />
+            <stop offset="0%" stopColor="#ffcf4d" stopOpacity="0.72" />
+            <stop offset="50%" stopColor="#f59e0b" stopOpacity="0.62" />
+            <stop offset="100%" stopColor="#b45309" stopOpacity="0.5" />
           </linearGradient>
         </defs>
         {DRIPS.map((drip) => (
           <g key={`${drip.x}-${drip.y}`}>
             <polygon points={honeyCell(drip.x, drip.y - 22.6)} fill="url(#honey-fill)" />
-            <ellipse cx={drip.x - 5} cy={drip.y - 30} rx="6.5" ry="3.4" fill="rgba(255, 246, 214, 0.42)" />
+            <ellipse cx={drip.x - 4} cy={drip.y - 28} rx="5" ry="2.6" fill="rgba(255, 246, 214, 0.22)" />
             <HoneyDrip {...drip} />
           </g>
         ))}

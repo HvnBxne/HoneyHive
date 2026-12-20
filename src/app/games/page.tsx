@@ -9,7 +9,9 @@ import { GameMarketStrip } from "@/components/GameParlayButtons";
 import { LineSummary } from "@/components/LineSummary";
 import { LiveBadge } from "@/components/LiveBadge";
 import { TeamScoreboard } from "@/components/TeamScoreboard";
+import { LiveGamePickActions } from "@/components/LivePicksPanel";
 import { LivePicksLink } from "@/components/LivePicksLink";
+import { DeepStatSearch } from "@/components/DeepStatSearch";
 import { MissingBookNote, SportsbookFilter } from "@/components/SportsbookFilter";
 import { TermLabel } from "@/components/InfoTip";
 import { SplitPanel } from "@/components/SplitPanel";
@@ -18,7 +20,7 @@ import { uniqueSignals } from "@/lib/signal-utils";
 import { useLoad } from "@/lib/use-load";
 import { bookDisplayName, bookQuery, savePreferredBook } from "@/lib/sportsbooks";
 import { usePreferredBook } from "@/lib/use-preferred-book";
-import type { Game, SplitGame, SplitSignal } from "@/lib/types";
+import type { Game, LivePicksPayload, SplitGame, SplitSignal } from "@/lib/types";
 
 type GameRow = Game & { split?: SplitGame | null; signals?: SplitSignal[] };
 
@@ -35,6 +37,10 @@ function GamesInner() {
     }>(`/api/scoreboard?league=${league}${bookQuery(book)}`),
   );
   const offseason = data?.offseason ?? false;
+  const hasLive = (data?.games ?? []).some((game) => game.statusState === "in");
+  const liveBoard = useLoad(hasLive ? `games-live:${league}` : "games-live:skip", () =>
+    hasLive ? api<LivePicksPayload>(`/api/live-picks?league=${league}`) : Promise.resolve(null),
+  );
 
   const filtered = useMemo(() => {
     const games = data?.games ?? [];
@@ -96,11 +102,6 @@ function GamesInner() {
                   {game.statusDetail || formatWhen(game.startUtc)}
                 </div>
                 {game.statusState === "in" && game.situation && <div className="mt-1 text-xs text-honey">{game.situation}</div>}
-                {game.statusState === "in" && (
-                  <Link href={`/games/${game.league}/${game.id}?live=1`} className="mt-2 inline-flex text-xs font-semibold text-gold">
-                    Switch to Live Picks
-                  </Link>
-                )}
               </div>
               <LineSourceBadge label={game.odds?.lineLabel ?? game.odds?.provider ?? game.provenance.source} />
             </div>
@@ -111,6 +112,15 @@ function GamesInner() {
               <FavoriteTeamStar team={{ league: game.league, id: game.home.id, name: game.home.name, abbr: game.home.abbr }} />
             </div>
             <GameMarketStrip game={game} />
+            {game.statusState === "in" && (
+              <LiveGamePickActions
+                picks={(liveBoard.data?.picks ?? []).filter((pick) => pick.eventId === game.id)}
+                loading={liveBoard.loading}
+              />
+            )}
+            <div className="mt-2">
+              <DeepStatSearch league={game.league} query={`${game.away.shortName || game.away.abbr} vs ${game.home.shortName || game.home.abbr}`} label="Ask HoneyHive" />
+            </div>
             {!!game.signals?.length && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {uniqueSignals(game.signals).map((s) => (

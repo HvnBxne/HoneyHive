@@ -9,6 +9,7 @@ import { StatTable } from "@/components/StatTable";
 import { FavoritePlayerStar } from "@/components/FavoriteStar";
 import { ParlayButton } from "@/components/ParlayButton";
 import { PregameLock } from "@/components/PregameLock";
+import { DeepStatSearch } from "@/components/DeepStatSearch";
 import { HitPill } from "@/components/HitPill";
 import { TermLabel } from "@/components/InfoTip";
 import { ModelStrip } from "@/components/ModelStrip";
@@ -187,6 +188,9 @@ function PropDetailInner() {
             <p className="text-sm text-muted">
               {params.league.toUpperCase()} · {data.season ?? "Current season"} · {stat}
             </p>
+            <div className="mt-2">
+              <DeepStatSearch league={params.league} query={`${data.player.name} last 5 games`} />
+            </div>
           </div>
           <div className="flex flex-col items-end gap-2">
             <ProvenanceBadge provenance={data.lineProvenance} />

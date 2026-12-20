@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
 import { FavoritePlayerStar } from "@/components/FavoriteStar";
 import { ParlayButton } from "@/components/ParlayButton";
@@ -14,6 +14,7 @@ import { useLoad } from "@/lib/use-load";
 import { bookDisplayName, bookQuery, savePreferredBook } from "@/lib/sportsbooks";
 import { usePreferredBook } from "@/lib/use-preferred-book";
 import { PregameLock } from "@/components/PregameLock";
+import { DeepStatSearch } from "@/components/DeepStatSearch";
 import { PlayerHeadshot } from "@/components/PlayerHeadshot";
 import { MissingBookNote, SportsbookFilter } from "@/components/SportsbookFilter";
 import { gameForMatchup, lockedGameForMatchup } from "@/lib/game-lock";
@@ -48,11 +49,65 @@ const MARKETS: Record<LeagueId, { key: string; label: string }[]> = {
 
 type Row = PropRow & { hitRates?: HitRates | null; espnPlayerId?: string; stat?: string; model?: PropModelView | null };
 
+type PropSort = "default" | "hit" | "edge" | "odds";
+
+const SORTS: { key: PropSort; label: string }[] = [
+  { key: "default", label: "Default" },
+  { key: "hit", label: "Highest Hit Chance" },
+  { key: "edge", label: "Highest Edge" },
+  { key: "odds", label: "Best Odds" },
+];
+
+function historicalHitRate(row: Row) {
+  return row.hitRates?.l10.pct ?? row.hitRates?.season.pct ?? row.hitRates?.l20.pct ?? row.hitRates?.l5.pct ?? null;
+}
+
+function hitChance(row: Row) {
+  const model = row.model?.hitProbability;
+  if (typeof model === "number" && Number.isFinite(model)) return model;
+  return historicalHitRate(row);
+}
+
+function edgeRank(row: Row) {
+  const score = row.model?.compositeScore;
+  return typeof score === "number" && Number.isFinite(score) ? score : null;
+}
+
+function payout(odds: number | null | undefined) {
+  if (odds == null || !Number.isFinite(odds) || odds === 0) return null;
+  return odds > 0 ? 1 + odds / 100 : 1 + 100 / Math.abs(odds);
+}
+
+function bestPayout(row: Row) {
+  const values = [payout(row.over.odds), payout(row.under.odds)].filter((value): value is number => value != null);
+  return values.length ? Math.max(...values) : null;
+}
+
+function compareDesc(left: number | null, right: number | null) {
+  const a = left ?? -1;
+  const b = right ?? -1;
+  return b - a;
+}
+
+function sortPropRows(rows: Row[], sort: PropSort) {
+  if (sort === "default") return rows;
+  return [...rows].sort((a, b) => {
+    if (sort === "hit") {
+      return compareDesc(hitChance(a), hitChance(b)) || compareDesc(edgeRank(a), edgeRank(b));
+    }
+    if (sort === "edge") {
+      return compareDesc(edgeRank(a), edgeRank(b)) || compareDesc(hitChance(a), hitChance(b));
+    }
+    return compareDesc(bestPayout(a), bestPayout(b)) || compareDesc(hitChance(a), hitChance(b));
+  });
+}
+
 function PropsInner() {
   const params = useSearchParams();
   const [league, setLeague] = useState<LeagueId>((params.get("league") as LeagueId) || "nfl");
   const [market, setMarket] = useState(MARKETS[league][0].key);
   const [q, setQ] = useState(params.get("q") || "");
+  const [sort, setSort] = useState<PropSort>("default");
   const book = usePreferredBook();
   const activeMarket = MARKETS[league].some((m) => m.key === market) ? market : MARKETS[league][0].key;
   const { data, error, loading } = useLoad(`props:${league}:${activeMarket}:${q}:${book}`, () =>
@@ -60,7 +115,8 @@ function PropsInner() {
       `/api/props?league=${league}&market=${activeMarket}&q=${encodeURIComponent(q)}${bookQuery(book)}`,
     ),
   );
-  const rows = data?.rows ?? [];
+  const rows = useMemo(() => data?.rows ?? [], [data]);
+  const sortedRows = useMemo(() => sortPropRows(rows, sort), [rows, sort]);
   const board = useLoad(`prop-locks:${league}`, () => api<{ games: Game[] }>(`/api/scoreboard?league=${league}`));
   const games = board.data?.games ?? [];
   const unavailable = data?.unavailable ?? error ?? null;
@@ -115,6 +171,19 @@ function PropsInner() {
         placeholder="Filter players or matchups"
         className="w-full rounded-full border border-white/10 bg-surface px-4 py-2 text-sm outline-none"
       />
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-semibold text-muted">Sort</span>
+        {SORTS.map((option) => (
+          <button
+            key={option.key}
+            type="button"
+            onClick={() => setSort(option.key)}
+            className={`rounded-full px-3 py-1.5 text-xs font-semibold ${sort === option.key ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
       {league === "mlb" && (
         <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
           MLB is in the offseason, so live prop lines are not posted. Search a player to open 2026 game logs and model reference lines.
@@ -162,7 +231,7 @@ function PropsInner() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => {
+            {sortedRows.map((row) => {
               const href = row.espnPlayerId
                 ? `/props/${row.league}/${row.espnPlayerId}?stat=${encodeURIComponent(row.stat ?? "")}&line=${row.over.line ?? row.under.line ?? ""}&name=${encodeURIComponent(row.playerName)}`
                 : `/props?league=${row.league}&q=${encodeURIComponent(row.playerName)}`;
@@ -198,6 +267,7 @@ function PropsInner() {
                           name: row.playerName,
                         }}
                       />
+                      <DeepStatSearch league={row.league} query={`${row.playerName} last 5 games`} />
                     </div>
                   </td>
                   <td className="px-3 py-3 tabular">

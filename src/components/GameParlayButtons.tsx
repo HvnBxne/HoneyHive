@@ -1,10 +1,8 @@
 "use client";
 
-import { isPregameLocked } from "@/lib/game-lock";
 import { signedLine } from "@/lib/pick-label";
 import type { Game } from "@/lib/types";
 import { ParlayButton } from "./ParlayButton";
-import { PregameLock } from "./PregameLock";
 
 type Market = "spread" | "total" | "moneyline";
 
@@ -21,20 +19,17 @@ function sharedLeg(game: Game) {
   };
 }
 
+function isFinalGame(game: Game) {
+  return game.statusState === "post" || Boolean(game.completed);
+}
+
 export function GameMarketButtons({ game, market }: { game: Game; market: Market }) {
-  if (isPregameLocked(game.statusState, game.completed)) {
-    const marketLabel = market === "spread" ? "Spread" : market === "total" ? "Total" : "Moneyline";
-    return (
-      <div className="mt-2 min-w-0">
-        <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-muted">{marketLabel}</div>
-        <PregameLock statusState={game.statusState} completed={game.completed} compact />
-      </div>
-    );
-  }
+  if (isFinalGame(game)) return null;
 
   const odds = game.odds;
   if (!odds) return null;
-  const shared = sharedLeg(game);
+  const live = game.statusState === "in";
+  const shared = { ...sharedLeg(game), live };
   const buttons = [];
 
   if (market === "spread") {
@@ -147,9 +142,9 @@ export function GameMarketButtons({ game, market }: { game: Game; market: Market
 }
 
 export function GameMarketStrip({ game }: { game: Game }) {
-  const locked = isPregameLocked(game.statusState, game.completed);
+  if (isFinalGame(game)) return null;
   return (
-    <div className={locked ? "mt-2 grid grid-cols-3 gap-1.5 sm:gap-2" : "mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3"}>
+    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
       <div className="min-w-0">
         <GameMarketButtons game={game} market="spread" />
       </div>

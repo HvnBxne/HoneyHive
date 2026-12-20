@@ -7,11 +7,12 @@ import { LineSourceBadge, SignalBadgeTip } from "@/components/Badges";
 import { uniqueSignals } from "@/lib/signal-utils";
 import { SplitPanel } from "@/components/SplitPanel";
 import { FavoriteTeamStar } from "@/components/FavoriteStar";
-import { GameMarketButtons } from "@/components/GameParlayButtons";
 import { LineSummary } from "@/components/LineSummary";
 import { LiveBadge } from "@/components/LiveBadge";
 import { TeamScoreboard } from "@/components/TeamScoreboard";
-import { LivePicksBoard } from "@/components/LivePicksPanel";
+import { LiveGamePickActions } from "@/components/LivePicksPanel";
+import { DeepStatSearch } from "@/components/DeepStatSearch";
+import { GameMarketStrip } from "@/components/GameParlayButtons";
 import { WatchlistButton } from "@/components/WatchlistButton";
 import { SportsbookFilter } from "@/components/SportsbookFilter";
 import { api, formatWhen } from "@/lib/client";
@@ -40,7 +41,6 @@ function GameDetailInner() {
   const [error, setError] = useState("");
   const [live, setLive] = useState<LivePicksPayload | null>(null);
   const [liveError, setLiveError] = useState("");
-  const [liveRefreshing, setLiveRefreshing] = useState(false);
   const showLive = search.get("live") === "1" || data?.game.statusState === "in";
   const book = usePreferredBook();
 
@@ -63,8 +63,7 @@ function GameDetailInner() {
   useEffect(() => {
     if (!showLive) return;
     let cancelled = false;
-    const load = (manual = false) => {
-      if (manual) setLiveRefreshing(true);
+    const load = () => {
       api<LivePicksPayload>(`/api/live-picks?league=${params.league}&eventId=${params.id}`)
         .then((payload) => {
           if (!cancelled) {
@@ -74,9 +73,6 @@ function GameDetailInner() {
         })
         .catch((err: unknown) => {
           if (!cancelled) setLiveError(err instanceof Error ? err.message : String(err));
-        })
-        .finally(() => {
-          if (!cancelled) setLiveRefreshing(false);
         });
     };
     void (async () => {
@@ -116,17 +112,6 @@ function GameDetailInner() {
             </p>
             <TeamScoreboard game={game} />
             {game.statusState === "in" && game.situation && <p className="mt-2 text-sm text-honey">{game.situation}</p>}
-            {game.statusState === "in" && (
-              <div className="mt-3 rounded-xl border border-miss/30 bg-miss/10 px-3 py-2 text-sm text-miss">
-                This game is live. Pre-game picks are locked.
-                <Link href={`/games/${game.league}/${game.id}?live=1`} className="ml-2 font-bold underline">
-                  Switch to Live Picks
-                </Link>
-              </div>
-            )}
-            {game.statusState === "post" || game.completed ? (
-              <div className="mt-3 rounded-xl bg-surface-2 px-3 py-2 text-sm text-muted">This game is final. Pre-game picks are locked.</div>
-            ) : null}
           </div>
           <div className="flex flex-row flex-wrap items-center gap-2 md:flex-col md:items-end">
             <LineSourceBadge label={game.odds?.lineLabel ?? game.odds?.provider ?? game.provenance.source} />
@@ -143,28 +128,16 @@ function GameDetailInner() {
           </div>
         </div>
         <LineSummary game={game} />
-        <div className={`mt-2 grid gap-1.5 sm:grid-cols-3 sm:gap-2 ${game.statusState === "pre" && !game.completed ? "grid-cols-1" : "grid-cols-3"}`}>
-          <GameMarketButtons game={game} market="spread" />
-          <GameMarketButtons game={game} market="total" />
-          <GameMarketButtons game={game} market="moneyline" />
-        </div>
-        {showLive && (
-          <div className="mt-4">
-            <LivePicksBoard
-              data={live}
-              loading={!live && !liveError}
-              error={liveError}
-              refreshing={liveRefreshing}
-              onRefresh={() => {
-                setLiveRefreshing(true);
-                api<LivePicksPayload>(`/api/live-picks?league=${params.league}&eventId=${params.id}`)
-                  .then(setLive)
-                  .catch((err: unknown) => setLiveError(err instanceof Error ? err.message : String(err)))
-                  .finally(() => setLiveRefreshing(false));
-              }}
-            />
-          </div>
+        <GameMarketStrip game={game} />
+        {showLive && game.statusState === "in" && (
+          <LiveGamePickActions picks={live?.picks ?? []} loading={!live && !liveError} />
         )}
+        {liveError && game.statusState === "in" && (
+          <div className="mt-2 rounded-xl bg-miss/10 p-3 text-sm text-miss">Live picks unavailable. {liveError}</div>
+        )}
+        <div className="mt-3">
+          <DeepStatSearch league={game.league} query={`${game.away.shortName || game.away.abbr} vs ${game.home.shortName || game.home.abbr}`} label="Ask HoneyHive" />
+        </div>
         {!!data.signals.length && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {uniqueSignals(data.signals).map((s) => (

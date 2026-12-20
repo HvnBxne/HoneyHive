@@ -9,10 +9,15 @@ import { ParlayButton } from "./ParlayButton";
 import { PlayerHeadshot } from "./PlayerHeadshot";
 import { PregameLock } from "./PregameLock";
 import { TermLabel } from "./InfoTip";
-import { formatWhen } from "@/lib/client";
+import { LineSummary } from "./LineSummary";
+import { GameMarketStrip } from "./GameParlayButtons";
+import { LiveGamePickActions } from "./LivePicksPanel";
+import { DeepStatSearch } from "./DeepStatSearch";
+import { api, formatWhen } from "@/lib/client";
 import { isPregameLocked } from "@/lib/game-lock";
 import { formatOdds } from "@/lib/http";
-import type { GameOverviewCard, OverviewPick } from "@/lib/types";
+import { useLoad } from "@/lib/use-load";
+import type { GameOverviewCard, LivePicksPayload, OverviewPick } from "@/lib/types";
 
 function pickLeg(pick: OverviewPick) {
   return {
@@ -77,14 +82,7 @@ function PickCard({
       </div>
       <div className="mt-2">
         {locked && game ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <PregameLock statusState={game.statusState} completed={game.completed} />
-            {game.statusState === "in" && (
-              <Link href={`/games/${game.league}/${game.id}?live=1`} className="text-xs font-semibold text-gold">
-                Open Live Picks
-              </Link>
-            )}
-          </div>
+          <PregameLock statusState={game.statusState} completed={game.completed} />
         ) : (
           <ParlayButton compact leg={pickLeg(pick)} />
         )}
@@ -105,7 +103,11 @@ export function GameOverviewSection({
   error: string;
 }) {
   const gameById = new Map(cards.map((card) => [card.game.id, card.game]));
-  const anyLocked = cards.some((card) => isPregameLocked(card.game.statusState, card.game.completed));
+  const anyLive = cards.some((card) => card.game.statusState === "in");
+  const liveBoard = useLoad(anyLive ? "overview-live:all" : "overview-live:skip", () =>
+    anyLive ? api<LivePicksPayload>("/api/live-picks?league=all") : Promise.resolve(null),
+  );
+  const anyLocked = cards.some((card) => card.game.statusState === "post" || card.game.completed);
   const stepping = reserve.filter((pick) => {
     const game = gameById.get(pick.eventId);
     return !game || !isPregameLocked(game.statusState, game.completed);
@@ -128,14 +130,16 @@ export function GameOverviewSection({
       <div className="grid gap-3">
         {cards.map((card) => {
           const { game } = card;
+          const live = game.statusState === "in";
+          const final = game.statusState === "post" || game.completed;
           return (
-            <article key={game.id} className={`rounded-2xl border bg-surface p-4 ${game.statusState === "in" ? "border-miss/40" : "border-white/5"}`}>
+            <article key={game.id} className={`rounded-2xl border bg-surface p-4 ${live ? "border-miss/40" : "border-white/5"}`}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0 w-full">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[10px] font-semibold uppercase tracking-wide text-gold">{game.league}</span>
-                    {game.statusState === "in" && <LiveBadge />}
-                    <Link href={`/games/${game.league}/${game.id}${game.statusState === "in" ? "?live=1" : ""}`} className="font-semibold hover:text-gold">
+                    {live && <LiveBadge />}
+                    <Link href={`/games/${game.league}/${game.id}`} className="font-semibold hover:text-gold">
                       {game.away.abbr} @ {game.home.abbr}
                     </Link>
                   </div>
@@ -151,11 +155,31 @@ export function GameOverviewSection({
                   />
                 </div>
               </div>
-              <div className="mt-3 space-y-3">
-                {card.picks.map((pick) => (
-                  <PickCard key={pick.id} pick={pick} game={game} />
-                ))}
-                {!card.picks.length && <p className="text-sm text-muted">No eligible pick cleared the workload, injury, and sample checks for this game yet.</p>}
+              {live ? (
+                <div className="mt-3">
+                  <LineSummary game={game} />
+                  <GameMarketStrip game={game} />
+                  <LiveGamePickActions
+                    picks={(liveBoard.data?.picks ?? []).filter((pick) => pick.eventId === game.id)}
+                    loading={liveBoard.loading}
+                  />
+                </div>
+              ) : final ? (
+                <p className="mt-3 text-sm text-muted">Final score is on the board above.</p>
+              ) : (
+                <div className="mt-3 space-y-3">
+                  {card.picks.map((pick) => (
+                    <PickCard key={pick.id} pick={pick} game={game} />
+                  ))}
+                  {!card.picks.length && <p className="text-sm text-muted">No eligible pick cleared the workload, injury, and sample checks for this game yet.</p>}
+                </div>
+              )}
+              <div className="mt-3">
+                <DeepStatSearch
+                  league={game.league}
+                  query={`${game.away.shortName || game.away.abbr} vs ${game.home.shortName || game.home.abbr}`}
+                  label="Ask HoneyHive"
+                />
               </div>
             </article>
           );
@@ -168,7 +192,7 @@ export function GameOverviewSection({
             Up to 5 backup picks sit behind the top board. They step in when a listed pick locks at kickoff or is no longer eligible.
           </p>
           {anyLocked && !!stepping.length && (
-            <p className="mt-2 text-sm text-honey">A top pick is locked, so these still-open backups are ready to step in.</p>
+            <p className="mt-2 text-sm text-honey">A finished game freed a spot, so these still-open backups are ready to step in.</p>
           )}
           <div className="mt-3 space-y-3">
             {(anyLocked ? stepping : reserve).map((pick) => (

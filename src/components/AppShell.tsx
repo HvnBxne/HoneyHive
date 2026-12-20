@@ -11,6 +11,7 @@ import { ParlayDrawer } from "./ParlayDrawer";
 import { ParlayProvider, useParlay } from "./ParlayProvider";
 import { PlayerHeadshot } from "./PlayerHeadshot";
 import { ResearchModules } from "./ResearchModules";
+import { SearchChips } from "./SearchChips";
 import { api, cls, formatWhen } from "@/lib/client";
 import type { SearchHit } from "@/lib/types";
 
@@ -250,6 +251,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                   ×
                 </button>
               </div>
+              <div className="mt-2">
+                <SearchChips league={askLeague} onPick={closeMobileSearch} />
+              </div>
               {open && visibleHits.length > 0 && (
                 <div className="absolute left-3 right-3 top-full z-50 max-h-80 overflow-auto rounded-2xl border border-white/10 bg-surface shadow-xl">
                   {visibleHits.map((hit) => (
@@ -387,6 +391,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                 placeholder="Ask about a player, team, or stat…"
                 className="w-full rounded-full border border-white/10 bg-surface px-4 py-2.5 text-sm outline-none ring-gold/40 placeholder:text-muted focus:ring-2"
               />
+              <div className="mt-2">
+                <SearchChips league={askLeague} />
+              </div>
               {open && visibleHits.length > 0 && (
                 <div className="absolute left-0 right-0 top-12 z-50 max-h-80 overflow-auto rounded-2xl border border-white/10 bg-surface shadow-xl">
                   {visibleHits.map((hit) => (

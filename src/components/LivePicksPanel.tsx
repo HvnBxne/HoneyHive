@@ -11,7 +11,7 @@ import { formatWhen } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
 import type { LiveGameCard, LivePick, LivePicksPayload } from "@/lib/types";
 
-function liveLeg(pick: LivePick) {
+export function liveLeg(pick: LivePick) {
   return {
     id: pick.id,
     league: pick.league,
@@ -140,6 +140,48 @@ export function LiveGameHeader({ card }: { card: LiveGameCard }) {
         {card.projectedTotal != null ? ` · pace projects ${card.projectedTotal}` : ""}
         {awayWp != null && homeWp != null ? ` · Live win chance ${game.away.abbr} ${awayWp}% / ${game.home.abbr} ${homeWp}%` : ""}
       </div>
+    </div>
+  );
+}
+
+export function LiveGamePickActions({
+  picks,
+  loading = false,
+}: {
+  picks: LivePick[];
+  loading?: boolean;
+}) {
+  const props = picks.filter((pick) => pick.kind === "prop" && pick.odds != null && pick.selection);
+  const leans = picks.filter((pick) => pick.kind !== "prop");
+  if (loading && !picks.length) {
+    return <div className="mt-3 text-xs text-muted">Loading live picks…</div>;
+  }
+  if (!props.length && !leans.length) return null;
+  return (
+    <div className="mt-3 space-y-2">
+      {!!props.length && (
+        <div>
+          <div className="text-[11px] font-medium uppercase tracking-wider text-muted">Live player props</div>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {props.map((pick) => (
+              <ParlayButton key={pick.id} compact leg={liveLeg(pick)} />
+            ))}
+          </div>
+        </div>
+      )}
+      {!!leans.length && (
+        <div className="space-y-1.5">
+          {leans.map((pick) => (
+            <div key={pick.id} className="rounded-xl bg-surface-2 px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold">{pick.selection}</span>
+                {pick.odds != null ? <ParlayButton compact leg={liveLeg(pick)} /> : null}
+              </div>
+              <p className="mt-1 text-xs leading-4 text-muted">{pick.why}</p>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

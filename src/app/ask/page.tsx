@@ -4,24 +4,17 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo } from "react";
 import { HeroAnswer } from "@/components/HeroAnswer";
+import { SearchChips } from "@/components/SearchChips";
 import { PlayerHeadshot } from "@/components/PlayerHeadshot";
 import { StatTable } from "@/components/StatTable";
 import { api } from "@/lib/client";
 import { useLoad } from "@/lib/use-load";
 import type { AskAnswer } from "@/lib/ask-types";
 
-const EXAMPLES: Record<string, string[]> = {
-  nfl: ["Who leads the NFL in passing yards?", "Seahawks last 10 games", "Joe Burrow passing yards"],
-  nba: ["Who leads the NBA in scoring?", "Thunder last 10 games", "Shai Gilgeous-Alexander points"],
-  mlb: ["Who leads MLB in home runs?", "Dodgers last 10 games"],
-  ncaaf: ["Who leads college football in passing yards?", "Texas last 10 games"],
-};
-
 function AskInner() {
   const params = useSearchParams();
   const league = params.get("league") || "nfl";
   const question = (params.get("q") || "").trim();
-  const examples = EXAMPLES[league] ?? EXAMPLES.nfl;
   const { data, error, loading } = useLoad(question ? `ask:${league}:${question}` : "ask:idle", () =>
     question
       ? api<AskAnswer>(`/api/statmuse/ask?league=${encodeURIComponent(league)}&q=${encodeURIComponent(question)}`)
@@ -33,19 +26,9 @@ function AskInner() {
     <div className="space-y-4">
       <div>
         <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Ask</h1>
-        <p className="mt-1 text-sm text-muted">Ask in plain English. HoneyHive answers from StatMuse when a key is configured, otherwise from live ESPN logs and schedules.</p>
+        <p className="mt-1 text-sm text-muted">Ask in plain English about a player, team, matchup, leaders, or prop hit chances. HoneyHive answers from its own live search, and adds StatMuse when that key is set.</p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {examples.map((example) => (
-          <Link
-            key={example}
-            href={`/ask?league=${league}&q=${encodeURIComponent(example)}`}
-            className="rounded-full border border-white/10 bg-surface px-3 py-1.5 text-xs text-honey"
-          >
-            {example}
-          </Link>
-        ))}
-      </div>
+      <SearchChips league={league} />
       {!question && <div className="rounded-2xl border border-white/10 bg-surface p-4 text-sm text-muted">Type a question in the ask bar, or tap an example.</div>}
       {loading && <div className="text-sm text-muted">Looking up the answer…</div>}
       {error && <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">{error}</div>}

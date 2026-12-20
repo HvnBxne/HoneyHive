@@ -30,22 +30,26 @@ export function LineSummary({ game }: { game: Game }) {
   const mlOpen = `${formatOdds(odds?.mlAway?.openOdds)} / ${formatOdds(odds?.mlHome?.openOdds)}`;
   const mlNow = `${formatOdds(odds?.mlAway?.odds)} / ${formatOdds(odds?.mlHome?.odds)}`;
   const hasMlOpen = odds?.mlAway?.openOdds != null || odds?.mlHome?.openOdds != null;
+  const live = game.statusState === "in";
+  const spreadLabel = live ? "Live Spread" : "Spread";
+  const totalLabel = live ? "Live Total" : "Total";
+  const mlLabel = live ? "Live Moneyline" : "Moneyline";
 
   return (
     <div className="mt-3 grid grid-cols-3 gap-1.5 sm:gap-2">
       <div className="min-w-0 rounded-xl bg-surface-2 px-2 py-2">
-        <div className="text-[11px] font-medium uppercase tracking-wider text-muted">Spread</div>
+        <div className="text-[11px] font-medium uppercase tracking-wider text-muted">{spreadLabel}</div>
         <div className="mt-1 whitespace-nowrap text-sm font-semibold tabular-nums leading-5">{odds?.details ?? "—"}</div>
         <Move open={spreadOpen} current={spreadNow} />
         {spreadFlipped ? <div className="text-[11px] leading-4 text-muted">Flipped</div> : null}
       </div>
       <div className="min-w-0 rounded-xl bg-surface-2 px-2 py-2">
-        <div className="text-[11px] font-medium uppercase tracking-wider text-muted">Total</div>
+        <div className="text-[11px] font-medium uppercase tracking-wider text-muted">{totalLabel}</div>
         <div className="mt-1 whitespace-nowrap text-sm font-semibold tabular-nums leading-5">{odds?.total ?? "—"}</div>
         <Move open={totalOpen} current={totalNow} />
       </div>
       <div className="min-w-0 rounded-xl bg-surface-2 px-2 py-2">
-        <div className="text-[11px] font-medium uppercase tracking-wider text-muted">Moneyline</div>
+        <div className="text-[11px] font-medium uppercase tracking-wider text-muted">{mlLabel}</div>
         <div className="mt-1 whitespace-nowrap text-[13px] font-semibold tabular-nums leading-5 sm:text-sm">{mlNow}</div>
         {hasMlOpen ? <Move open={mlOpen} current={mlNow} /> : <div className="mt-1 text-[11px] leading-4 text-muted">{game.away.abbr} / {game.home.abbr}</div>}
       </div>
