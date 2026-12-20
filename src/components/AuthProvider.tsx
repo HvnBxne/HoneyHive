@@ -1,14 +1,16 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   AUTH_EVENT,
   createAccount,
+  findLocalAccount,
   getCurrentUser,
   loginAccount,
   logoutAccount,
   type PublicUser,
 } from "@/lib/auth";
+import { cloudLogin, cloudLogout, cloudSignup, hydrateCloudSession } from "@/lib/cloud-sync";
 import { FAVORITES_EVENT, hasFavorites, loadFavorites, migrateGuestFavorites, saveFavorites } from "@/lib/favorites";
 import { migrateGuestParlay } from "@/lib/parlay";
 import { migrateGuestTracker } from "@/lib/user-store";
@@ -23,6 +25,7 @@ type AuthContextValue = {
   user: PublicUser | null;
   favorites: Favorites;
   ready: boolean;
+  cloudEnabled: boolean;
   authOpen: boolean;
   authMode: "login" | "signup";
   openAuth: (mode?: "login" | "signup") => void;
@@ -63,20 +66,48 @@ function subscribe(onStoreChange: () => void) {
   };
 }
 
+function adoptLocalSession(userId: string) {
+  migrateGuestTracker(userId);
+  migrateGuestParlay(userId);
+  migrateGuestFavorites(userId);
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const snapshot = useSyncExternalStore(subscribe, readSnapshot, () => SERVER_SNAPSHOT);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [ready, setReady] = useState(false);
+  const [cloudEnabled, setCloudEnabled] = useState(false);
 
   const refresh = useCallback(() => {
     window.dispatchEvent(new Event(AUTH_EVENT));
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    hydrateCloudSession()
+      .then((data) => {
+        if (cancelled) return;
+        setCloudEnabled(Boolean(data.cloudEnabled));
+        refresh();
+      })
+      .catch(() => {
+        if (!cancelled) setCloudEnabled(false);
+      })
+      .finally(() => {
+        if (!cancelled) setReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refresh]);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user: snapshot.user,
       favorites: snapshot.favorites,
-      ready: true,
+      ready,
+      cloudEnabled,
       authOpen,
       authMode,
       openAuth: (mode = "login") => {
@@ -85,22 +116,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       closeAuth: () => setAuthOpen(false),
       signup: async (input) => {
-        const created = await createAccount(input);
-        migrateGuestTracker(created.id);
-        migrateGuestParlay(created.id);
-        migrateGuestFavorites(created.id);
+        const cloud = await cloudSignup(input);
+        if (cloud.fallback) {
+          const created = await createAccount(input);
+          adoptLocalSession(created.id);
+        }
         refresh();
         setAuthOpen(false);
       },
       login: async (username, password) => {
-        const signedIn = await loginAccount(username, password);
-        migrateGuestTracker(signedIn.id);
-        migrateGuestParlay(signedIn.id);
-        migrateGuestFavorites(signedIn.id);
+        const cloud = await cloudLogin(username, password);
+        if (cloud.fallback) {
+          const signedIn = await loginAccount(username, password);
+          adoptLocalSession(signedIn.id);
+        } else if ("missing" in cloud && cloud.missing) {
+          if (!findLocalAccount(username)) throw new Error(cloud.error || "That email, username, or password does not match.");
+          const signedIn = await loginAccount(username, password);
+          adoptLocalSession(signedIn.id);
+          const migrated = await cloudSignup({
+            displayName: signedIn.displayName,
+            username: signedIn.username,
+            password,
+          });
+          if (migrated.fallback) {
+            refresh();
+            setAuthOpen(false);
+            return;
+          }
+        }
         refresh();
         setAuthOpen(false);
       },
       logout: () => {
+        void cloudLogout();
         logoutAccount();
         refresh();
       },
@@ -110,7 +158,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       refresh,
     }),
-    [snapshot, authOpen, authMode, refresh],
+    [snapshot, authOpen, authMode, ready, cloudEnabled, refresh],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

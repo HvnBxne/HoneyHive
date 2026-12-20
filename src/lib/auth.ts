@@ -15,6 +15,7 @@ export type PublicUser = {
 
 const ACCOUNTS_KEY = "honeyhive-accounts";
 const SESSION_KEY = "honeyhive-session";
+const CLOUD_USER_KEY = "honeyhive-cloud-user";
 export const AUTH_EVENT = "honeyhive-auth";
 
 function readJson<T>(key: string, fallback: T): T {
@@ -79,8 +80,29 @@ export function getSessionUserId() {
   return window.localStorage.getItem(SESSION_KEY);
 }
 
+export function getCloudUser(): PublicUser | null {
+  const user = readJson<PublicUser | null>(CLOUD_USER_KEY, null);
+  if (!user?.id || !user.username) return null;
+  return { id: user.id, displayName: user.displayName, username: user.username };
+}
+
+export function setCloudUser(user: PublicUser | null) {
+  if (typeof window === "undefined") return;
+  if (!user) {
+    window.localStorage.removeItem(CLOUD_USER_KEY);
+    if (window.localStorage.getItem(SESSION_KEY) && !loadAccounts().some((item) => item.id === window.localStorage.getItem(SESSION_KEY))) {
+      window.localStorage.removeItem(SESSION_KEY);
+    }
+    return;
+  }
+  writeJson(CLOUD_USER_KEY, user);
+  window.localStorage.setItem(SESSION_KEY, user.id);
+}
+
 export function getCurrentUser(): PublicUser | null {
+  const cloud = getCloudUser();
   const id = getSessionUserId();
+  if (cloud && (!id || cloud.id === id)) return cloud;
   if (!id) return null;
   const account = loadAccounts().find((item) => item.id === id);
   if (!account) return null;
@@ -131,5 +153,11 @@ export async function loginAccount(username: string, password: string) {
 export function logoutAccount() {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(SESSION_KEY);
+  window.localStorage.removeItem(CLOUD_USER_KEY);
   emitAuth();
+}
+
+export function findLocalAccount(username: string) {
+  const normalized = username.trim().toLowerCase();
+  return loadAccounts().find((item) => item.username === normalized) ?? null;
 }

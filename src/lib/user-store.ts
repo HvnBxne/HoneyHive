@@ -47,6 +47,7 @@ export function loadLocalPicks(): UserPick[] {
 
 export function saveLocalPicks(picks: UserPick[]) {
   writeJson(picksKey(), picks);
+  void import("./cloud-sync").then((mod) => mod.queueAccountSync());
 }
 
 export function loadLocalWatchlist(): WatchItem[] {
@@ -57,6 +58,7 @@ export function loadLocalWatchlist(): WatchItem[] {
 
 export function saveLocalWatchlist(items: WatchItem[]) {
   writeJson(watchKey(), items);
+  void import("./cloud-sync").then((mod) => mod.queueAccountSync());
 }
 
 export function migrateGuestTracker(userId: string) {

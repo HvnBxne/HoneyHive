@@ -16,7 +16,7 @@ Free sports pick research and analytics for **NCAAF, NBA, MLB, and NFL**. HoneyH
 - Live Picks for in-progress games, with pre-game add buttons locked once a game is live or final
 - Parlay Builder with sportsbook handoff; tapping a sportsbook auto-saves the slip to My Picks. Add buttons always name the exact selection and odds, and informational cards have no add button
 - Automatic win/loss/push grading from ESPN final scores and box scores when you open My Picks
-- Browser accounts, favorite teams and players, and a For You insights feed
+- Browser accounts, favorite teams and players, and a For You insights feed. With a free Upstash Redis or Vercel KV store connected, the same sign-in syncs profile, favorites, sportsbook, My Picks, and Watchlist across devices
 - Preferred sportsbook filter saved on the device; when a book is selected, picks and lines show only that book's real public odds
 - Player names show the ESPN athlete headshot, with initials if the photo is missing
 - Global search by game, league, team, and player
@@ -59,7 +59,7 @@ HoneyHive is a standard Next.js app and can be imported from GitHub into Vercel 
 - Output: Next.js default
 - Node.js 20+
 
-My Picks and the watchlist persist in the browser with `localStorage`, so they keep working on Vercel’s read-only filesystem. Optional server copies use in-memory storage and `/tmp` only. Live ESPN, Action Network, DraftKings Network, and ScoresAndOdds requests go out from Vercel’s Node.js serverless functions; they do not depend on localhost.
+My Picks and the watchlist persist in the browser with `localStorage`, so they keep working on Vercel’s read-only filesystem. To sync sign-ins across devices, connect a free Upstash Redis database in Vercel Storage. HoneyHive reads `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`, or `KV_REST_API_URL` and `KV_REST_API_TOKEN`. Optional `AUTH_SECRET` signs the session cookie; if it is unset, the app derives a signing key from the Redis token. Without those store variables, accounts stay on the current device and Account offers a Copy Sync Code backup. Live ESPN, Action Network, DraftKings Network, and ScoresAndOdds requests go out from Vercel’s Node.js serverless functions; they do not depend on localhost.
 
 ## Data sources
 

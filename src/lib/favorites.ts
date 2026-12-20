@@ -35,6 +35,7 @@ export function saveFavorites(favorites: Favorites, scope = storageScope()) {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(keyFor(scope), JSON.stringify(favorites));
   emitFavorites();
+  void import("./cloud-sync").then((mod) => mod.queueAccountSync());
 }
 
 export function hasFavorites(favorites: Favorites) {

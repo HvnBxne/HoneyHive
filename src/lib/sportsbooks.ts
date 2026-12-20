@@ -64,6 +64,7 @@ export function savePreferredBook(bookId: PreferredBookId) {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(SPORTSBOOK_KEY, bookId);
   window.dispatchEvent(new Event(SPORTSBOOK_EVENT));
+  void import("./cloud-sync").then((mod) => mod.queueAccountSync());
 }
 
 export function subscribePreferredBook(onStoreChange: () => void) {

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "./AuthProvider";
 
 export function AuthModal() {
-  const { authOpen, authMode, closeAuth, login, signup, openAuth } = useAuth();
+  const { authOpen, authMode, closeAuth, login, signup, openAuth, cloudEnabled } = useAuth();
   const router = useRouter();
   const [displayName, setDisplayName] = useState("");
   const [username, setUsername] = useState("");
@@ -42,7 +42,9 @@ export function AuthModal() {
               {authMode === "signup" ? "Create Account" : "Sign In"}
             </h2>
             <p className="mt-1 text-xs text-muted">
-              Accounts are saved on this browser/device. They will not follow you automatically to another phone or computer.
+              {cloudEnabled
+                ? "Sign in to keep favorites, picks, and your sportsbook on every phone and computer."
+                : "Accounts are saved on this browser/device. Connect cloud sync to use the same sign-in on another phone or computer."}
             </p>
           </div>
           <button type="button" className="text-sm text-muted" onClick={closeAuth}>
