@@ -39,8 +39,20 @@ type AnOutcome = {
   value?: number;
   player_id?: number;
   is_alt_market?: boolean;
+  is_live?: boolean;
   line_status?: string;
 };
+
+function gameStateOf(status?: string): PropRow["gameState"] {
+  const value = (status ?? "").toLowerCase();
+  if (value === "complete" || value === "closed" || value === "final") return "post";
+  if (value === "inprogress" || value === "halftime" || value === "live") return "in";
+  return "pre";
+}
+
+function phaseOutcomes(outcomes: AnOutcome[] | undefined, state: PropRow["gameState"]) {
+  return (outcomes ?? []).filter((outcome) => (state === "in" ? outcome.is_live === true : outcome.is_live !== true));
+}
 type AnProp = {
   player_id?: number;
   team_id?: number;
@@ -159,6 +171,7 @@ function rowsFromGame(league: LeagueId, marketKey: string, marketLabel: string, 
     ? Object.fromEntries(payload.players.map((player) => [String(player.id), player]))
     : (payload.players ?? {});
   const anytime = marketKey === "touchdowns";
+  const gameState = gameStateOf(game.status);
   const rows: PropRow[] = [];
   for (const prop of payload.player_props?.[pick] ?? []) {
     const player = players[String(prop.player_id ?? "")];
@@ -168,13 +181,14 @@ function rowsFromGame(league: LeagueId, marketKey: string, marketLabel: string, 
     for (const [bookId, outcomes] of Object.entries(prop.lines ?? {})) {
       const preferred = BOOK_BY_AN_ID.get(Number(bookId));
       if (!preferred) continue;
-      const lines = bookSide(outcomes, preferred, anytime);
+      const lines = bookSide(phaseOutcomes(outcomes, gameState), preferred, anytime);
       if (lines) bookLines[preferred] = lines;
     }
     let best = bestAcrossBooks(bookLines, anytime);
     if (best.over.line == null && best.under.line == null) {
       const fallbackBook = prop.lines?.["15"] ? "consensus" : Object.keys(prop.lines ?? {})[0];
-      const fallback = fallbackBook ? bookSide(prop.lines?.[fallbackBook === "consensus" ? "15" : fallbackBook], fallbackBook as PreferredBookId, anytime) : null;
+      const fallbackOutcomes = phaseOutcomes(prop.lines?.[fallbackBook === "consensus" ? "15" : fallbackBook ?? ""], gameState);
+      const fallback = fallbackBook ? bookSide(fallbackOutcomes, fallbackBook as PreferredBookId, anytime) : null;
       if (fallback) best = fallback;
     }
     if (best.over.line == null && best.under.line == null) continue;
@@ -188,6 +202,7 @@ function rowsFromGame(league: LeagueId, marketKey: string, marketLabel: string, 
       over: best.over,
       under: best.under,
       bookLines,
+      gameState,
       provenance: { kind: "LIVE", source: "Action Network", fetchedAt: nowIso() },
     });
   }

@@ -3,6 +3,7 @@ import { LEAGUE_MAP } from "./leagues";
 import { hasUsableOdds, withLineLabel } from "./lines";
 import {
   ACTION_BOOK_IDS,
+  PREFERRED_BOOKS,
   bookById,
   bookDisplayName,
   oddsLookLikeBook,
@@ -34,17 +35,25 @@ function matchRawAnGame(game: Game, games: Record<string, unknown>[]) {
   });
 }
 
-function oddsFromBookEvent(game: Game, event: Record<string, AnRawOutcome[]> | undefined, provider: string): GameOdds | null {
+function pickOutcome(rows: AnRawOutcome[] | undefined, side: string, started: boolean, strictPhase: boolean) {
+  const list = rows ?? [];
+  const preferred = list.find((row) => row.side === side && row.is_live === false);
+  const live = list.find((row) => row.side === side && row.is_live === true);
+  const any = list.find((row) => row.side === side);
+  if (strictPhase) return started ? live : (preferred ?? list.find((row) => row.side === side && row.is_live !== true));
+  if (started) return live ?? preferred ?? any;
+  return preferred ?? live ?? any;
+}
+
+function oddsFromBookEvent(
+  game: Game,
+  event: Record<string, AnRawOutcome[]> | undefined,
+  provider: string,
+  strictPhase = false,
+): GameOdds | null {
   if (!event) return null;
   const started = game.statusState !== "pre";
-  const pick = (rows: AnRawOutcome[] | undefined, side: string) => {
-    const list = rows ?? [];
-    const preferred = list.find((row) => row.side === side && Boolean(row.is_live) === false);
-    const live = list.find((row) => row.side === side && row.is_live);
-    const any = list.find((row) => row.side === side);
-    if (started) return live ?? preferred ?? any;
-    return preferred ?? live ?? any;
-  };
+  const pick = (rows: AnRawOutcome[] | undefined, side: string) => pickOutcome(rows, side, started, strictPhase);
   const spreadAway = pick(event.spread, "away");
   const spreadHome = pick(event.spread, "home");
   const over = pick(event.total, "over");
@@ -74,13 +83,13 @@ async function loadBookBoard(league: LeagueId) {
   });
 }
 
-function oddsForPreferredBook(game: Game, rawGame: Record<string, unknown> | undefined, bookId: PreferredBookId) {
+function oddsForPreferredBook(game: Game, rawGame: Record<string, unknown> | undefined, bookId: PreferredBookId, strictPhase = false) {
   if (!rawGame) return null;
   const markets = rawGame.markets as Record<string, { event?: Record<string, AnRawOutcome[]> }> | undefined;
   if (!markets) return null;
   const book = bookById(bookId);
   for (const anId of book.anIds) {
-    const odds = oddsFromBookEvent(game, markets[String(anId)]?.event, book.name);
+    const odds = oddsFromBookEvent(game, markets[String(anId)]?.event, book.name, strictPhase);
     if (odds) return odds;
   }
   return null;
@@ -124,4 +133,27 @@ export async function applyPreferredBookToGame(game: Game, bookId: PreferredBook
 
 export function gamesHaveBookLines(games: Game[]) {
   return games.some((game) => hasUsableOdds(game.odds));
+}
+
+export type GameBookOdds = {
+  bookId: PreferredBookId;
+  book: string;
+  odds: GameOdds;
+};
+
+export async function listGameBookOdds(league: LeagueId, games: Game[]): Promise<Map<string, GameBookOdds[]>> {
+  const raw = await loadBookBoard(league).catch(() => null);
+  const rawGames = raw?.games ?? [];
+  const byGame = new Map<string, GameBookOdds[]>();
+  for (const game of games) {
+    const rawGame = matchRawAnGame(game, rawGames);
+    const books: GameBookOdds[] = [];
+    for (const book of PREFERRED_BOOKS) {
+      if (book.id === "all") continue;
+      const odds = oddsForPreferredBook(game, rawGame, book.id, true);
+      if (odds) books.push({ bookId: book.id, book: book.name, odds });
+    }
+    byGame.set(game.id, books);
+  }
+  return byGame;
 }

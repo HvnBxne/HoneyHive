@@ -24,6 +24,7 @@ const NAV = [
   { href: "/live", label: "Live" },
   { href: "/games", label: "Games" },
   { href: "/props", label: "Props" },
+  { href: "/arbitrage", label: "Arbitrage" },
   { href: "/splits", label: "Splits" },
   { href: "/edge", label: "Edge" },
   { href: "/picks", label: "My Picks" },
@@ -34,6 +35,7 @@ const MOBILE_NAV = [
   { href: "/insights", label: "Insights", icon: "insights" },
   { href: "/games", label: "Games", icon: "games" },
   { href: "/props", label: "Props", icon: "props" },
+  { href: "/arbitrage", label: "Arb", icon: "arb" },
   { href: "/splits", label: "Splits", icon: "splits" },
   { href: "/picks", label: "Picks", icon: "picks" },
 ] as const;
@@ -64,6 +66,14 @@ function TabIcon({ name }: { name: (typeof MOBILE_NAV)[number]["icon"] }) {
       <svg {...common} aria-hidden="true">
         <path d="M6 19V5" />
         <path d="M6 7h8a3 3 0 0 1 0 6H6" />
+      </svg>
+    );
+  }
+  if (name === "arb") {
+    return (
+      <svg {...common} aria-hidden="true">
+        <path d="M7 7h7l3 5-3 5H7l-3-5 3-5z" />
+        <path d="M10 12h4" />
       </svg>
     );
   }
@@ -308,6 +318,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                 {[
                   { href: "/ask", label: "Ask" },
                   { href: "/live", label: "Live" },
+                  { href: "/arbitrage", label: "Arbitrage" },
                   { href: "/edge", label: "Edge" },
                   { href: "/calculators", label: "Calc" },
                   { href: "/guide", label: "Guide" },
@@ -505,14 +516,14 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         className="fixed inset-x-0 bottom-0 z-40 border-t border-white/15 bg-[#14161b]/98 backdrop-blur md:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-6">
           {MOBILE_NAV.map((item) => {
             const isActive = active === item.href || active.startsWith(`${item.href}/`);
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className="flex min-h-16 flex-col items-center justify-center gap-1 px-1 py-2"
+                className="flex min-h-16 flex-col items-center justify-center gap-1 px-0.5 py-2"
                 style={{ minHeight: 64 }}
                 onClick={closeMenu}
               >
@@ -525,7 +536,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                   <TabIcon name={item.icon} />
                 </span>
                 <span
-                  className="whitespace-nowrap text-[13px] font-bold leading-none"
+                  className="whitespace-nowrap text-[11px] font-bold leading-none"
                   style={{ color: isActive ? "#F5B301" : "#F4F1EA" }}
                 >
                   {item.label}

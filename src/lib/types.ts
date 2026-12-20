@@ -261,6 +261,7 @@ export type PropRow = {
   over: PropSide;
   under: PropSide;
   bookLines?: Partial<Record<string, { over: PropSide; under: PropSide }>>;
+  gameState?: "pre" | "in" | "post";
   provenance: Provenance;
 };
 

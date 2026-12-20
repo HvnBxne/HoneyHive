@@ -171,6 +171,7 @@ function mergePropRows(primary: PropRow[], extra: PropRow[]) {
       over: pickSide(prev.over, row.over, lockedLine),
       under: pickSide(prev.under, row.under, prev.over.line ?? lockedLine),
       bookLines: mergeBookLines(prev.bookLines, row.bookLines),
+      gameState: prev.gameState ?? row.gameState,
       provenance: prev.provenance.source === "ScoresAndOdds" ? prev.provenance : row.provenance.source === "ScoresAndOdds" ? row.provenance : prev.provenance,
     });
   }
