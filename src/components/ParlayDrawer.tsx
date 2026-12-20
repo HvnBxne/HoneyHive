@@ -48,11 +48,9 @@ export function ParlayDrawer() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed bottom-24 right-3 z-40 rounded-full bg-gold px-3 py-2 text-xs font-bold text-bg shadow-lg md:bottom-6 md:right-6"
+        className="fixed bottom-6 right-6 z-30 hidden rounded-full bg-gold px-3 py-1.5 text-xs font-bold text-bg shadow-lg md:inline-flex"
       >
-        {legs.length
-          ? `Parlay · ${legs.length} leg${legs.length === 1 ? "" : "s"}${combined.american != null ? ` (${formatOdds(combined.american)})` : ""}`
-          : "Parlay"}
+        {legs.length ? `Parlay · ${legs.length}` : "Parlay"}
       </button>
       {open && (
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/55 p-3 md:items-center">
@@ -66,12 +64,15 @@ export function ParlayDrawer() {
                 Close
               </button>
             </div>
-            {!legs.length && <p className="rounded-2xl bg-surface-2 p-3 text-sm text-muted">Tap + Parlay on a game, prop, or edge to start a slip.</p>}
+            {!legs.length && <p className="rounded-2xl bg-surface-2 p-3 text-sm text-muted">Tap a labeled pick button on a game, prop, edge, or Live Pick to start a slip.</p>}
             <div className="space-y-2">
               {legs.map((leg) => (
                 <div key={leg.id} className="flex items-start justify-between gap-2 rounded-2xl bg-surface-2 p-3">
                   <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-wide text-gold">{leg.league}</div>
+                    <div className="text-[10px] font-semibold uppercase tracking-wide text-gold">
+                      {leg.league}
+                      {leg.live ? " · Live Pick" : ""}
+                    </div>
                     <div className="text-sm font-semibold">{leg.selection}</div>
                     <div className="text-xs text-muted">
                       {leg.title} · {leg.matchup} · {formatOdds(leg.odds)}

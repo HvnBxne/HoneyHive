@@ -9,7 +9,12 @@ Free sports pick research and analytics for **NCAAF, NBA, MLB, and NFL**. HoneyH
 - Player prop finder with Last 5 / Last 10 / Last 20 / Season / Head-to-Head hit rates from ESPN game logs
 - True Fair Odds value board and research calculators
 - Personal pick tracker with win rate, units, and ROI
-- Parlay Builder with sportsbook handoff; tapping a sportsbook auto-saves the slip to My Picks
+- Game Overview on Insights, ranking each game's best picks by a 0–100 Composite Score that still shows the real hit rate
+- Projection ranges for props and game totals: mean, median, middle 80% (P10–P90), and model hit chance
+- Workload and injury gates so thin-sample or unavailable players stay off Top Plays, plus a 5-pick reserve list
+- Model Track Record from finished games, labeled MODEL when simulated and pending when there is not enough history
+- Live Picks for in-progress games, with pre-game add buttons locked once a game is live or final
+- Parlay Builder with sportsbook handoff; tapping a sportsbook auto-saves the slip to My Picks. Add buttons always name the exact selection and odds, and informational cards have no add button
 - Automatic win/loss/push grading from ESPN final scores and box scores when you open My Picks
 - Browser accounts, favorite teams and players, and a For You insights feed
 - Global search by game, league, team, and player
@@ -37,6 +42,8 @@ Live data is proxied through Next.js route handlers so browser CORS is not requi
 If ESPN drops scoreboard odds after kickoff, HoneyHive fills Spread, Total, and Moneyline from the ESPN game summary, Action Network, DraftKings Network, then the twice-daily snapshot in `public/data/live-snapshot.json`.
 
 A GitHub Actions workflow refreshes that snapshot at 9:00 AM ET and 5:00 PM ET and commits it to `main`, which triggers the free Vercel deploy. The site still fetches live data on page load, and the header shows **Updated [time] ET** with a Refresh button.
+
+`GET /api/live-picks?league=all|nfl|nba|ncaaf|mlb` returns in-progress games and ranked Best Live Picks. The Live Picks page refreshes that feed every 30 seconds.
 
 ## Deploy on Vercel
 

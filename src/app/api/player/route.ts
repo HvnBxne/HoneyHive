@@ -3,8 +3,11 @@ import { jsonError, jsonOk } from "@/lib/api-response";
 import { getPlayerGameLog, getScoreboard } from "@/lib/espn";
 import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
 import { LEAGUE_MAP, MARKET_STAT, parseLeague } from "@/lib/leagues";
+import { fallbackAllowed, getLeagueInjuries, scorePropModel } from "@/lib/model";
+import { findGameFromMatchup } from "@/lib/pick-legs";
 import { getProps } from "@/lib/props";
 import { median } from "@/lib/http";
+import type { Game } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,7 +42,48 @@ export async function GET(request: NextRequest) {
     const line = liveLine ?? modelLine;
     const opponentAbbr = request.nextUrl.searchParams.get("opp") ?? undefined;
     const hitRates = line != null ? computeHitRates(log.games, defaultStat, line, "over", opponentAbbr) : null;
-    const board = await getScoreboard(league).catch(() => null);
+    const [board, injuries] = await Promise.all([
+      getScoreboard(league).catch(() => null),
+      getLeagueInjuries(league).catch(() => []),
+    ]);
+    const gamesToday = board?.games ?? [];
+    const matchedGame =
+      findGameFromMatchup(gamesToday, liveProp?.matchup) ??
+      gamesToday.find((game) => game.home.abbr === log.player.team || game.away.abbr === log.player.team);
+    const stubGame: Game =
+      matchedGame ??
+      ({
+        id,
+        league,
+        name: name || log.player.name,
+        shortName: name || log.player.name,
+        startUtc: new Date().toISOString(),
+        status: "",
+        statusState: "pre",
+        statusDetail: "",
+        completed: false,
+        home: { id: "", abbr: "", name: "", shortName: "" },
+        away: { id: "", abbr: "", name: "", shortName: "" },
+        provenance: { kind: "MODEL", source: "HoneyHive" },
+      } satisfies Game);
+    const model =
+      line != null
+        ? scorePropModel({
+            league,
+            games: log.games,
+            values: values.slice(0, 10),
+            marketKey: liveProp?.marketKey ?? defaultStat,
+            line,
+            side: "over",
+            empiricalPct: hitRates?.l10.pct ?? hitRates?.season.pct ?? null,
+            playerName: name || log.player.name,
+            game: stubGame,
+            injuries,
+            opponentAllowed: null,
+            leagueAvgAllowed: fallbackAllowed(league),
+            memoKey: `prop:${league}:${id}:${defaultStat}`,
+          }).view
+        : null;
     return jsonOk(
       {
         player: { ...log.player, name: name || log.player.name },
@@ -56,8 +100,9 @@ export async function GET(request: NextRequest) {
         liveProp,
         hitRates,
         stats: seriesStats(values),
+        model,
         marketStatMap: MARKET_STAT,
-        gamesToday: board?.games ?? [],
+        gamesToday,
         provenance: { kind: "LIVE", source: "ESPN", fetchedAt: new Date().toISOString() },
       },
       120,

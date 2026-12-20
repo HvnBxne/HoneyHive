@@ -4,16 +4,21 @@ import Link from "next/link";
 import { useState } from "react";
 import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
 import { ParlayButton } from "@/components/ParlayButton";
+import { PregameLock } from "@/components/PregameLock";
 import { TermLabel } from "@/components/InfoTip";
 import { api } from "@/lib/client";
+import { lockedGameForMatchup } from "@/lib/game-lock";
 import { formatOdds } from "@/lib/http";
+import { eventIdFromHref } from "@/lib/pick-legs";
 import { useLoad } from "@/lib/use-load";
-import type { EdgeRow } from "@/lib/types";
+import type { EdgeRow, Game } from "@/lib/types";
 
 export default function EdgePage() {
   const [league, setLeague] = useState("nfl");
   const { data, loading } = useLoad(`edge:${league}`, () => api<{ rows: EdgeRow[] }>(`/api/edge?league=${league}`));
+  const board = useLoad(`edge-locks:${league}`, () => api<{ games: Game[] }>(`/api/scoreboard?league=${league}&splits=0`));
   const rows = data?.rows ?? [];
+  const games = board.data?.games ?? [];
 
   return (
     <div className="space-y-4">
@@ -53,7 +58,9 @@ export default function EdgePage() {
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
+            {rows.map((row) => {
+              const locked = lockedGameForMatchup(games, row.label, eventIdFromHref(row.href));
+              return (
               <tr key={row.id} className="border-t border-white/5 bg-surface">
                 <td className="px-3 py-2">
                   <Link href={row.href} className="hover:text-gold">
@@ -69,24 +76,29 @@ export default function EdgePage() {
                 <td className="px-3 py-2 tabular">{row.fair.toFixed(1)}%</td>
                 <td className={`px-3 py-2 tabular ${row.edge >= 0 ? "text-hit" : "text-miss"}`}>{row.edge.toFixed(2)}%</td>
                 <td className="px-3 py-2">
-                  <ParlayButton
-                    compact
-                    leg={{
-                      id: row.id,
-                      league: row.league,
-                      kind: "moneyline",
-                      title: row.label,
-                      matchup: row.label,
-                      selection: `${row.side} ML ${formatOdds(row.price)}`,
-                      odds: row.price,
-                      href: row.href,
-                      eventId: row.href.split("/").pop(),
-                      side: row.side,
-                    }}
-                  />
+                  {locked ? (
+                    <PregameLock statusState={locked.statusState} completed={locked.completed} />
+                  ) : (
+                    <ParlayButton
+                      compact
+                      leg={{
+                        id: row.id,
+                        league: row.league,
+                        kind: "moneyline",
+                        title: row.label,
+                        matchup: row.label,
+                        selection: `${row.side} ML`,
+                        odds: row.price,
+                        href: row.href,
+                        eventId: eventIdFromHref(row.href),
+                        side: row.side,
+                      }}
+                    />
+                  )}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

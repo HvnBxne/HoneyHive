@@ -26,7 +26,7 @@ export function ProvenanceBadge({ provenance }: { provenance?: Provenance | null
         {provenance.kind}
         <span className="ml-1 truncate font-normal opacity-80">{provenance.source}</span>
       </span>
-      <InfoTip term={provenanceTerm(provenance.kind)} />
+      <InfoTip term={provenanceTerm(provenance.kind)} compact />
     </span>
   );
 }
@@ -44,7 +44,7 @@ export function SignalBadgeTip({ signal }: { signal: SplitSignal }) {
   return (
     <span className="inline-flex max-w-full items-center gap-1">
       <SignalBadge label={signal.label} />
-      {term ? <InfoTip term={term} text={signal.detail} label={signal.label} /> : null}
+      {term ? <InfoTip term={term} text={signal.detail} label={signal.label} compact /> : null}
     </span>
   );
 }

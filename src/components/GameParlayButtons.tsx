@@ -1,65 +1,78 @@
 "use client";
 
-import { formatOdds } from "@/lib/http";
+import { isPregameLocked } from "@/lib/game-lock";
+import { signedLine } from "@/lib/pick-label";
 import type { Game } from "@/lib/types";
 import { ParlayButton } from "./ParlayButton";
+import { PregameLock } from "./PregameLock";
 
-function signed(value: number | null | undefined) {
-  if (value == null) return "";
-  return value > 0 ? `+${value}` : `${value}`;
-}
+type Market = "spread" | "total" | "moneyline";
 
-export function GameParlayButtons({ game }: { game: Game }) {
-  const odds = game.odds;
-  if (!odds) return null;
+function sharedLeg(game: Game) {
   const matchup = `${game.away.abbr} @ ${game.home.abbr}`;
-  const href = `/games/${game.league}/${game.id}`;
-  const shared = {
+  return {
     league: game.league,
     title: matchup,
     matchup,
-    href,
+    href: `/games/${game.league}/${game.id}`,
     eventId: game.id,
     homeAbbr: game.home.abbr,
     awayAbbr: game.away.abbr,
   };
+}
+
+export function GameMarketButtons({ game, market }: { game: Game; market: Market }) {
+  if (isPregameLocked(game.statusState, game.completed)) {
+    return (
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <PregameLock statusState={game.statusState} completed={game.completed} />
+      </div>
+    );
+  }
+
+  const odds = game.odds;
+  if (!odds) return null;
+  const shared = sharedLeg(game);
   const buttons = [];
 
-  if (odds.spreadAway?.line != null) {
-    buttons.push(
-      <ParlayButton
-        key="spread-away"
-        compact
-        leg={{
-          ...shared,
-          id: `${game.id}:spread:away`,
-          kind: "spread",
-          selection: `${game.away.abbr} ${signed(odds.spreadAway.line)}`,
-          line: odds.spreadAway.line,
-          odds: odds.spreadAway.odds ?? -110,
-          side: game.away.abbr,
-        }}
-      />,
-    );
+  if (market === "spread") {
+    if (odds.spreadAway?.line != null && odds.spreadAway.odds != null) {
+      buttons.push(
+        <ParlayButton
+          key="spread-away"
+          compact
+          leg={{
+            ...shared,
+            id: `${game.id}:spread:away`,
+            kind: "spread",
+            selection: `${game.away.abbr} ${signedLine(odds.spreadAway.line)}`,
+            line: odds.spreadAway.line,
+            odds: odds.spreadAway.odds,
+            side: game.away.abbr,
+          }}
+        />,
+      );
+    }
+    if (odds.spreadHome?.line != null && odds.spreadHome.odds != null) {
+      buttons.push(
+        <ParlayButton
+          key="spread-home"
+          compact
+          leg={{
+            ...shared,
+            id: `${game.id}:spread:home`,
+            kind: "spread",
+            selection: `${game.home.abbr} ${signedLine(odds.spreadHome.line)}`,
+            line: odds.spreadHome.line,
+            odds: odds.spreadHome.odds,
+            side: game.home.abbr,
+          }}
+        />,
+      );
+    }
   }
-  if (odds.spreadHome?.line != null) {
-    buttons.push(
-      <ParlayButton
-        key="spread-home"
-        compact
-        leg={{
-          ...shared,
-          id: `${game.id}:spread:home`,
-          kind: "spread",
-          selection: `${game.home.abbr} ${signed(odds.spreadHome.line)}`,
-          line: odds.spreadHome.line,
-          odds: odds.spreadHome.odds ?? -110,
-          side: game.home.abbr,
-        }}
-      />,
-    );
-  }
-  if (odds.total != null) {
+
+  if (market === "total" && odds.total != null && odds.over?.odds != null && odds.under?.odds != null) {
     buttons.push(
       <ParlayButton
         key="total-over"
@@ -70,7 +83,7 @@ export function GameParlayButtons({ game }: { game: Game }) {
           kind: "total",
           selection: `Over ${odds.total}`,
           line: odds.total,
-          odds: odds.over?.odds ?? -110,
+          odds: odds.over.odds,
           side: "over",
         }}
       />,
@@ -85,45 +98,64 @@ export function GameParlayButtons({ game }: { game: Game }) {
           kind: "total",
           selection: `Under ${odds.total}`,
           line: odds.total,
-          odds: odds.under?.odds ?? -110,
+          odds: odds.under.odds,
           side: "under",
         }}
       />,
     );
   }
-  if (odds.mlAway?.odds != null) {
-    buttons.push(
-      <ParlayButton
-        key="ml-away"
-        compact
-        leg={{
-          ...shared,
-          id: `${game.id}:ml:away`,
-          kind: "moneyline",
-          selection: `${game.away.abbr} ML ${formatOdds(odds.mlAway.odds)}`,
-          odds: odds.mlAway.odds,
-          side: game.away.abbr,
-        }}
-      />,
-    );
-  }
-  if (odds.mlHome?.odds != null) {
-    buttons.push(
-      <ParlayButton
-        key="ml-home"
-        compact
-        leg={{
-          ...shared,
-          id: `${game.id}:ml:home`,
-          kind: "moneyline",
-          selection: `${game.home.abbr} ML ${formatOdds(odds.mlHome.odds)}`,
-          odds: odds.mlHome.odds,
-          side: game.home.abbr,
-        }}
-      />,
-    );
+
+  if (market === "moneyline") {
+    if (odds.mlAway?.odds != null) {
+      buttons.push(
+        <ParlayButton
+          key="ml-away"
+          compact
+          leg={{
+            ...shared,
+            id: `${game.id}:ml:away`,
+            kind: "moneyline",
+            selection: `${game.away.abbr} ML`,
+            odds: odds.mlAway.odds,
+            side: game.away.abbr,
+          }}
+        />,
+      );
+    }
+    if (odds.mlHome?.odds != null) {
+      buttons.push(
+        <ParlayButton
+          key="ml-home"
+          compact
+          leg={{
+            ...shared,
+            id: `${game.id}:ml:home`,
+            kind: "moneyline",
+            selection: `${game.home.abbr} ML`,
+            odds: odds.mlHome.odds,
+            side: game.home.abbr,
+          }}
+        />,
+      );
+    }
   }
 
   if (!buttons.length) return null;
   return <div className="mt-2 flex flex-wrap gap-1.5">{buttons}</div>;
+}
+
+export function GameMarketStrip({ game }: { game: Game }) {
+  return (
+    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="min-w-0">
+        <GameMarketButtons game={game} market="spread" />
+      </div>
+      <div className="min-w-0">
+        <GameMarketButtons game={game} market="total" />
+      </div>
+      <div className="min-w-0">
+        <GameMarketButtons game={game} market="moneyline" />
+      </div>
+    </div>
+  );
 }

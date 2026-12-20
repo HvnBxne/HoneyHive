@@ -18,9 +18,9 @@ export function hasUsableOdds(odds?: GameOdds | null) {
   );
 }
 
-function lineKindFor(game: Game, liveAvailable = false): LineKind {
-  if (game.statusState === "in" && liveAvailable) return "live";
-  if (game.statusState === "in" || game.statusState === "post" || game.completed) return "closing";
+function lineKindFor(game: Game): LineKind {
+  if (game.statusState === "in") return "live";
+  if (game.statusState === "post" || game.completed) return "closing";
   return "pregame";
 }
 
@@ -37,7 +37,7 @@ export function withLineLabel(game: Game, odds: GameOdds, source: string, kind?:
     provider: odds.provider || source,
     lineKind,
     lineLabel: `${kindLabel(lineKind)} · ${source}`,
-    details: odds.details ?? formatSpreadDetails(game, odds),
+    details: formatSpreadDetails(game, odds) ?? odds.details,
   };
 }
 
@@ -76,7 +76,7 @@ function sideLine(line?: number | null, odds?: number | null, openLine?: number 
 function pickcenterSide(node: unknown, field: "close" | "open" | "live") {
   if (!node || typeof node !== "object") return { line: null as number | null, odds: null as number | null };
   const obj = node as Record<string, { line?: string; odds?: string } | undefined>;
-  const chosen = obj[field] ?? (field === "close" ? obj.current : undefined);
+  const chosen = obj[field] ?? obj.close ?? obj.current;
   return {
     line: parseLine(chosen?.line),
     odds: parseAmerican(chosen?.odds),
@@ -86,7 +86,7 @@ function pickcenterSide(node: unknown, field: "close" | "open" | "live") {
 export function oddsFromPickcenter(game: Game, pickcenter: Record<string, unknown> | null | undefined): GameOdds | null {
   if (!pickcenter) return null;
   const started = game.statusState === "in" || game.statusState === "post" || game.completed;
-  const field = started ? "close" : "close";
+  const field = started ? "live" : "close";
   const spread = pickcenter.pointSpread as { home?: unknown; away?: unknown } | undefined;
   const total = pickcenter.total as { over?: unknown; under?: unknown } | undefined;
   const moneyline = pickcenter.moneyline as { home?: unknown; away?: unknown } | undefined;
@@ -105,7 +105,7 @@ export function oddsFromPickcenter(game: Game, pickcenter: Record<string, unknow
 
   const odds: GameOdds = {
     provider: String((pickcenter.provider as { name?: string } | undefined)?.name ?? "DraftKings"),
-    details: typeof pickcenter.details === "string" ? pickcenter.details : undefined,
+    details: started ? undefined : typeof pickcenter.details === "string" ? pickcenter.details : undefined,
     spreadHome: sideLine(homeSpread.line, homeSpread.odds, homeOpenSpread.line, homeOpenSpread.odds),
     spreadAway: sideLine(awaySpread.line, awaySpread.odds, awayOpenSpread.line, awayOpenSpread.odds),
     total: over.line ?? (typeof pickcenter.overUnder === "number" ? pickcenter.overUnder : parseLine(pickcenter.overUnder as string)),
@@ -200,7 +200,7 @@ export function oddsFromActionNetworkRaw(game: Game, rawGame: Record<string, unk
     const preferred = list.find((row) => row.side === side && Boolean(row.is_live) === false);
     const live = list.find((row) => row.side === side && row.is_live);
     const any = list.find((row) => row.side === side);
-    if (started) return preferred ?? any ?? live;
+    if (started) return live ?? preferred ?? any;
     return preferred ?? live ?? any;
   };
   const spreadAway = pick(event.spread, "away");

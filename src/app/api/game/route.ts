@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { jsonError, jsonOk } from "@/lib/api-response";
+import { jsonError, jsonOk, jsonPrivate } from "@/lib/api-response";
 import { getGameSummary } from "@/lib/espn";
 import { cacheClear } from "@/lib/http";
 import { findGameWithLines } from "@/lib/lines";
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
     if (dkEventId) {
       movement = await getDkMovement(dkEventId).catch(() => null);
     }
-    return jsonOk({
+    const body = {
       game,
       summary,
       split: split ?? null,
@@ -44,7 +44,8 @@ export async function GET(request: NextRequest) {
       splitsError: splits?.error ?? null,
       snapshotUpdatedAt: snapshot?.updatedAt ?? null,
       provenance: { kind: "LIVE", source: game.odds?.lineLabel ?? "ESPN", fetchedAt: game.provenance.fetchedAt },
-    });
+    };
+    return game.statusState === "in" ? jsonPrivate(body) : jsonOk(body);
   } catch (err) {
     return jsonError({
       error: "Live data unavailable",

@@ -69,17 +69,24 @@ export function parseMatchup(matchup?: string | null): { away?: string; home?: s
 
 export function gameMatchesMatchup(game: Pick<Game, "away" | "home">, matchup?: string | null) {
   const parsed = parseMatchup(matchup);
-  if (!parsed) return false;
-  if (parsed.away && parsed.home) {
+  if (parsed?.away && parsed.home) {
     if (abbrEquals(game.away.abbr, parsed.away) && abbrEquals(game.home.abbr, parsed.home)) return true;
     if (nameEquals(game.away.name, parsed.away) && nameEquals(game.home.name, parsed.home)) return true;
   }
-  if (parsed.unordered) {
+  if (parsed?.unordered) {
     const [a, b] = parsed.unordered;
-    return (
+    if (
       (abbrEquals(game.home.abbr, a) && abbrEquals(game.away.abbr, b)) ||
       (abbrEquals(game.home.abbr, b) && abbrEquals(game.away.abbr, a))
-    );
+    ) {
+      return true;
+    }
+  }
+  if (matchup) {
+    const text = matchup.toUpperCase();
+    const awayHit = [game.away.abbr, game.away.shortName, game.away.name].some((token) => token && text.includes(token.toUpperCase()));
+    const homeHit = [game.home.abbr, game.home.shortName, game.home.name].some((token) => token && text.includes(token.toUpperCase()));
+    if (awayHit && homeHit) return true;
   }
   return false;
 }

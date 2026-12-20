@@ -11,8 +11,11 @@ import { TermLabel } from "@/components/InfoTip";
 import { api } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
 import { useLoad } from "@/lib/use-load";
+import { PregameLock } from "@/components/PregameLock";
+import { gameForMatchup, lockedGameForMatchup } from "@/lib/game-lock";
 import { MARKET_STAT } from "@/lib/leagues";
-import type { HitRates, LeagueId, PropRow } from "@/lib/types";
+import { looksLikeAltPropLine, shortPropMarket } from "@/lib/pick-label";
+import type { Game, HitRates, LeagueId, PropModelView, PropRow } from "@/lib/types";
 
 const MARKETS: Record<LeagueId, { key: string; label: string }[]> = {
   nfl: [
@@ -39,7 +42,7 @@ const MARKETS: Record<LeagueId, { key: string; label: string }[]> = {
   ],
 };
 
-type Row = PropRow & { hitRates?: HitRates | null; espnPlayerId?: string; stat?: string };
+type Row = PropRow & { hitRates?: HitRates | null; espnPlayerId?: string; stat?: string; model?: PropModelView | null };
 
 function PropsInner() {
   const params = useSearchParams();
@@ -53,6 +56,8 @@ function PropsInner() {
     ),
   );
   const rows = data?.rows ?? [];
+  const board = useLoad(`prop-locks:${league}`, () => api<{ games: Game[] }>(`/api/scoreboard?league=${league}`));
+  const games = board.data?.games ?? [];
   const unavailable = data?.unavailable ?? error ?? null;
   const mlbSearch = useLoad(
     league === "mlb" && q.trim().length >= 2 ? `mlb-players:${q}` : "mlb-players:skip",
@@ -152,6 +157,10 @@ function PropsInner() {
               const href = row.espnPlayerId
                 ? `/props/${row.league}/${row.espnPlayerId}?stat=${encodeURIComponent(row.stat ?? "")}&line=${row.over.line ?? row.under.line ?? ""}&name=${encodeURIComponent(row.playerName)}`
                 : `/props?league=${row.league}&q=${encodeURIComponent(row.playerName)}`;
+              const matched = gameForMatchup(games, row.matchup);
+              const locked = lockedGameForMatchup(games, row.matchup);
+              const line = row.over.line ?? row.under.line;
+              const unit = shortPropMarket(row.market, row.marketKey);
               return (
                 <tr key={row.id} className="border-t border-white/5 bg-surface">
                   <td className="px-3 py-3">
@@ -161,6 +170,15 @@ function PropsInner() {
                     <div className="text-xs text-muted">
                       {row.matchup} · {row.market}
                     </div>
+                    {looksLikeAltPropLine(row.over.line, row.under.line) && (
+                      <div className="mt-1 text-[11px] text-muted">One side looks like an alternate line, so the model uses the main number only.</div>
+                    )}
+                    {row.model && row.model.sample >= 5 && (
+                      <div className="mt-1 text-[11px] text-muted">
+                        Mean {row.model.mean} · Median {row.model.median} · Middle 80% {row.model.p10}–{row.model.p90} · Model hit {row.model.hitProbability}% · Score {row.model.compositeScore}
+                        {!row.model.eligible ? " · Below the workload or injury gate" : ""}
+                      </div>
+                    )}
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       <ProvenanceBadge provenance={row.provenance} />
                       <FavoritePlayerStar
@@ -179,48 +197,61 @@ function PropsInner() {
                     <div className="flex flex-col gap-1">
                       <div>
                         {formatOdds(row.over.odds)} {row.over.book ?? ""}
-                        <div className="mt-1">
-                          <ParlayButton
-                            compact
-                            leg={{
-                              id: `${row.id}:over`,
-                              league: row.league,
-                              kind: "prop",
-                              title: `${row.playerName} ${row.market}`,
-                              matchup: row.matchup ?? row.playerName,
-                              selection: `${row.playerName} Over ${row.over.line ?? row.under.line ?? ""}`.trim(),
-                              line: row.over.line ?? row.under.line,
-                              odds: row.over.odds,
-                              playerName: row.playerName,
-                              href,
-                              side: "over",
-                              statType: row.stat ?? MARKET_STAT[row.marketKey] ?? row.marketKey,
-                            }}
-                          />
-                        </div>
+                        {!locked && row.over.line != null && row.over.odds != null && (
+                          <div className="mt-1">
+                            <ParlayButton
+                              compact
+                              leg={{
+                                id: `${row.id}:over`,
+                                league: row.league,
+                                kind: "prop",
+                                title: `${row.playerName} ${row.market}`,
+                                matchup: row.matchup ?? row.playerName,
+                                selection: `Over ${line ?? ""} ${unit}`.trim(),
+                                line: row.over.line ?? row.under.line,
+                                odds: row.over.odds,
+                                playerName: row.playerName,
+                                href,
+                                side: "over",
+                                statType: row.stat ?? MARKET_STAT[row.marketKey] ?? row.marketKey,
+                                eventId: matched?.id,
+                                homeAbbr: matched?.home.abbr,
+                                awayAbbr: matched?.away.abbr,
+                              }}
+                            />
+                          </div>
+                        )}
                       </div>
                       <div>
                         {formatOdds(row.under.odds)} {row.under.book ?? ""}
-                        <div className="mt-1">
-                          <ParlayButton
-                            compact
-                            leg={{
-                              id: `${row.id}:under`,
-                              league: row.league,
-                              kind: "prop",
-                              title: `${row.playerName} ${row.market}`,
-                              matchup: row.matchup ?? row.playerName,
-                              selection: `${row.playerName} Under ${row.under.line ?? row.over.line ?? ""}`.trim(),
-                              line: row.under.line ?? row.over.line,
-                              odds: row.under.odds,
-                              playerName: row.playerName,
-                              href,
-                              side: "under",
-                              statType: row.stat ?? MARKET_STAT[row.marketKey] ?? row.marketKey,
-                            }}
-                          />
-                        </div>
+                        {!locked && row.under.line != null && row.under.odds != null && (
+                          <div className="mt-1">
+                            <ParlayButton
+                              compact
+                              leg={{
+                                id: `${row.id}:under`,
+                                league: row.league,
+                                kind: "prop",
+                                title: `${row.playerName} ${row.market}`,
+                                matchup: row.matchup ?? row.playerName,
+                                selection: `Under ${row.under.line ?? row.over.line ?? ""} ${unit}`.trim(),
+                                line: row.under.line ?? row.over.line,
+                                odds: row.under.odds,
+                                playerName: row.playerName,
+                                href,
+                                side: "under",
+                                statType: row.stat ?? MARKET_STAT[row.marketKey] ?? row.marketKey,
+                                eventId: matched?.id,
+                                homeAbbr: matched?.home.abbr,
+                                awayAbbr: matched?.away.abbr,
+                              }}
+                            />
+                          </div>
+                        )}
                       </div>
+                      {locked && (
+                        <PregameLock statusState={locked.statusState} completed={locked.completed} />
+                      )}
                     </div>
                   </td>
                   <td className="px-3 py-2"><HitPill label="" window={row.hitRates?.l5} /></td>

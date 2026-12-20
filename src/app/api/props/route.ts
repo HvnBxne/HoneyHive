@@ -1,11 +1,15 @@
 import { NextRequest } from "next/server";
 import { jsonError, jsonOk } from "@/lib/api-response";
 import { findPlayerId, getPlayerGameLog } from "@/lib/espn";
-import { computeHitRates } from "@/lib/hit-rates";
+import { computeHitRates, valuesFor } from "@/lib/hit-rates";
 import { LEAGUE_MAP, MARKET_STAT, parseLeague } from "@/lib/leagues";
+import { getBoardWithLines } from "@/lib/lines";
+import { fallbackAllowed, getLeagueInjuries, scorePropModel } from "@/lib/model";
+import { findGameFromMatchup } from "@/lib/pick-legs";
+import { looksLikeAltPropLine } from "@/lib/pick-label";
 import { getProps } from "@/lib/props";
 import { loadSnapshot, snapshotLeague } from "@/lib/snapshot";
-import type { HitRates, PropRow } from "@/lib/types";
+import type { Game, HitRates, PropModelView, PropRow } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,30 +42,78 @@ export async function GET(request: NextRequest) {
         (r) => r.playerName.toLowerCase().includes(q) || (r.matchup ?? "").toLowerCase().includes(q),
       );
     }
-    const enriched: (PropRow & { hitRates?: HitRates | null; espnPlayerId?: string; stat?: string })[] = [];
+    const enriched: (PropRow & {
+      hitRates?: HitRates | null;
+      espnPlayerId?: string;
+      stat?: string;
+      model?: PropModelView | null;
+    })[] = [];
     if (enrich) {
+      const [injuries, board] = await Promise.all([
+        getLeagueInjuries(league).catch(() => []),
+        getBoardWithLines(league).catch(() => null),
+      ]);
+      const games = board?.games ?? [];
       const limit = Math.min(rows.length, 36);
       const head = rows.slice(0, limit);
       const tail = rows.slice(limit);
       const mapped = await mapPool(head, 6, async (row) => {
         try {
           const playerId = await findPlayerId(league, row.playerName);
-          const line = row.over.line ?? row.under.line;
+          const overLine = row.over.line;
+          const underLine = row.under.line;
+          const altPair = looksLikeAltPropLine(overLine, underLine);
+          const line = altPair
+            ? Math.max(overLine ?? 0, underLine ?? 0)
+            : (overLine ?? underLine);
           const stat = MARKET_STAT[row.market] ?? MARKET_STAT[row.marketKey] ?? LEAGUE_MAP[league].propMarkets[0].stat;
           if (!playerId || line == null) {
-            return { ...row, espnPlayerId: playerId ?? undefined, hitRates: null, stat };
+            return { ...row, espnPlayerId: playerId ?? undefined, hitRates: null, stat, model: null };
           }
           const log = await getPlayerGameLog(league, playerId);
           const opponent = row.matchup?.split(/@|vs\.?/i).map((s) => s.trim()) ?? [];
           const oppAbbr = opponent.find((part) => part.length <= 4 && part === part.toUpperCase());
+          const hitRates = computeHitRates(log.games, stat, line, "over", oppAbbr);
+          const game =
+            findGameFromMatchup(games, row.matchup) ??
+            ({
+              id: row.id,
+              league,
+              name: row.matchup ?? row.playerName,
+              shortName: row.matchup ?? row.playerName,
+              startUtc: new Date().toISOString(),
+              status: "",
+              statusState: "pre",
+              statusDetail: "",
+              completed: false,
+              home: { id: "", abbr: "", name: "", shortName: "" },
+              away: { id: "", abbr: "", name: "", shortName: "" },
+              provenance: { kind: "MODEL", source: "HoneyHive" },
+            } satisfies Game);
+          const model = scorePropModel({
+            league,
+            games: log.games,
+            values: valuesFor(log.games, stat).slice(0, 10),
+            marketKey: row.marketKey,
+            line,
+            side: "over",
+            empiricalPct: hitRates.l10.pct ?? hitRates.season.pct,
+            playerName: row.playerName,
+            game,
+            injuries,
+            opponentAllowed: null,
+            leagueAvgAllowed: fallbackAllowed(league),
+            memoKey: `prop:${league}:${playerId}:${stat}`,
+          }).view;
           return {
             ...row,
             espnPlayerId: playerId,
             stat,
-            hitRates: computeHitRates(log.games, stat, line, "over", oppAbbr),
+            hitRates,
+            model,
           };
         } catch {
-          return { ...row, hitRates: null };
+          return { ...row, hitRates: null, model: null };
         }
       });
       enriched.push(...mapped, ...tail);

@@ -1,15 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
+import { GameOverviewSection } from "@/components/GameOverview";
 import { TermLabel } from "@/components/InfoTip";
-import { ParlayButton } from "@/components/ParlayButton";
+import { LivePicksLink } from "@/components/LivePicksLink";
 import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/client";
 import { hasFavorites } from "@/lib/favorites";
+import { lockedGameForMatchup } from "@/lib/game-lock";
+import { normalizeName } from "@/lib/http";
+import { eventIdFromHref } from "@/lib/pick-legs";
 import { useLoad } from "@/lib/use-load";
-import type { InsightCard } from "@/lib/types";
+import type { Favorites, GameOverviewCard, GameOverviewPayload, InsightCard } from "@/lib/types";
 
 export default function InsightsPage() {
   const { user, favorites, openAuth } = useAuth();
@@ -37,17 +41,35 @@ export default function InsightsPage() {
   const cards = mode === "for-you" ? (forYouLoad.data?.cards ?? []) : (allLoad.data?.cards ?? []);
   const loading = mode === "for-you" ? forYouLoad.loading : allLoad.loading;
   const error = mode === "for-you" ? forYouLoad.error : allLoad.error;
+  const overview = useLoad("game-overview:all", () => api<GameOverviewPayload>("/api/game-overview?league=all"));
+  const games = useMemo(() => (overview.data?.games ?? []).map((card) => card.game), [overview.data]);
+  const overviewCards = useMemo(() => {
+    const all = overview.data?.games ?? [];
+    if (mode === "for-you") {
+      if (!user || !hasFavorites(favorites)) return [] as GameOverviewCard[];
+      return all.filter((card) => overviewMatchesFavorites(card, favorites));
+    }
+    return all.filter((card) => card.game.league === league);
+  }, [overview.data, mode, league, user, favorites]);
+  const overviewReserve = useMemo(() => {
+    const reserve = overview.data?.reserve ?? [];
+    const ids = new Set(overviewCards.map((card) => card.game.id));
+    return reserve.filter((pick) => ids.has(pick.eventId)).slice(0, 5);
+  }, [overview.data, overviewCards]);
 
   return (
     <div className="space-y-4">
       <div>
         <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Picks & Insights</h1>
         <p className="mt-1 text-sm text-muted">
-          Plain-English research cards from live lines, public betting splits, and player hit rates. No wagering.
+          Plain-English research cards from live lines, public betting splits, projections, and player hit rates. No wagering.
         </p>
         <p className="mt-2 text-xs text-muted">
-          <TermLabel term="bigMoney" /> · <TermLabel term="lineAgainstCrowd" /> · <TermLabel term="hitRate" />
+          <TermLabel term="bigMoney" compact /> · <TermLabel term="lineAgainstCrowd" compact /> · <TermLabel term="hitRate" compact />
         </p>
+        <div className="mt-3">
+          <LivePicksLink />
+        </div>
       </div>
       <div className="flex flex-wrap gap-2">
         <button
@@ -89,10 +111,21 @@ export default function InsightsPage() {
         </div>
       )}
       {mode === "all" && <LeaguePills value={league} onChange={setLeague} />}
+      {(mode === "all" || (user && hasFavorites(favorites))) && (
+        <GameOverviewSection
+          cards={overviewCards}
+          reserve={overviewReserve}
+          trackRecord={overview.data?.trackRecord ?? null}
+          loading={overview.loading}
+          error={overview.error}
+        />
+      )}
       {loading && <div className="text-sm text-muted">Loading live research…</div>}
       {error && <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">{error}</div>}
       <div className="grid gap-3 md:grid-cols-2">
-        {cards.map((card) => (
+        {cards.map((card) => {
+          const locked = lockedGameForMatchup(games, card.title, eventIdFromHref(card.href));
+          return (
           <div key={`${card.id}-${card.reason ?? ""}`} className="rounded-2xl border border-white/5 bg-surface p-4 hover:border-gold/40">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -107,22 +140,14 @@ export default function InsightsPage() {
               <h2 className="text-base font-semibold">{card.title}</h2>
               <p className="mt-2 text-sm text-muted">{card.body}</p>
             </Link>
-            <div className="mt-3">
-              <ParlayButton
-                compact
-                leg={{
-                  id: `insight:${card.id}`,
-                  league: card.league,
-                  kind: "insight",
-                  title: card.title,
-                  matchup: card.title,
-                  selection: card.title,
-                  href: card.href,
-                }}
-              />
-            </div>
+            {locked?.statusState === "in" && (
+              <Link href={`${card.href}${card.href.includes("?") ? "&" : "?"}live=1`} className="mt-3 inline-flex text-xs font-semibold text-gold">
+                Open Live Picks
+              </Link>
+            )}
           </div>
-        ))}
+          );
+        })}
       </div>
       {!loading && mode === "all" && !cards.length && !error && (
         <div className="rounded-2xl bg-surface p-6 text-sm text-muted">No insight cards for this league right now. Try another league or check back when more games are posted.</div>
@@ -132,4 +157,23 @@ export default function InsightsPage() {
       )}
     </div>
   );
+}
+
+function overviewMatchesFavorites(card: GameOverviewCard, favorites: Favorites) {
+  const game = card.game;
+  const teamHit = favorites.teams.some(
+    (team) =>
+      team.league === game.league &&
+      (team.id === game.home.id || team.id === game.away.id || team.abbr === game.home.abbr || team.abbr === game.away.abbr),
+  );
+  if (teamHit) return true;
+  const playerHit = favorites.players.some(
+    (player) =>
+      player.league === game.league &&
+      card.picks.some((pick) => pick.playerName && normalizeName(pick.playerName) === normalizeName(player.name)),
+  );
+  if (playerHit) return true;
+  const leagueTeams = favorites.teams.some((team) => team.league === game.league);
+  const leaguePlayers = favorites.players.some((player) => player.league === game.league);
+  return favorites.sports.includes(game.league) && !leagueTeams && !leaguePlayers;
 }

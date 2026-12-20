@@ -1,18 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { ProvenanceBadge, SignalBadgeTip } from "@/components/Badges";
 import { uniqueSignals } from "@/lib/signal-utils";
 import { SplitPanel } from "@/components/SplitPanel";
 import { FavoriteTeamStar } from "@/components/FavoriteStar";
-import { GameParlayButtons } from "@/components/GameParlayButtons";
-import { TermLabel } from "@/components/InfoTip";
+import { GameMarketButtons } from "@/components/GameParlayButtons";
+import { LineSummary } from "@/components/LineSummary";
+import { LiveBadge } from "@/components/LiveBadge";
+import { TeamScoreboard } from "@/components/TeamScoreboard";
+import { LivePicksBoard } from "@/components/LivePicksPanel";
 import { WatchlistButton } from "@/components/WatchlistButton";
 import { api, formatWhen } from "@/lib/client";
-import { formatOdds } from "@/lib/http";
-import type { Game, SplitGame, SplitSignal } from "@/lib/types";
+import type { Game, LivePicksPayload, SplitGame, SplitSignal } from "@/lib/types";
 
 type Payload = {
   game: Game;
@@ -27,17 +29,62 @@ type Payload = {
   splitsSource: string | null;
 };
 
-export default function GameDetailPage() {
+function GameDetailInner() {
   const params = useParams<{ league: string; id: string }>();
+  const search = useSearchParams();
   const [data, setData] = useState<Payload | null>(null);
   const [source, setSource] = useState<"primary" | "dk">("primary");
   const [error, setError] = useState("");
+  const [live, setLive] = useState<LivePicksPayload | null>(null);
+  const [liveError, setLiveError] = useState("");
+  const [liveRefreshing, setLiveRefreshing] = useState(false);
+  const showLive = search.get("live") === "1" || data?.game.statusState === "in";
 
   useEffect(() => {
     api<Payload>(`/api/game?league=${params.league}&id=${params.id}`)
       .then(setData)
       .catch((err) => setError(err.message));
   }, [params.league, params.id]);
+
+  useEffect(() => {
+    if (data?.game.statusState !== "in") return;
+    const timer = window.setInterval(() => {
+      api<Payload>(`/api/game?league=${params.league}&id=${params.id}`)
+        .then(setData)
+        .catch(() => undefined);
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [data?.game.statusState, params.league, params.id]);
+
+  useEffect(() => {
+    if (!showLive) return;
+    let cancelled = false;
+    const load = (manual = false) => {
+      if (manual) setLiveRefreshing(true);
+      api<LivePicksPayload>(`/api/live-picks?league=${params.league}&eventId=${params.id}`)
+        .then((payload) => {
+          if (!cancelled) {
+            setLive(payload);
+            setLiveError("");
+          }
+        })
+        .catch((err: unknown) => {
+          if (!cancelled) setLiveError(err instanceof Error ? err.message : String(err));
+        })
+        .finally(() => {
+          if (!cancelled) setLiveRefreshing(false);
+        });
+    };
+    void (async () => {
+      await Promise.resolve();
+      if (!cancelled) load();
+    })();
+    const timer = window.setInterval(() => load(), 30_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [params.league, params.id, showLive]);
 
   if (error) return <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">Live data unavailable. {error}</div>;
   if (!data) return <div className="text-sm text-muted">Loading game…</div>;
@@ -49,25 +96,40 @@ export default function GameDetailPage() {
       <Link href={`/games?league=${game.league}`} className="text-sm text-gold">
         ← Games
       </Link>
-      <div className="rounded-2xl border border-white/5 bg-surface p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">
-              {game.away.name} at {game.home.name}
-            </h1>
-            <p className="text-sm text-muted">
+      <div className={`rounded-2xl border bg-surface p-4 ${game.statusState === "in" ? "border-miss/40" : "border-white/5"}`}>
+        <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+          <div className="min-w-0 w-full md:flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-[family-name:var(--font-space)] text-xl font-semibold sm:text-2xl">
+                {game.away.abbr} @ {game.home.abbr}
+              </h1>
+              {game.statusState === "in" && <LiveBadge />}
+            </div>
+            <p className="mt-1 text-xs text-muted">
               {game.headline ? `${game.headline} · ` : ""}
               {formatWhen(game.startUtc)} · {game.statusDetail}
             </p>
-            {game.statusState !== "pre" && (
-              <p className="mt-2 text-2xl font-semibold tabular">
-                {game.away.abbr} {game.away.score ?? "—"} – {game.home.score ?? "—"} {game.home.abbr}
-                <span className="ml-2 text-sm font-medium text-gold">{game.statusDetail}</span>
-              </p>
+            <TeamScoreboard game={game} />
+            {game.statusState === "in" && game.situation && <p className="mt-2 text-sm text-honey">{game.situation}</p>}
+            {game.statusState === "in" && (
+              <div className="mt-3 rounded-xl border border-miss/30 bg-miss/10 px-3 py-2 text-sm text-miss">
+                This game is live. Pre-game picks are locked.
+                <Link href={`/games/${game.league}/${game.id}?live=1`} className="ml-2 font-bold underline">
+                  Switch to Live Picks
+                </Link>
+              </div>
             )}
+            {game.statusState === "post" || game.completed ? (
+              <div className="mt-3 rounded-xl bg-surface-2 px-3 py-2 text-sm text-muted">This game is final. Pre-game picks are locked.</div>
+            ) : null}
           </div>
-          <div className="flex flex-col items-end gap-2">
-            <ProvenanceBadge provenance={game.provenance} />
+          <div className="flex flex-row flex-wrap items-center gap-2 md:flex-col md:items-end">
+            <ProvenanceBadge
+              provenance={{
+                ...game.provenance,
+                source: (game.odds?.lineLabel ?? game.odds?.provider ?? game.provenance.source).replace(/^Live · /i, ""),
+              }}
+            />
             <WatchlistButton
               league={game.league}
               kind="game"
@@ -80,43 +142,31 @@ export default function GameDetailPage() {
             </div>
           </div>
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl bg-surface-2 p-3">
-            <div className="text-xs text-muted">
-              <TermLabel term="spread">Spread</TermLabel>
-            </div>
-            <div className="text-lg font-semibold">{game.odds?.details ?? "—"}</div>
-            <div className="text-xs text-muted">
-              Open {game.odds?.spreadAway?.openLine != null ? `${game.odds.spreadAway.openLine > 0 ? "+" : ""}${game.odds.spreadAway.openLine}` : "—"} → {game.odds?.spreadAway?.line != null ? `${game.odds.spreadAway.line > 0 ? "+" : ""}${game.odds.spreadAway.line}` : "—"}
-              {game.odds?.spreadAway?.openLine != null && game.odds.spreadAway.line != null && Math.sign(game.odds.spreadAway.openLine) !== Math.sign(game.odds.spreadAway.line) && Math.sign(game.odds.spreadAway.line) !== 0
-                ? " · favorite flipped"
-                : ""}
-            </div>
-            <div className="mt-1 text-[11px] text-honey">{game.odds?.lineLabel ?? game.odds?.provider ?? "Line unavailable"}</div>
-          </div>
-          <div className="rounded-xl bg-surface-2 p-3">
-            <div className="text-xs text-muted">
-              <TermLabel term="total">Total</TermLabel>
-            </div>
-            <div className="text-lg font-semibold">{game.odds?.total ?? "—"}</div>
-            <div className="text-xs text-muted">
-              Open {game.odds?.over?.openLine ?? "—"} → {game.odds?.total ?? "—"}
-            </div>
-            <div className="mt-1 text-[11px] text-honey">{game.odds?.lineLabel ?? game.odds?.provider ?? "Line unavailable"}</div>
-          </div>
-          <div className="rounded-xl bg-surface-2 p-3">
-            <div className="text-xs text-muted">
-              <TermLabel term="moneyline">Moneyline</TermLabel>
-            </div>
-            <div className="text-lg font-semibold">
-              {formatOdds(game.odds?.mlAway?.odds)} / {formatOdds(game.odds?.mlHome?.odds)}
-            </div>
-            <div className="text-xs text-muted">{game.odds?.lineLabel ?? game.odds?.provider ?? "Line unavailable"}</div>
-          </div>
+        <LineSummary game={game} />
+        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <GameMarketButtons game={game} market="spread" />
+          <GameMarketButtons game={game} market="total" />
+          <GameMarketButtons game={game} market="moneyline" />
         </div>
-        <GameParlayButtons game={game} />
+        {showLive && (
+          <div className="mt-4">
+            <LivePicksBoard
+              data={live}
+              loading={!live && !liveError}
+              error={liveError}
+              refreshing={liveRefreshing}
+              onRefresh={() => {
+                setLiveRefreshing(true);
+                api<LivePicksPayload>(`/api/live-picks?league=${params.league}&eventId=${params.id}`)
+                  .then(setLive)
+                  .catch((err: unknown) => setLiveError(err instanceof Error ? err.message : String(err)))
+                  .finally(() => setLiveRefreshing(false));
+              }}
+            />
+          </div>
+        )}
         {!!data.signals.length && (
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             {uniqueSignals(data.signals).map((s) => (
               <SignalBadgeTip key={`${s.type}-${s.market}`} signal={s} />
             ))}
@@ -169,5 +219,13 @@ export default function GameDetailPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function GameDetailPage() {
+  return (
+    <Suspense fallback={<div className="text-sm text-muted">Loading game…</div>}>
+      <GameDetailInner />
+    </Suspense>
   );
 }

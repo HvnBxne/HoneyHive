@@ -8,10 +8,12 @@ export function InfoTip({
   term,
   text,
   label,
+  compact = false,
 }: {
   term?: TermId;
   text?: string;
   label?: string;
+  compact?: boolean;
 }) {
   const copy = text ?? (term ? TERMS[term].text : "");
   const name = label ?? (term ? TERMS[term].label : "this term");
@@ -51,7 +53,11 @@ export function InfoTip({
         aria-label={`What does ${name} mean?`}
         aria-expanded={open}
         aria-controls={id}
-        className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-surface-2 text-[12px] font-semibold text-gold"
+        className={
+          compact
+            ? "inline-flex h-8 min-w-8 items-center justify-center bg-transparent px-1 text-[13px] font-semibold leading-none text-gold/80 hover:text-gold"
+            : "inline-flex h-11 min-w-11 items-center justify-center bg-transparent px-2 text-[15px] font-semibold leading-none text-gold/80 hover:text-gold"
+        }
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -77,7 +83,7 @@ export function InfoTip({
           <button
             type="button"
             aria-label="Close explanation"
-            className="fixed inset-0 z-50 bg-black/40 md:hidden"
+            className="fixed inset-0 z-[80] bg-black/40 md:hidden"
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -89,7 +95,7 @@ export function InfoTip({
             id={id}
             role="tooltip"
             className={cls(
-              "z-[60] rounded-2xl border border-white/10 bg-surface p-3 text-left text-xs leading-5 text-text shadow-xl",
+              "z-[90] rounded-2xl border border-white/10 bg-surface p-3 text-left text-xs leading-5 text-text shadow-xl",
               "fixed inset-x-3 bottom-28 md:absolute md:inset-auto md:left-1/2 md:top-6 md:w-64 md:-translate-x-1/2",
             )}
           >
@@ -106,15 +112,17 @@ export function TermLabel({
   term,
   children,
   className,
+  compact = false,
 }: {
   term: TermId;
   children?: React.ReactNode;
   className?: string;
+  compact?: boolean;
 }) {
   return (
-    <span className={cls("inline-flex items-center gap-1", className)}>
+    <span className={cls("inline-flex items-center gap-0.5", className)}>
       <span>{children ?? TERMS[term].label}</span>
-      <InfoTip term={term} />
+      <InfoTip term={term} compact={compact} />
     </span>
   );
 }

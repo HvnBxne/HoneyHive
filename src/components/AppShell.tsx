@@ -14,6 +14,7 @@ import type { SearchHit } from "@/lib/types";
 
 const NAV = [
   { href: "/insights", label: "Insights" },
+  { href: "/live", label: "Live" },
   { href: "/games", label: "Games" },
   { href: "/props", label: "Props" },
   { href: "/splits", label: "Splits" },
@@ -173,7 +174,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             </button>
           )}
         </div>
-        <div className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-3 pb-2 md:hidden">
+        <div className="mx-auto flex max-w-7xl flex-wrap gap-2 px-3 pb-2 md:hidden">
+          <Link href="/live" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/live") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
+            Live
+          </Link>
           <Link href="/edge" className={cls("shrink-0 rounded-full px-3 py-1 text-xs font-semibold", active.startsWith("/edge") ? "bg-gold text-bg" : "bg-surface-2 text-text")}>
             Edge
           </Link>
@@ -230,8 +234,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           {refreshing ? "Refreshing…" : "Refresh"}
         </button>
       </div>
-      <main className="relative z-10 mx-auto w-full max-w-7xl px-3 py-4 pb-28 sm:px-6 md:pb-10">{children}</main>
-      <footer className="relative z-10 mx-auto max-w-7xl px-3 pb-28 text-xs text-muted sm:px-6 md:pb-8">
+      <main className="relative z-10 mx-auto w-full max-w-7xl overflow-x-hidden px-3 py-4 pb-44 sm:px-6 md:pb-10">{children}</main>
+      <footer className="relative z-10 mx-auto max-w-7xl px-3 pb-40 text-xs text-muted sm:px-6 md:pb-8">
         <div className="rounded-2xl border border-white/5 bg-bg/85 p-3 backdrop-blur">
           <div className="mb-2">
             <CollabBadge />

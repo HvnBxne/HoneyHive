@@ -92,6 +92,33 @@ function mapEvent(league: LeagueId, event: Record<string, unknown>): Game | null
   const oddsArr = (comp.odds as Record<string, unknown>[] | undefined) ?? [];
   const recordsHome = ((homeC?.records as { summary?: string }[]) ?? [])[0]?.summary;
   const recordsAway = ((awayC?.records as { summary?: string }[]) ?? [])[0]?.summary;
+  const eventStatus = (event.status as { period?: number; displayClock?: string } | undefined) ?? {};
+  const situation = comp.situation as
+    | {
+        possession?: string;
+        possessionText?: string;
+        shortDownDistanceText?: string;
+        downDistanceText?: string;
+        lastPlay?: { text?: string };
+      }
+    | undefined;
+  const homeTeam = homeC?.team as EspnTeam | undefined;
+  const awayTeam = awayC?.team as EspnTeam | undefined;
+  const possessionId = situation?.possession ? String(situation.possession) : "";
+  const possession =
+    possessionId && possessionId === String(homeTeam?.id ?? "")
+      ? homeTeam?.abbreviation
+      : possessionId && possessionId === String(awayTeam?.id ?? "")
+        ? awayTeam?.abbreviation
+        : undefined;
+  const situationText = [
+    possession ? `${possession} ball` : situation?.possessionText,
+    situation?.shortDownDistanceText ?? situation?.downDistanceText,
+    situation?.lastPlay?.text,
+  ]
+    .filter(Boolean)
+    .slice(0, 2)
+    .join(" · ");
   return {
     id: String(event.id),
     league,
@@ -104,6 +131,10 @@ function mapEvent(league: LeagueId, event: Record<string, unknown>): Game | null
     completed: Boolean(status.completed),
     venue,
     headline: notes[0]?.headline,
+    period: typeof eventStatus.period === "number" ? eventStatus.period : undefined,
+    displayClock: eventStatus.displayClock,
+    situation: situationText || undefined,
+    possession,
     home: mapTeam(homeC?.team as EspnTeam, {
       score: homeC?.score !== undefined ? String(homeC.score) : undefined,
       record: recordsHome,
@@ -131,6 +162,33 @@ function scoreboardUrl(league: LeagueId, dates?: string) {
   return `https://site.api.espn.com/apis/site/v2/sports/${meta.espnSport}/${meta.espnLeague}/scoreboard${qs ? `?${qs}` : ""}`;
 }
 
+async function loadScoreboard(league: LeagueId, dates?: string) {
+  const data = await fetchJson<{
+    events?: Record<string, unknown>[];
+    season?: { year?: number; type?: number };
+    week?: { number?: number };
+    leagues?: { season?: { displayName?: string; type?: { name?: string } } }[];
+  }>(scoreboardUrl(league, dates));
+  const games = (data.events ?? []).map((e) => mapEvent(league, e)).filter(Boolean) as Game[];
+  const seasonType = data.leagues?.[0]?.season?.type?.name ?? "";
+  const farFuture =
+    league === "mlb" &&
+    games.length > 0 &&
+    games.every((g) => new Date(g.startUtc).getTime() - Date.now() > 20 * 24 * 3600_000);
+  const offseason = league === "mlb" && (farFuture || /off/i.test(seasonType) || games.every((g) => !g.odds));
+  return {
+    games,
+    seasonLabel: data.leagues?.[0]?.season?.displayName,
+    week: data.week?.number,
+    offseason,
+    fetchedAt: nowIso(),
+  };
+}
+
+export async function getLiveScoreboard(league: LeagueId) {
+  return cached(`espn:livescoreboard:${league}`, 15_000, () => loadScoreboard(league));
+}
+
 export async function getScoreboard(league: LeagueId, dates?: string): Promise<{
   games: Game[];
   seasonLabel?: string;
@@ -139,28 +197,7 @@ export async function getScoreboard(league: LeagueId, dates?: string): Promise<{
   fetchedAt: string;
 }> {
   const key = `espn:scoreboard:${league}:${dates ?? "current"}`;
-  return cached(key, ESPN_TTL, async () => {
-    const data = await fetchJson<{
-      events?: Record<string, unknown>[];
-      season?: { year?: number; type?: number };
-      week?: { number?: number };
-      leagues?: { season?: { displayName?: string; type?: { name?: string } } }[];
-    }>(scoreboardUrl(league, dates));
-    const games = (data.events ?? []).map((e) => mapEvent(league, e)).filter(Boolean) as Game[];
-    const seasonType = data.leagues?.[0]?.season?.type?.name ?? "";
-    const farFuture =
-      league === "mlb" &&
-      games.length > 0 &&
-      games.every((g) => new Date(g.startUtc).getTime() - Date.now() > 20 * 24 * 3600_000);
-    const offseason = league === "mlb" && (farFuture || /off/i.test(seasonType) || games.every((g) => !g.odds));
-    return {
-      games,
-      seasonLabel: data.leagues?.[0]?.season?.displayName,
-      week: data.week?.number,
-      offseason,
-      fetchedAt: nowIso(),
-    };
-  });
+  return cached(key, ESPN_TTL, () => loadScoreboard(league, dates));
 }
 
 export async function getMlbResearchSlate() {

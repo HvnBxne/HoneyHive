@@ -43,7 +43,7 @@ async function insightsForLeague(lg: LeagueId): Promise<InsightCard[]> {
         provenance: { kind: "MODEL", source: "HoneyHive", fetchedAt: nowIso(), note: "Derived from live splits and ESPN lines" },
       });
     }
-    if (game.odds?.spreadAway?.openLine != null && game.odds.spreadAway.line != null) {
+    if (game.statusState === "pre" && game.odds?.spreadAway?.openLine != null && game.odds.spreadAway.line != null) {
       const move = game.odds.spreadAway.line - game.odds.spreadAway.openLine;
       if (Math.abs(move) >= 1) {
         const open = game.odds.spreadAway.openLine;

@@ -57,10 +57,139 @@ export type Game = {
   completed: boolean;
   venue?: string;
   headline?: string;
+  period?: number;
+  displayClock?: string;
+  situation?: string;
+  possession?: string;
   home: TeamRef;
   away: TeamRef;
   odds?: GameOdds | null;
   provenance: Provenance;
+};
+
+export type LivePickConviction = "High" | "Medium";
+
+export type LivePick = {
+  id: string;
+  league: LeagueId;
+  eventId: string;
+  matchup: string;
+  kind: "spread" | "total" | "moneyline" | "prop";
+  conviction: LivePickConviction;
+  score: number;
+  title: string;
+  why: string;
+  selection: string;
+  side?: string;
+  line?: number | null;
+  odds?: number | null;
+  playerName?: string;
+  statType?: string;
+  homeAbbr: string;
+  awayAbbr: string;
+  liveScore: string;
+  liveClock: string;
+  provenance: Provenance[];
+};
+
+export type LiveGameCard = {
+  game: Game;
+  winProbHome: number | null;
+  winProbAway: number | null;
+  projectedTotal: number | null;
+  elapsedLabel: string;
+  picks: LivePick[];
+};
+
+export type LivePicksPayload = {
+  league: string;
+  updatedAt: string;
+  liveCount: number;
+  nextKickoff: { league: LeagueId; matchup: string; startUtc: string; label: string } | null;
+  games: LiveGameCard[];
+  picks: LivePick[];
+};
+
+export type PickProjection = {
+  mean: number;
+  median: number;
+  p10: number;
+  p90: number;
+  hitProbability: number;
+  sample: number;
+};
+
+export type GameProjection = {
+  awayMean: number | null;
+  homeMean: number | null;
+  totalMean: number | null;
+  totalMedian: number | null;
+  totalP10: number | null;
+  totalP90: number | null;
+  hitProbability: number | null;
+  side: "over" | "under" | null;
+  line: number | null;
+};
+
+export type TrackRecord = {
+  provenance: "LIVE" | "MODEL";
+  sample: number;
+  winRate: number | null;
+  avgScoreError: number | null;
+  avgTotalError: number | null;
+  calibration: number | null;
+  note: string;
+};
+
+export type OverviewPick = {
+  id: string;
+  league: LeagueId;
+  eventId: string;
+  matchup: string;
+  kind: "spread" | "total" | "moneyline" | "prop";
+  basis: "player-log" | "team-trend";
+  selection: string;
+  label: string;
+  line: number | null;
+  odds: number | null;
+  side: string;
+  playerName?: string;
+  statType?: string;
+  homeAbbr: string;
+  awayAbbr: string;
+  hitRate: { hits: number; total: number; pct: number | null; window: "Last 10" | "Season" };
+  compositeScore: number;
+  projection: PickProjection | null;
+  availability: string;
+  why: string;
+  provenance: Provenance[];
+};
+
+export type GameOverviewCard = {
+  game: Game;
+  picks: OverviewPick[];
+  projection: GameProjection | null;
+};
+
+export type GameOverviewPayload = {
+  league: string;
+  updatedAt: string;
+  games: GameOverviewCard[];
+  reserve: OverviewPick[];
+  trackRecord: TrackRecord;
+};
+
+export type PropModelView = {
+  mean: number;
+  median: number;
+  p10: number;
+  p90: number;
+  hitProbability: number;
+  compositeScore: number;
+  eligible: boolean;
+  eligibility: string;
+  availability: string;
+  sample: number;
 };
 
 export type SplitSide = {

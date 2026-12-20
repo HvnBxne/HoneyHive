@@ -6,6 +6,16 @@ import { createLocalPick, loadLocalPicks } from "./user-store";
 
 export const PARLAY_EVENT = "honeyhive-parlay";
 
+export function canAddToParlay(leg: Pick<ParlayLeg, "kind" | "selection" | "line" | "odds">) {
+  if (!leg.selection?.trim()) return false;
+  if (leg.kind === "insight") return false;
+  if (leg.odds == null || !Number.isFinite(leg.odds) || leg.odds === 0) return false;
+  if ((leg.kind === "spread" || leg.kind === "total" || leg.kind === "prop") && (leg.line == null || !Number.isFinite(leg.line))) {
+    return false;
+  }
+  return true;
+}
+
 export type ParlayLeg = {
   id: string;
   league: LeagueId;
@@ -22,6 +32,7 @@ export type ParlayLeg = {
   statType?: string;
   homeAbbr?: string;
   awayAbbr?: string;
+  live?: boolean;
 };
 
 export type SportsbookLink = {

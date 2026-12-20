@@ -77,7 +77,7 @@ export const TERMS = {
   },
   hitRate: {
     label: "Hit Rate",
-    text: "The share of recent games where the player went over or under this line.",
+    text: "The share of recent games where this same line hit. Player picks use the player's game log. Game lines use recent team results and are labeled as a team trend.",
   },
   prop: {
     label: "Player prop",
@@ -119,6 +119,42 @@ export const TERMS = {
     label: "Over / Under",
     text: "Over means the player or combined score goes above the line. Under means it stays below the line.",
   },
+  livePicks: {
+    label: "Live Picks",
+    text: "Live Picks are research leans for games that are already underway. They use the live score, clock, and current pace. They are not placed bets.",
+  },
+  livePace: {
+    label: "Live scoring pace",
+    text: "HoneyHive projects the current points per minute out to a full game and compares that pace with the posted total.",
+  },
+  liveWinChance: {
+    label: "Live win chance",
+    text: "ESPN's live win probability estimates each team's chance to win from the current score, clock, and game situation.",
+  },
+  pregameLocked: {
+    label: "Pre-Game Locked",
+    text: "Once a game starts, the old pre-game line is locked so it cannot be added to a parlay by accident. Use Live Picks for the game in progress.",
+  },
+  compositeScore: {
+    label: "Composite Score",
+    text: "A 0–100 quality score. It mixes hit chance, recent workload, how steady the role is, the opponent, and the game's scoring pace. A higher score ranks ahead of a lower one.",
+  },
+  modelMean: {
+    label: "Mean projection",
+    text: "The model's average expected result from recent games, after looking at the player's or team's recent numbers.",
+  },
+  modelRange: {
+    label: "Middle 80% range",
+    text: "The P10–P90 range. About 8 out of 10 recent-style outcomes land between these two numbers. It is a range, not a promise.",
+  },
+  modelHitChance: {
+    label: "Model hit chance",
+    text: "HoneyHive's estimated chance this line hits, blending the recent hit rate with the projected range. This is a MODEL number, not a sportsbook price.",
+  },
+  trackRecord: {
+    label: "Model Track Record",
+    text: "How the projection has done on finished games. LIVE means graded picks. MODEL means a simulation from past final scores. Pending means there is not enough history yet.",
+  },
 } as const;
 
 export type TermId = keyof typeof TERMS;
@@ -142,7 +178,7 @@ export const GUIDE_SECTIONS: { title: string; ids: TermId[] }[] = [
   },
   {
     title: "HoneyHive labels",
-    ids: ["live", "model", "user", "units", "roi"],
+    ids: ["live", "model", "user", "units", "roi", "livePicks", "livePace", "liveWinChance", "pregameLocked", "compositeScore", "modelMean", "modelRange", "modelHitChance", "trackRecord"],
   },
 ];
 

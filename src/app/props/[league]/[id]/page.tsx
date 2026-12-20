@@ -6,14 +6,19 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { ProvenanceBadge } from "@/components/Badges";
 import { FavoritePlayerStar } from "@/components/FavoriteStar";
 import { ParlayButton } from "@/components/ParlayButton";
+import { PregameLock } from "@/components/PregameLock";
 import { HitPill } from "@/components/HitPill";
 import { TermLabel } from "@/components/InfoTip";
+import { ModelStrip } from "@/components/ModelStrip";
 import { PropChart } from "@/components/PropChart";
 import { WatchlistButton } from "@/components/WatchlistButton";
 import { api } from "@/lib/client";
+import { isPregameLocked } from "@/lib/game-lock";
 import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
+import { blendedHitProbability, modelHitProbability, projectDistribution } from "@/lib/model/distribution";
 import { findGameFromMatchup } from "@/lib/pick-legs";
-import type { Game, GameLogEntry, LeagueId, PlayerProfile, PropRow } from "@/lib/types";
+import { shortPropMarket } from "@/lib/pick-label";
+import type { Game, GameLogEntry, LeagueId, PlayerProfile, PropModelView, PropRow } from "@/lib/types";
 
 type Payload = {
   player: PlayerProfile;
@@ -25,6 +30,7 @@ type Payload = {
   lineProvenance: { kind: "LIVE" | "MODEL"; source: string; note?: string };
   liveProp: PropRow | null;
   gamesToday: Game[];
+  model?: PropModelView | null;
 };
 
 function PropDetailInner() {
@@ -74,6 +80,21 @@ function PropDetailInner() {
   }, [data, stat, line, side]);
 
   const stats = useMemo(() => seriesStats(valuesFor(filteredGames, stat)), [filteredGames, stat]);
+  const projection = useMemo(() => {
+    if (!data || !line) return null;
+    const dist = projectDistribution(valuesFor(data.games, stat).slice(0, 10));
+    if (!dist) return null;
+    const empirical = rates?.l10.pct ?? rates?.season.pct ?? null;
+    const hitProbability = blendedHitProbability(empirical, modelHitProbability(dist, line, side));
+    return {
+      mean: dist.mean,
+      median: dist.median,
+      p10: dist.p10,
+      p90: dist.p90,
+      hitProbability,
+      sample: dist.sample,
+    };
+  }, [data, stat, line, side, rates]);
 
   if (error) return <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">Live data unavailable. {error}</div>;
   if (!data) return <div className="text-sm text-muted">Loading player research…</div>;
@@ -83,6 +104,8 @@ function PropDetailInner() {
   const todayGame =
     findGameFromMatchup(data.gamesToday, data.liveProp?.matchup) ??
     data.gamesToday.find((game) => game.home.abbr === data.player.team || game.away.abbr === data.player.team);
+  const locked = todayGame ? isPregameLocked(todayGame.statusState, todayGame.completed) : false;
+  const unit = shortPropMarket(data.liveProp?.market, data.liveProp?.marketKey ?? stat);
 
   return (
     <div className="space-y-4">
@@ -177,44 +200,57 @@ function PropDetailInner() {
           <div className="text-sm">
             Line {line} · Avg {stats.average?.toFixed(1) ?? "—"} · Median {stats.median ?? "—"}
           </div>
+          <ModelStrip projection={projection} kind="prop" compositeScore={data.model?.compositeScore} />
+          {data.model && (
+            <p className="mt-2 text-xs text-muted">
+              {data.model.eligibility} {data.model.availability}
+              {!data.model.eligible ? " This player stays off Top Plays until the workload or injury gate clears." : ""}
+            </p>
+          )}
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          <ParlayButton
-            leg={{
-              id: `${params.league}:${params.id}:${stat}:over:${line}`,
-              league: params.league as LeagueId,
-              kind: "prop",
-              title: `${data.player.name} ${stat}`,
-              matchup: data.liveProp?.matchup ?? data.player.name,
-              selection: `${data.player.name} Over ${line}`,
-              line,
-              odds: data.liveProp && data.liveProp.over.line === line ? data.liveProp.over.odds : null,
-              playerName: data.player.name,
-              side: "over",
-              statType: stat,
-              eventId: todayGame?.id,
-              homeAbbr: todayGame?.home.abbr,
-              awayAbbr: todayGame?.away.abbr,
-            }}
-          />
-          <ParlayButton
-            leg={{
-              id: `${params.league}:${params.id}:${stat}:under:${line}`,
-              league: params.league as LeagueId,
-              kind: "prop",
-              title: `${data.player.name} ${stat}`,
-              matchup: data.liveProp?.matchup ?? data.player.name,
-              selection: `${data.player.name} Under ${line}`,
-              line,
-              odds: data.liveProp && data.liveProp.under.line === line ? data.liveProp.under.odds : null,
-              playerName: data.player.name,
-              side: "under",
-              statType: stat,
-              eventId: todayGame?.id,
-              homeAbbr: todayGame?.home.abbr,
-              awayAbbr: todayGame?.away.abbr,
-            }}
-          />
+          {locked && todayGame ? (
+            <PregameLock statusState={todayGame.statusState} completed={todayGame.completed} />
+          ) : (
+            <>
+              <ParlayButton
+                leg={{
+                  id: `${params.league}:${params.id}:${stat}:over:${line}`,
+                  league: params.league as LeagueId,
+                  kind: "prop",
+                  title: `${data.player.name} ${stat}`,
+                  matchup: data.liveProp?.matchup ?? data.player.name,
+                  selection: `${data.player.name} Over ${line} ${unit}`,
+                  line,
+                  odds: data.liveProp && data.liveProp.over.line === line ? data.liveProp.over.odds : null,
+                  playerName: data.player.name,
+                  side: "over",
+                  statType: stat,
+                  eventId: todayGame?.id,
+                  homeAbbr: todayGame?.home.abbr,
+                  awayAbbr: todayGame?.away.abbr,
+                }}
+              />
+              <ParlayButton
+                leg={{
+                  id: `${params.league}:${params.id}:${stat}:under:${line}`,
+                  league: params.league as LeagueId,
+                  kind: "prop",
+                  title: `${data.player.name} ${stat}`,
+                  matchup: data.liveProp?.matchup ?? data.player.name,
+                  selection: `${data.player.name} Under ${line} ${unit}`,
+                  line,
+                  odds: data.liveProp && data.liveProp.under.line === line ? data.liveProp.under.odds : null,
+                  playerName: data.player.name,
+                  side: "under",
+                  statType: stat,
+                  eventId: todayGame?.id,
+                  homeAbbr: todayGame?.home.abbr,
+                  awayAbbr: todayGame?.away.abbr,
+                }}
+              />
+            </>
+          )}
         </div>
         <div className="mt-4 flex flex-wrap gap-3">
           <HitPill label="Last 5" window={rates?.l5} />
