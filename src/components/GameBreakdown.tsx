@@ -90,29 +90,48 @@ function PropRow({ item, prop }: { item: GameBreakdown; prop: BreakdownProp }) {
   );
 }
 
-function StatMuseAsk({ league, query, label }: { league: string; query: string; label: string }) {
-  const [answer, setAnswer] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+const usageCache = new Map<string, string>();
+
+function usageSummary(answer: string) {
+  const text = answer.replace(/\s+/g, " ").trim();
+  if (!text) return "No active season stats are recorded for this player, so the feeds do not show a current usage role.";
+  if (/no (?:active )?season stats|no live honeyhive match|did not play|0 games|has not recorded/i.test(text)) {
+    return "No active season stats are recorded for this player, so the feeds do not show a current usage role.";
+  }
+  return text.length > 220 ? `${text.slice(0, 217).trim()}…` : text;
+}
+
+function InjuryUsage({ league, query }: { league: string; query: string }) {
+  const cacheKey = `${league}:${query.toLowerCase()}`;
+  const [answer, setAnswer] = useState(() => usageCache.get(cacheKey) ?? "");
+  const [loading, setLoading] = useState(() => !usageCache.has(cacheKey));
+  useEffect(() => {
+    if (usageCache.has(cacheKey)) return;
+    let cancelled = false;
+    api<AskAnswer>(`/api/statmuse/ask?league=${encodeURIComponent(league)}&q=${encodeURIComponent(query)}`)
+      .then((payload) => {
+        const summary = usageSummary(payload.answer || "");
+        usageCache.set(cacheKey, summary);
+        if (!cancelled) setAnswer(summary);
+      })
+      .catch(() => {
+        const summary = "Usage could not be checked right now. The injury note above still uses the live injury report.";
+        if (!cancelled) setAnswer(summary);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cacheKey, league, query]);
+  const href = `/ask?league=${encodeURIComponent(league)}&q=${encodeURIComponent(query)}`;
   return (
     <div className="mt-1">
-      <button
-        type="button"
-        onClick={() => {
-          if (answer || loading) return;
-          setLoading(true);
-          setError("");
-          api<AskAnswer>(`/api/statmuse/ask?league=${encodeURIComponent(league)}&q=${encodeURIComponent(query)}`)
-            .then((payload) => setAnswer(payload.answer || "No usage answer came back for that check."))
-            .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
-            .finally(() => setLoading(false));
-        }}
-        className="rounded-full border border-gold/40 bg-gold/10 px-2.5 py-1 text-[11px] font-semibold text-honey"
-      >
-        {loading ? "Checking usage…" : label}
-      </button>
-      {answer ? <p className="mt-1 text-xs leading-5 text-muted">{answer}</p> : null}
-      {error ? <p className="mt-1 text-xs text-miss">{error}</p> : null}
+      {loading ? <p className="text-xs text-muted">Checking usage...</p> : <p className="text-xs leading-5 text-text">{answer}</p>}
+      <a href={href} className="mt-1 inline-block text-[11px] font-semibold text-honey">
+        Full StatMuse ↗
+      </a>
     </div>
   );
 }
@@ -246,7 +265,7 @@ export function GameBreakdownCard({
                     {injury.teamAbbr} · {injury.playerName} · {injury.position || "Player"} · {injury.status}
                   </div>
                   <p className="mt-1 text-xs leading-5 text-muted">{injury.note}</p>
-                  <StatMuseAsk league={item.league} query={injury.askQuery} label="Check usage" />
+                  <InjuryUsage league={item.league} query={injury.askQuery} />
                 </div>
               ))
             ) : (
