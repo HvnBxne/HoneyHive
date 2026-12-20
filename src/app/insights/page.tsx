@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BetSlipHint } from "@/components/BetSlipHint";
 import { CollapsedPickCard } from "@/components/CollapsedPickCard";
 import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
-import { GameOverviewSection } from "@/components/GameOverview";
+import { GameOverviewSection, InsightRankSections } from "@/components/GameOverview";
 import { ResearchModules } from "@/components/ResearchModules";
 import { TermLabel } from "@/components/InfoTip";
 import { LivePicksLink } from "@/components/LivePicksLink";
@@ -16,6 +16,7 @@ import { hasFavorites } from "@/lib/favorites";
 import { gameForMatchup } from "@/lib/game-lock";
 import { normalizeName } from "@/lib/http";
 import type { ParlayLeg } from "@/lib/parlay";
+import { rankInsightPicks } from "@/lib/insight-ranks";
 import { eventIdFromHref } from "@/lib/pick-legs";
 import { useLoad } from "@/lib/use-load";
 import { bookDisplayName, bookQuery, PREFERRED_BOOKS, savePreferredBook } from "@/lib/sportsbooks";
@@ -72,6 +73,13 @@ export default function InsightsPage() {
     const cardsForMode = overview.data?.games ?? [];
     return [...cardsForMode.flatMap((card) => card.picks), ...(overview.data?.reserve ?? [])];
   }, [overview.data]);
+  const visibleEventIds = useMemo(() => new Set(overviewCards.map((card) => card.game.id)), [overviewCards]);
+  const rankedPicks = useMemo(() => {
+    const pool = (overview.data?.rankPool ?? overview.data?.spotlight ?? []).filter((pick) => visibleEventIds.has(pick.eventId));
+    return rankInsightPicks(pool);
+  }, [overview.data, visibleEventIds]);
+  const spotlight = rankedPicks.spotlight;
+  const valuePlays = rankedPicks.valuePlays;
 
   return (
     <div className="space-y-4">
@@ -163,10 +171,16 @@ export default function InsightsPage() {
         </div>
       )}
       <div className="md:hidden">
-        <ResearchModules league={league} />
+        <ResearchModules league={league} hideHighlights />
       </div>
       {(mode === "all" || (user && hasFavorites(favorites))) && (
         <>
+          <InsightRankSections
+            spotlight={spotlight}
+            valuePlays={valuePlays}
+            games={overviewCards.map((card) => card.game)}
+            loading={overview.loading}
+          />
           {book !== "all" && !overview.loading && !overviewCards.some((card) => card.picks.length) && (
             <MissingBookNote bookName={bookDisplayName(book)} noun="Game Overview picks" onShowAll={() => savePreferredBook("all")} />
           )}

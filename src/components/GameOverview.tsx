@@ -44,7 +44,7 @@ function compactPickTitle(pick: OverviewPick) {
   return pick.label;
 }
 
-function PickCard({
+export function PickCard({
   pick,
   game,
 }: {
@@ -74,6 +74,50 @@ function PickCard({
       askQuery={pick.playerName ? `${pick.playerName} last 5 games` : `${pick.awayAbbr} vs ${pick.homeAbbr}`}
       href={`/games/${pick.league}/${pick.eventId}`}
     />
+  );
+}
+
+export function InsightRankSections({
+  spotlight,
+  valuePlays,
+  games,
+  loading,
+}: {
+  spotlight: OverviewPick[];
+  valuePlays: OverviewPick[];
+  games: GameOverviewCard["game"][];
+  loading: boolean;
+}) {
+  const gameById = new Map(games.map((game) => [game.id, game]));
+  return (
+    <div className="space-y-4">
+      <section className="space-y-3">
+        <div>
+          <h2 className="font-[family-name:var(--font-space)] text-xl font-semibold">Spotlight</h2>
+          <p className="mt-1 text-sm text-muted">Highest hit-rate picks, ranked by model hit probability.</p>
+        </div>
+        {loading && <div className="text-sm text-muted">Loading highest hit-rate picks…</div>}
+        {!loading && !spotlight.length && <div className="rounded-2xl bg-surface p-4 text-sm text-muted">No spotlight picks are ready for this filter yet.</div>}
+        <div className="grid gap-3">
+          {spotlight.map((pick) => (
+            <PickCard key={`spotlight-${pick.id}`} pick={pick} game={gameById.get(pick.eventId) ?? null} />
+          ))}
+        </div>
+      </section>
+      <section className="space-y-3">
+        <div>
+          <h2 className="font-[family-name:var(--font-space)] text-xl font-semibold">Highest Value</h2>
+          <p className="mt-1 text-sm text-muted">Best value plays, ranked by model edge and expected value.</p>
+        </div>
+        {loading && <div className="text-sm text-muted">Loading highest value plays…</div>}
+        {!loading && !valuePlays.length && <div className="rounded-2xl bg-surface p-4 text-sm text-muted">No value plays are ready for this filter yet.</div>}
+        <div className="grid gap-3">
+          {valuePlays.map((pick) => (
+            <PickCard key={`value-${pick.id}`} pick={pick} game={gameById.get(pick.eventId) ?? null} />
+          ))}
+        </div>
+      </section>
+    </div>
   );
 }
 

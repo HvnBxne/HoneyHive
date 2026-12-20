@@ -6,7 +6,7 @@ import { api } from "@/lib/client";
 import type { ResearchPayload } from "@/lib/research";
 import { PlayerHeadshot } from "./PlayerHeadshot";
 
-export function ResearchModules({ league, compact = false }: { league: string; compact?: boolean }) {
+export function ResearchModules({ league, compact = false, hideHighlights = false }: { league: string; compact?: boolean; hideHighlights?: boolean }) {
   const { data, error, loading } = useLoad(`research:${league}`, () => api<ResearchPayload>(`/api/research?league=${league}`));
   if (loading) return <div className="text-sm text-muted">Loading league research…</div>;
   if (error) return <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">{error}</div>;
@@ -14,7 +14,7 @@ export function ResearchModules({ league, compact = false }: { league: string; c
 
   return (
     <div className={compact ? "space-y-3" : "space-y-4"}>
-      {!!data.spotlights.length && (
+      {!hideHighlights && !!data.spotlights.length && (
         <section className="space-y-2">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">Spotlight</h2>
           {data.spotlights.map((card) => (
@@ -43,7 +43,7 @@ export function ResearchModules({ league, compact = false }: { league: string; c
         </section>
       )}
 
-      {!!data.trends.length && (
+      {!hideHighlights && !!data.trends.length && (
         <section className="space-y-2">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">Trending performances</h2>
           {data.trends.map((card) => (

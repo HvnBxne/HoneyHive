@@ -189,6 +189,9 @@ export type GameOverviewPayload = {
   updatedAt: string;
   games: GameOverviewCard[];
   reserve: OverviewPick[];
+  spotlight?: OverviewPick[];
+  valuePlays?: OverviewPick[];
+  rankPool?: OverviewPick[];
   trackRecord: TrackRecord;
 };
 

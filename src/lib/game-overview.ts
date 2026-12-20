@@ -30,6 +30,7 @@ import {
   teamAvailability,
 } from "./model";
 import type { GameSharpContext } from "./model/sharp";
+import { rankInsightPicks } from "./insight-ranks";
 import { buildTotalHistory } from "./model/total-history";
 import { reconcileScoreboard } from "./scoreboard";
 import type {
@@ -752,11 +753,24 @@ export async function buildGameOverview(leagueParam: string, bookId: PreferredBo
     for (const group of groups) {
       for (const [teamId, rows] of group.results) results.set(teamId, rows);
     }
+    const openEvents = new Set(cards.filter((card) => card.game.statusState === "pre").map((card) => card.game.id));
+    const pool = new Map<string, OverviewPick>();
+    for (const group of groups) {
+      for (const card of group.cards) {
+        for (const pick of card.picks) pool.set(pick.id, pick);
+      }
+      for (const pick of group.leftovers) pool.set(pick.id, pick);
+    }
+    const rankPool = [...pool.values()].filter((pick) => openEvents.has(pick.eventId));
+    const ranked = rankInsightPicks(rankPool);
     return {
       league: leagueParam || "all",
       updatedAt: nowIso(),
       games: cards,
       reserve,
+      rankPool,
+      spotlight: ranked.spotlight,
+      valuePlays: ranked.valuePlays,
       trackRecord: results.size ? buildTrackRecord(results) : emptyTrackRecord(),
     };
   });

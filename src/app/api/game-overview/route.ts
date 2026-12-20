@@ -20,6 +20,9 @@ export async function GET(request: NextRequest) {
       updatedAt: new Date().toISOString(),
       games: [],
       reserve: [],
+      spotlight: [],
+      valuePlays: [],
+      rankPool: [],
       trackRecord: null,
     });
   }
