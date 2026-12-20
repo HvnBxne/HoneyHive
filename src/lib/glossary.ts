@@ -178,7 +178,7 @@ export const GUIDE_SECTIONS: { title: string; ids: TermId[] }[] = [
   },
   {
     title: "HoneyHive labels",
-    ids: ["live", "model", "user", "units", "roi", "livePicks", "livePace", "liveWinChance", "pregameLocked", "compositeScore", "modelMean", "modelRange", "modelHitChance", "trackRecord"],
+    ids: ["live", "model", "user", "units", "roi", "livePicks", "livePace", "liveWinChance", "pregameLocked", "compositeScore", "modelMean", "modelRange", "modelHitChance"],
   },
 ];
 

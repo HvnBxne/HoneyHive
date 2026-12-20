@@ -115,7 +115,6 @@ export default function InsightsPage() {
         <GameOverviewSection
           cards={overviewCards}
           reserve={overviewReserve}
-          trackRecord={overview.data?.trackRecord ?? null}
           loading={overview.loading}
           error={overview.error}
         />

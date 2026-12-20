@@ -11,7 +11,7 @@ import { TermLabel } from "./InfoTip";
 import { formatWhen } from "@/lib/client";
 import { isPregameLocked } from "@/lib/game-lock";
 import { formatOdds } from "@/lib/http";
-import type { GameOverviewCard, OverviewPick, TrackRecord } from "@/lib/types";
+import type { GameOverviewCard, OverviewPick } from "@/lib/types";
 
 function pickLeg(pick: OverviewPick) {
   return {
@@ -90,13 +90,11 @@ function PickCard({
 export function GameOverviewSection({
   cards,
   reserve,
-  trackRecord,
   loading,
   error,
 }: {
   cards: GameOverviewCard[];
   reserve: OverviewPick[];
-  trackRecord: TrackRecord | null;
   loading: boolean;
   error: string;
 }) {
@@ -116,30 +114,6 @@ export function GameOverviewSection({
           <TermLabel term="compositeScore" compact /> · <TermLabel term="hitRate" compact /> · <TermLabel term="modelRange" compact />
         </p>
       </div>
-      {trackRecord && (
-        <div className="rounded-2xl border border-white/5 bg-surface p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-semibold">
-              <TermLabel term="trackRecord">Model Track Record</TermLabel>
-            </h3>
-            <ProvenanceBadge provenance={{ kind: trackRecord.provenance, source: trackRecord.provenance === "LIVE" ? "Graded results" : "Simulated from past finals" }} />
-          </div>
-          <div className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
-            <div>Win rate: {trackRecord.winRate == null ? "Pending" : `${trackRecord.winRate}%`}</div>
-            <div>Avg score error: {trackRecord.avgScoreError == null ? "Pending" : trackRecord.avgScoreError}</div>
-            <div>Avg total error: {trackRecord.avgTotalError == null ? "Pending" : trackRecord.avgTotalError}</div>
-          </div>
-          <p className="mt-2 text-xs text-muted">
-            {trackRecord.note}
-            {trackRecord.winRate == null
-              ? " A 50/50 coin flip is the baseline once enough games are graded."
-              : ` Versus a 50/50 coin flip, this lean rate is ${trackRecord.winRate >= 50 ? "ahead" : "behind"} by ${Math.abs(Math.round((trackRecord.winRate - 50) * 10) / 10)} points.`}
-            {trackRecord.calibration == null
-              ? ""
-              : ` Calibration gap versus the model's own expected hit rate: ${trackRecord.calibration > 0 ? "+" : ""}${trackRecord.calibration} points.`}
-          </p>
-        </div>
-      )}
       {loading && <div className="text-sm text-muted">Loading best picks…</div>}
       {error && <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">Game overview unavailable. {error}</div>}
       {!loading && !cards.length && !error && (
