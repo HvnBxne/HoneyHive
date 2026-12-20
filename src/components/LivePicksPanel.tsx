@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ProvenanceBadge } from "./Badges";
+import { useState } from "react";
 import { InfoTip, TermLabel } from "./InfoTip";
 import { LiveBadge } from "./LiveBadge";
 import { TeamScoreboard } from "./TeamScoreboard";
@@ -22,7 +22,7 @@ function liveLeg(pick: LivePick) {
     line: pick.line,
     odds: pick.odds,
     playerName: pick.playerName,
-    playerId: pick.playerId,
+    playerId: pick.playerId ?? pick.espnPlayerId,
     headshot: pick.headshot,
     eventId: pick.eventId,
     side: pick.side,
@@ -34,7 +34,58 @@ function liveLeg(pick: LivePick) {
   };
 }
 
+function scoreNumber(value?: string) {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function TeamLogo({ src, abbr }: { src?: string; abbr: string }) {
+  const [failed, setFailed] = useState(false);
+  if (src && !failed) {
+    return (
+      // ESPN team logos come from the live scoreboard payload.
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={src} alt="" width={18} height={18} className="h-[18px] w-[18px] shrink-0 object-contain" onError={() => setFailed(true)} />
+    );
+  }
+  return (
+    <span className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-surface-2 text-[8px] font-bold text-honey">
+      {abbr.slice(0, 3)}
+    </span>
+  );
+}
+
+function MiniScoreboard({ pick }: { pick: LivePick }) {
+  const awayScore = scoreNumber(pick.awayScore);
+  const homeScore = scoreNumber(pick.homeScore);
+  const decided = awayScore != null && homeScore != null && awayScore !== homeScore;
+  const awayLeading = Boolean(decided && awayScore! > homeScore!);
+  const homeLeading = Boolean(decided && homeScore! > awayScore!);
+  return (
+    <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 rounded-xl bg-surface-2 px-3 py-2">
+      <div className="flex min-w-0 items-center gap-2">
+        <TeamLogo src={pick.awayLogo} abbr={pick.awayAbbr} />
+        <span className="truncate text-sm font-semibold">{pick.awayAbbr}</span>
+      </div>
+      <span className={`tabular-nums text-sm ${awayLeading ? "font-bold text-honey" : "font-semibold text-muted"}`}>
+        {awayLeading ? "▸ " : ""}
+        {pick.awayScore ?? "—"}
+      </span>
+      <div className="flex min-w-0 items-center gap-2">
+        <TeamLogo src={pick.homeLogo} abbr={pick.homeAbbr} />
+        <span className="truncate text-sm font-semibold">{pick.homeAbbr}</span>
+      </div>
+      <span className={`tabular-nums text-sm ${homeLeading ? "font-bold text-honey" : "font-semibold text-muted"}`}>
+        {homeLeading ? "▸ " : ""}
+        {pick.homeScore ?? "—"}
+      </span>
+    </div>
+  );
+}
+
 export function LivePickCard({ pick }: { pick: LivePick }) {
+  const playerId = pick.playerId ?? pick.espnPlayerId;
   return (
     <div className="rounded-2xl border border-white/5 bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -43,27 +94,23 @@ export function LivePickCard({ pick }: { pick: LivePick }) {
           {pick.conviction}
         </span>
         <span className="text-[10px] font-semibold uppercase tracking-wide text-gold">{pick.league}</span>
+        <span className="text-[11px] text-muted">{pick.liveClock}</span>
       </div>
       <div className="mt-2 flex items-center gap-2 font-semibold">
         {pick.playerName ? (
-          <PlayerHeadshot name={pick.playerName} league={pick.league} playerId={pick.playerId} headshot={pick.headshot} />
+          <PlayerHeadshot name={pick.playerName} league={pick.league} playerId={playerId} headshot={pick.headshot} />
         ) : null}
-        {pick.selection}
+        <span className="min-w-0">{pick.selection}</span>
+        {pick.odds != null ? <span className="text-sm font-medium text-muted">{formatOdds(pick.odds)}</span> : null}
       </div>
-      <div className="text-xs text-muted">
-        {pick.matchup} · {pick.liveScore} · {pick.liveClock} · {formatOdds(pick.odds)}
-      </div>
-      <p className="mt-2 text-sm text-muted">
+      <MiniScoreboard pick={pick} />
+      <p className="mt-2 text-sm leading-5 text-muted">
         {pick.why}{" "}
-        <InfoTip term={pick.kind === "total" ? "livePace" : pick.kind === "prop" ? "livePicks" : "liveWinChance"} />
+        <InfoTip compact term={pick.kind === "total" ? "livePace" : pick.kind === "prop" ? "livePicks" : "liveWinChance"} />
       </p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {pick.provenance.map((item) => (
-          <ProvenanceBadge key={`${pick.id}-${item.kind}`} provenance={item} />
-        ))}
-      </div>
+      <div className="mt-2 text-[11px] leading-4 text-muted">LIVE · ESPN live scoreboard · MODEL · HoneyHive</div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {pick.odds != null && pick.selection ? <ParlayButton leg={liveLeg(pick)} /> : null}
+        {pick.odds != null && pick.selection ? <ParlayButton compact leg={liveLeg(pick)} /> : null}
         <Link href={`/games/${pick.league}/${pick.eventId}?live=1`} className="text-xs font-semibold text-gold">
           Open live game
         </Link>
@@ -119,7 +166,7 @@ export function LivePicksBoard({
             Auto-updating · Live
           </span>
           <span>{data?.updatedAt ? `Updated ${formatWhen(data.updatedAt)}` : "Waiting for live scores"}</span>
-          <TermLabel term="livePicks" />
+          <TermLabel term="livePicks" compact />
         </div>
         <button
           type="button"

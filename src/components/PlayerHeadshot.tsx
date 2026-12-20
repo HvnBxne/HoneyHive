@@ -46,6 +46,8 @@ export function PlayerHeadshot({
   );
 }
 
+export const PlayerAvatar = PlayerHeadshot;
+
 export function PlayerName({
   name,
   league,

@@ -1,4 +1,5 @@
 import { getLiveScoreboard } from "./espn";
+import { espnHeadshotUrl } from "./headshots";
 import { cached, fetchJson, normalizeName, nowIso } from "./http";
 import { LEAGUE_MAP, MARKET_STAT } from "./leagues";
 import { enrichGameLines } from "./lines";
@@ -9,9 +10,16 @@ import type { Game, LeagueId, LiveGameCard, LivePick, LivePicksPayload, PropRow,
 
 const LIVE_LEAGUES: LeagueId[] = ["nfl", "nba", "ncaaf", "mlb"];
 
+type LivePlayer = {
+  name: string;
+  id?: string;
+  headshot?: string;
+  stats: Record<string, number>;
+};
+
 type LiveSummary = {
   winProbHome: number | null;
-  players: { name: string; stats: Record<string, number> }[];
+  players: LivePlayer[];
 };
 
 function num(value: unknown): number | null {
@@ -75,12 +83,25 @@ async function loadLiveSummary(league: LeagueId, eventId: string): Promise<LiveS
       for (const group of (team.statistics as Record<string, unknown>[]) ?? []) {
         const keys = ((group.keys as string[]) ?? []).map(String);
         for (const athlete of (group.athletes as Record<string, unknown>[]) ?? []) {
-          const name = String((athlete.athlete as { displayName?: string } | undefined)?.displayName ?? "");
+          const person = athlete.athlete as
+            | { id?: string; displayName?: string; headshot?: { href?: string } | string }
+            | undefined;
+          const name = String(person?.displayName ?? "");
           if (!name) continue;
-          let row = players.find((player) => player.name === name);
+          const id = person?.id ? String(person.id) : undefined;
+          const href = typeof person?.headshot === "string" ? person.headshot : person?.headshot?.href;
+          let row = players.find((player) => player.name === name || (id && player.id === id));
           if (!row) {
-            row = { name, stats: {} };
+            row = {
+              name,
+              id,
+              headshot: href || espnHeadshotUrl(league, id),
+              stats: {},
+            };
             players.push(row);
+          } else {
+            if (!row.id && id) row.id = id;
+            if (!row.headshot) row.headshot = href || espnHeadshotUrl(league, id || row.id);
           }
           const values = (athlete.stats as unknown[]) ?? [];
           keys.forEach((key, index) => {
@@ -119,6 +140,10 @@ function basePick(game: Game, partial: Omit<LivePick, "league" | "eventId" | "ma
     matchup: `${game.away.abbr} @ ${game.home.abbr}`,
     homeAbbr: game.home.abbr,
     awayAbbr: game.away.abbr,
+    homeLogo: game.home.logo,
+    awayLogo: game.away.logo,
+    homeScore: game.home.score,
+    awayScore: game.away.score,
     liveScore: liveScoreText(game),
     liveClock: liveClockText(game),
     provenance: provenance(),
@@ -129,9 +154,12 @@ function totalPick(game: Game, projected: number, elapsed: number): LivePick | n
   const total = game.odds?.total;
   if (total == null) return null;
   if (elapsed < regulationMinutes(game.league) * 0.2) return null;
+  const current = scoreOf(game);
   const gap = projected - total;
   if (Math.abs(gap) < 3) return null;
   const side = gap > 0 ? "over" : "under";
+  if (side === "over" && current >= total) return null;
+  if (side === "under" && current > total) return null;
   const score = Math.min(92, 50 + Math.abs(gap) * 4 + (elapsed >= regulationMinutes(game.league) * 0.4 ? 8 : 0));
   const conviction = convictionFor(score);
   if (!conviction) return null;
@@ -213,15 +241,22 @@ function propPicks(game: Game, rows: PropRow[], players: LiveSummary["players"],
     if (!player) continue;
     const stat = propStat(row);
     const actual = player.stats[stat] ?? (stat === "totalRebounds" ? player.stats.rebounds : undefined);
-    const line = row.over.line ?? row.under.line;
+    const overLine = row.over.line;
+    const underLine = row.under.line;
+    const line = overLine ?? underLine;
     if (actual == null || line == null) continue;
     const expected = line * paceShare;
     const gap = actual - expected;
     if (Math.abs(gap) < Math.max(2, line * 0.18)) continue;
     const side = gap > 0 ? "over" : "under";
-    const score = Math.min(90, 50 + Math.abs(gap) * (line >= 20 ? 1.2 : 4));
+    const sideLine = side === "over" ? (overLine ?? line) : (underLine ?? line);
+    if (side === "over" && actual >= sideLine) continue;
+    if (side === "under" && actual > sideLine) continue;
+    const score = Math.min(90, 50 + Math.abs(gap) * (sideLine >= 20 ? 1.2 : 4));
     const conviction = convictionFor(score);
     if (!conviction) continue;
+    const playerId = player.id || row.espnPlayerId;
+    const headshot = player.headshot || row.headshot || espnHeadshotUrl(game.league, playerId);
     picks.push(
       basePick(game, {
         id: `live:${game.id}:prop:${normalizeName(row.playerName)}:${stat}:${side}`,
@@ -229,12 +264,15 @@ function propPicks(game: Game, rows: PropRow[], players: LiveSummary["players"],
         conviction,
         score,
         title: `Live Player Momentum Prop · ${row.playerName}`,
-        why: `${row.playerName} has ${actual} ${row.market} so far, ${gap > 0 ? "ahead of" : "behind"} the pace needed for ${line}. Live ${side === "over" ? "Over" : "Under"} lean.`,
-        selection: `Live ${row.playerName} ${side === "over" ? "Over" : "Under"} ${line}`,
+        why: `${row.playerName} has ${actual} ${row.market} so far, ${gap > 0 ? "ahead of" : "behind"} the pace needed for ${sideLine}. Live ${side === "over" ? "Over" : "Under"} lean.`,
+        selection: `Live ${row.playerName} ${side === "over" ? "Over" : "Under"} ${sideLine}`,
         side,
-        line,
+        line: sideLine,
         odds: side === "over" ? row.over.odds : row.under.odds,
         playerName: row.playerName,
+        playerId,
+        espnPlayerId: playerId,
+        headshot,
         statType: stat,
       }),
     );

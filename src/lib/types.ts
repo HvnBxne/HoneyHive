@@ -86,10 +86,15 @@ export type LivePick = {
   odds?: number | null;
   playerName?: string;
   playerId?: string;
+  espnPlayerId?: string;
   headshot?: string;
   statType?: string;
   homeAbbr: string;
   awayAbbr: string;
+  homeLogo?: string;
+  awayLogo?: string;
+  homeScore?: string;
+  awayScore?: string;
   liveScore: string;
   liveClock: string;
   provenance: Provenance[];
