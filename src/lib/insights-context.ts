@@ -11,6 +11,7 @@ import { getTeamSeasonResults, mapPool, type TeamResult } from "./team-results";
 import type { PreferredBookId } from "./sportsbooks";
 import type { Game, LeagueId, PropRow } from "./types";
 import type { InjuryFlag } from "./model/injuries";
+import { openSlate } from "./upcoming-slate";
 
 export type InsightsLeagueContext = {
   league: LeagueId;
@@ -60,13 +61,13 @@ export async function buildInsightsLeagueContext(league: LeagueId, bookId: Prefe
   }
   if (!games.length) games = saved?.games ?? [];
   games = await applyPreferredBookToGames(league, games, bookId);
-  const slate = games
-    .filter((game) => game.statusState === "pre" || game.statusState === "in" || game.statusState === "post")
+  const open = openSlate(games);
+  const slate = (open.length ? open : games)
     .sort((a, b) => {
       const rank = (game: Game) => (game.statusState === "in" ? 0 : game.statusState === "pre" ? 1 : 2);
       return rank(a) - rank(b) || new Date(a.startUtc).getTime() - new Date(b.startUtc).getTime();
     })
-    .slice(0, 12);
+    .slice(0, 16);
 
   const [props, injuries, rosterInjuries, statyx] = await Promise.all([
     propsForLeague(league, saved?.props ?? []).catch(() => saved?.props ?? []),

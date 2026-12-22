@@ -39,6 +39,7 @@ export async function getLeagueInjuries(league: LeagueId): Promise<InjuryFlag[]>
     const data = await fetchJson<{
       injuries?: {
         displayName?: string;
+        abbreviation?: string;
         injuries?: {
           status?: string;
           athlete?: {
@@ -59,7 +60,7 @@ export async function getLeagueInjuries(league: LeagueId): Promise<InjuryFlag[]>
           name,
           status: String(item.status ?? ""),
           team: item.athlete?.team?.displayName ?? team.displayName,
-          teamAbbr: item.athlete?.team?.abbreviation,
+          teamAbbr: item.athlete?.team?.abbreviation ?? team.abbreviation,
           position: item.athlete?.position?.abbreviation,
           playerId: item.athlete?.id ? String(item.athlete.id) : undefined,
         });

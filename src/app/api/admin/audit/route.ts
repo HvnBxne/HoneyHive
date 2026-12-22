@@ -1,0 +1,29 @@
+import { jsonPrivate } from "@/lib/api-response";
+import { resolveAdminSession } from "@/lib/admin-auth";
+import { isLeagueId } from "@/lib/leagues";
+import { listProjectionSnapshots, readProjectionSnapshot } from "@/lib/projection-snapshots";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET(request: Request) {
+  const admin = await resolveAdminSession(request);
+  if (!admin.session) return jsonPrivate({ error: "Sign in as the owner to view projection snapshots." }, 401);
+  if (!admin.isAdmin) return jsonPrivate({ error: "This account cannot open the owner panel." }, 403);
+  const url = new URL(request.url);
+  const league = url.searchParams.get("league") ?? "nfl";
+  const date = url.searchParams.get("date") ?? "";
+  const gameId = url.searchParams.get("gameId") ?? "";
+  if (!isLeagueId(league) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return jsonPrivate({ error: "Use league and date=YYYY-MM-DD to read private snapshots." }, 400);
+  }
+  try {
+    if (gameId) {
+      const snapshot = await readProjectionSnapshot(league, date, gameId);
+      return jsonPrivate({ league, date, snapshots: snapshot ? [snapshot] : [] });
+    }
+    return jsonPrivate({ league, date, snapshots: await listProjectionSnapshots(league, date) });
+  } catch (err) {
+    return jsonPrivate({ error: err instanceof Error ? err.message : "Could not load projection snapshots." }, 502);
+  }
+}

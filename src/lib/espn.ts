@@ -9,6 +9,7 @@ import {
 } from "./http";
 import { normalizeTeamAbbr } from "./hit-rates";
 import { unavailableStatus, type InjuryFlag } from "./model/injuries";
+import { boardNeedsAdvance, etDateStamp, gameIsOpen } from "./upcoming-slate";
 import type {
   Game,
   GameLogEntry,
@@ -152,7 +153,7 @@ function mapEvent(league: LeagueId, event: Record<string, unknown>): Game | null
   };
 }
 
-function scoreboardUrl(league: LeagueId, dates?: string) {
+function scoreboardUrl(league: LeagueId, dates?: string, week?: number) {
   const meta = LEAGUE_MAP[league];
   const params = new URLSearchParams();
   if (meta.scoreboardQuery) {
@@ -162,17 +163,18 @@ function scoreboardUrl(league: LeagueId, dates?: string) {
     }
   }
   if (dates) params.set("dates", dates);
+  if (week != null) params.set("week", String(week));
   const qs = params.toString();
   return `https://site.api.espn.com/apis/site/v2/sports/${meta.espnSport}/${meta.espnLeague}/scoreboard${qs ? `?${qs}` : ""}`;
 }
 
-async function loadScoreboard(league: LeagueId, dates?: string) {
+async function loadScoreboard(league: LeagueId, dates?: string, week?: number) {
   const data = await fetchJson<{
     events?: Record<string, unknown>[];
     season?: { year?: number; type?: number };
     week?: { number?: number };
     leagues?: { season?: { displayName?: string; type?: { name?: string } } }[];
-  }>(scoreboardUrl(league, dates));
+  }>(scoreboardUrl(league, dates, week));
   const games = (data.events ?? []).map((e) => mapEvent(league, e)).filter(Boolean) as Game[];
   const seasonType = data.leagues?.[0]?.season?.type?.name ?? "";
   const farFuture =
@@ -193,15 +195,45 @@ export async function getLiveScoreboard(league: LeagueId) {
   return cached(`espn:livescoreboard:${league}`, 15_000, () => loadScoreboard(league));
 }
 
-export async function getScoreboard(league: LeagueId, dates?: string): Promise<{
+export async function getScoreboard(league: LeagueId, dates?: string, week?: number): Promise<{
   games: Game[];
   seasonLabel?: string;
   week?: number;
   offseason: boolean;
   fetchedAt: string;
 }> {
-  const key = `espn:scoreboard:${league}:${dates ?? "current"}`;
-  return cached(key, ESPN_TTL, () => loadScoreboard(league, dates));
+  const key = `espn:scoreboard:${league}:${dates ?? "current"}:${week ?? "now"}`;
+  return cached(key, ESPN_TTL, () => loadScoreboard(league, dates, week));
+}
+
+export async function getUpcomingScoreboard(league: LeagueId) {
+  return cached(`espn:upcoming:${league}`, ESPN_TTL, async () => {
+    const current = await loadScoreboard(league);
+    if (league === "mlb" || !boardNeedsAdvance(current.games)) return current;
+    if (league === "nfl" && current.week != null && current.week < 18) {
+      try {
+        const next = await loadScoreboard(league, undefined, current.week + 1);
+        if (next.games.some(gameIsOpen)) return next;
+      } catch {
+        // Fall through to the date-based upcoming slate.
+      }
+    }
+    const games: Game[] = [];
+    const seen = new Set<string>();
+    const days = 7;
+    const boards = await Promise.all(
+      Array.from({ length: days }, (_, offset) => loadScoreboard(league, etDateStamp(offset)).catch(() => null)),
+    );
+    for (const board of boards) {
+      for (const game of board?.games ?? []) {
+        if (seen.has(game.id) || !gameIsOpen(game)) continue;
+        seen.add(game.id);
+        games.push(game);
+      }
+    }
+    games.sort((a, b) => new Date(a.startUtc).getTime() - new Date(b.startUtc).getTime());
+    return games.length ? { ...current, games, week: current.week } : current;
+  });
 }
 
 export async function getMlbResearchSlate() {

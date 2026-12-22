@@ -253,17 +253,40 @@ export function offerQuoteFromRow(row: PropRow, side: Side, games?: Pick<Game, "
 }
 
 export function pairedOtherOdds(row: PropRow, side: Side, index?: QuoteIndex, games?: Pick<Game, "id" | "away" | "home">[]) {
-  const offer = offerQuoteFromRow(row, side, games);
-  if (!offer) return null;
-  const quotes = index?.quotes ?? quotesFromRow(row, games);
-  return oppositeQuote(quotes, offer)?.odds ?? null;
+  return pairedQuote(row, side, index, games)?.odds ?? null;
+}
+
+function sameBook(left: string, right: string) {
+  return (canonicalSportsbookId(left) || left) === (canonicalSportsbookId(right) || right);
+}
+
+function oppositeSideQuote(quotes: PropQuote[], offer: PropQuote) {
+  const matches = quotes.filter(
+    (quote) =>
+      quote.league === offer.league &&
+      quote.eventId === offer.eventId &&
+      quote.playerId === offer.playerId &&
+      quote.market === offer.market &&
+      quote.period === offer.period &&
+      quote.settlementRules === offer.settlementRules &&
+      quote.side !== offer.side &&
+      finiteOdds(quote.odds),
+  );
+  matches.sort(
+    (a, b) =>
+      Number(sameBook(b.sportsbook, offer.sportsbook)) - Number(sameBook(a.sportsbook, offer.sportsbook)) ||
+      (Date.parse(b.capturedAt) || 0) - (Date.parse(a.capturedAt) || 0) ||
+      sourceRank(a.provider) - sourceRank(b.provider) ||
+      (a.sourceId ?? "").localeCompare(b.sourceId ?? ""),
+  );
+  return matches[0] ?? null;
 }
 
 export function pairedQuote(row: PropRow, side: Side, index?: QuoteIndex, games?: Pick<Game, "id" | "away" | "home">[]) {
   const offer = offerQuoteFromRow(row, side, games);
   if (!offer) return null;
   const quotes = index?.quotes ?? quotesFromRow(row, games);
-  return oppositeQuote(quotes, offer);
+  return oppositeQuote(quotes, offer) ?? oppositeSideQuote(quotes, offer);
 }
 
 export function evaluateQuotedSide(modelPct: number, sideOdds: number | null | undefined, otherOdds: number | null | undefined, cap = 0.08): MarketAnchor {

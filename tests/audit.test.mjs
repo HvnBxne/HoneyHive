@@ -17,6 +17,10 @@ import { filterAvailablePropRows, injuryBlocksPick, injuryForPlayer } from "../s
 import { scorePropModel } from "../src/lib/model/evaluate.ts";
 import { rankInsightPicks } from "../src/lib/insight-ranks.ts";
 import { allocateOffensiveSnaps, statyxUsageFactor } from "../src/lib/statyx.ts";
+import { boardNeedsAdvance, openSlate } from "../src/lib/upcoming-slate.ts";
+import { coachingHomeBump, propShift, splitPropLean } from "../src/lib/breakdown-model.ts";
+import { gradeProp } from "../src/lib/grade.ts";
+import { projectionSnapshotKey, readProjectionSnapshot, saveProjectionSnapshot, shouldSavePregameSnapshot } from "../src/lib/projection-snapshots.ts";
 
 function row(eventId, date, teamScore, oppScore, oppId, oppAbbr) {
   return { eventId, date, teamScore, oppScore, home: false, neutral: false, oppId, oppAbbr };
@@ -256,7 +260,14 @@ test("pushes, zeroes, negatives, aliases, and unequal lines", () => {
     { line: 29.5, odds: -113, book: "DraftKings" },
     { line: 31.5, odds: -115, book: "DraftKings" },
   );
-  assert.equal(pairedOtherOdds(unequal, "over"), null);
+  assert.equal(pairedOtherOdds(unequal, "over"), -115);
+  assert.equal(oppositeQuote(quotesFromRow(unequal), quotesFromRow(unequal).find((quote) => quote.side === "over")), null);
+  const splitBooks = propRow(
+    { line: 29.5, odds: -113, book: "DraftKings" },
+    { line: 31.5, odds: -108, book: "FanDuel" },
+  );
+  assert.equal(pairedOtherOdds(splitBooks, "over"), -108);
+  assert.equal(pairedOtherOdds(splitBooks, "under"), -113);
 
   const bothPush = windowHits([10, 20, 30], 20, "under", 10);
   assert.equal(bothPush.hits, 1);
@@ -430,11 +441,10 @@ test("raw-row quote pairing stays independent of sportsbook filters", () => {
 
   const noUnder = snapshotModel([over, mgm], "all", 88.8);
   const noUnderDk = snapshotModel([over, mgm], "draftkings", 88.8);
-  assert.equal(noUnder.other, null);
-  assert.equal(noUnder.anchored.probability, 59);
-  assert.equal(noUnder.anchored.reference, "single_price_estimate");
-  assert.equal(noUnderDk.anchored.probability, 59);
-  assert.equal(noUnderDk.anchored.reference, "single_price_estimate");
+  assert.equal(noUnder.other, -115);
+  assert.equal(noUnder.anchored.reference, "paired");
+  assert.equal(noUnderDk.other, -115);
+  assert.equal(noUnderDk.anchored.reference, "paired");
 
   const likely = evaluateQuotedSide(67.6, -113, -113, 0.08);
   assert.equal(likely.probability, 58);
@@ -445,9 +455,13 @@ test("raw-row quote pairing stays independent of sportsbook filters", () => {
   const otherBook = rawOffer("other-book", empty, { line: 29.5, odds: -111, book: "FanDuel" });
   const otherLine = rawOffer("other-line", empty, { line: 30.5, odds: -111, book: "DraftKings" });
   const stale = rawOffer("stale", empty, { line: 29.5, odds: -111, book: "DraftKings" }, { fetchedAt: "2026-12-18T12:00:00Z" });
-  for (const bad of [otherEvent, otherPlayer, otherBook, otherLine, stale]) {
+  for (const bad of [otherEvent, otherPlayer, stale]) {
     assert.equal(snapshotModel([over, bad], "all", 88.8).other, null);
   }
+  assert.equal(snapshotModel([over, otherBook], "all", 88.8).other, -111);
+  assert.equal(snapshotModel([over, otherLine], "all", 88.8).other, -111);
+  assert.equal(snapshotModel([over, otherBook], "all", 88.8).anchored.reference, "paired");
+  assert.equal(snapshotModel([over, otherLine], "all", 88.8).anchored.reference, "paired");
 });
 
 test("Ask HoneyHive parsing, routing, and merge guards", () => {
@@ -913,4 +927,126 @@ test("Out and IR snaps redistribute by season and depth-chart share", () => {
   const allgeierFactor = statyxUsageFactor(slate, "Tyler Allgeier", "rushing-yards", injuries, "ARI");
   const knightFactor = statyxUsageFactor(slate, "Bam Knight", "rushing-yards", injuries, "ARI");
   assert.ok(allgeierFactor != null && knightFactor != null && allgeierFactor > knightFactor);
+});
+
+test("upcoming slate advances when the current board is finished", () => {
+  const finished = [
+    { id: "1", statusState: "post", completed: true, startUtc: "2026-12-21T18:00:00Z" },
+    { id: "2", statusState: "post", completed: true, startUtc: "2026-12-22T01:15:00Z" },
+  ];
+  const upcoming = [
+    { id: "3", statusState: "pre", completed: false, startUtc: "2026-12-25T18:00:00Z" },
+    { id: "4", statusState: "in", completed: false, startUtc: "2026-12-24T01:15:00Z" },
+  ];
+  assert.equal(boardNeedsAdvance(finished), true);
+  assert.equal(boardNeedsAdvance(upcoming), false);
+  assert.deepEqual(openSlate([...finished, ...upcoming]).map((game) => game.id), ["4", "3"]);
+});
+
+test("prop shifts drop the over bump and stay close to the posted line", () => {
+  const shift = propShift(
+    { marketKey: "points" },
+    { games: 10, passRate: 0.62, pace: 110, fourthDowns: null, takeaways: null, giveaways: null, pointsFor: 118, pointsAgainst: 112, threeRate: null, era: null, sacksTaken: null },
+    { games: 10, passRate: 0.5, pace: 98, fourthDowns: null, takeaways: null, giveaways: null, pointsFor: 110, pointsAgainst: 120, threeRate: null, era: null, sacksTaken: null },
+    { pace: 100, passRate: 0.56, pointsAgainst: 112 },
+  );
+  assert.ok(Math.abs(shift) <= 0.06);
+  assert.ok(shift < 0.05);
+});
+
+test("split-line unders use the under line and stay market-anchored", () => {
+  const lean = splitPropLean(52.8, 54.5, 52.5);
+  assert.equal(lean.side, null);
+  const under = splitPropLean(51.9, 54.5, 52.5);
+  assert.deepEqual(under, { side: "under", line: 52.5 });
+  assert.equal(gradeProp(52, 52.5, "under"), "win");
+  assert.equal(gradeProp(52, 54.5, "under"), "win");
+  assert.equal(gradeProp(53, 52.5, "under"), "loss");
+
+  const games = Array.from({ length: 6 }, (_, index) => ({
+    eventId: `g${index}`,
+    date: `2026-12-${String(index + 1).padStart(2, "0")}`,
+    opponent: "Bears",
+    opponentAbbr: "CHI",
+    atVs: "vs",
+    home: true,
+    stats: { rushingYards: index < 3 ? 53.5 : 48 },
+  }));
+  const row = propRow(
+    { line: 54.5, odds: -110, book: "DraftKings" },
+    { line: 52.5, odds: -115, book: "DraftKings" },
+    { marketKey: "rushing-yards", market: "rushing yards" },
+  );
+  const sides = evaluateRowSides(row, {
+    league: "nfl",
+    games,
+    stat: "rushingYards",
+    marketKey: "rushing-yards",
+    playerName: "Split Back",
+    game: {
+      id: "split",
+      league: "nfl",
+      name: "NYJ @ ARI",
+      shortName: "NYJ @ ARI",
+      startUtc: "2026-12-27T18:00:00Z",
+      status: "Scheduled",
+      statusState: "pre",
+      statusDetail: "Scheduled",
+      completed: false,
+      home: { id: "22", abbr: "ARI", name: "Cardinals", shortName: "Cardinals" },
+      away: { id: "20", abbr: "NYJ", name: "Jets", shortName: "Jets" },
+      provenance: { kind: "LIVE", source: "test" },
+    },
+    injuries: [],
+    opponentAllowed: 110,
+    leagueAvgAllowed: 110,
+    memoKey: "split-line",
+  });
+  assert.equal(sides.under?.hitRates.season.hits, 3);
+  assert.equal(sides.over?.hitRates.season.hits, 0);
+  assert.equal(sides.under?.pairedOdds, -110);
+  assert.equal(sides.under?.marketReference, "paired");
+});
+
+test("neutral sites drop the home-field bump", () => {
+  assert.equal(coachingHomeBump({ league: "ncaaf", neutral: true }, false), 0);
+  assert.ok(coachingHomeBump({ league: "ncaaf", neutral: false }, false) > 0);
+  assert.equal(coachingHomeBump({ league: "nfl", neutral: true }, true), 0);
+});
+
+test("pregame snapshots stay private and keyed by league date and game", async () => {
+  assert.equal(projectionSnapshotKey("nfl", "2026-12-25", "401"), "hh:proj:nfl:2026-12-25:401");
+  assert.equal(shouldSavePregameSnapshot("pre", false, "2026-12-25T18:00:00Z", Date.parse("2026-12-22T14:00:00Z")), true);
+  assert.equal(shouldSavePregameSnapshot("in", false, "2026-12-25T18:00:00Z", Date.parse("2026-12-25T18:10:00Z")), false);
+  await saveProjectionSnapshot({
+    league: "nfl",
+    date: "2026-12-25",
+    gameId: "401",
+    startUtc: "2026-12-25T18:00:00Z",
+    savedAt: "2026-12-22T14:00:00Z",
+    projection: { awayScore: 23.5, homeScore: 20.5, total: 44, spreadHome: -3 },
+    props: [{ playerName: "Active Back", marketKey: "rushing-yards", line: 54.5, projection: 56.1, hitChance: 52.4, lean: "over" }],
+  });
+  const saved = await readProjectionSnapshot("nfl", "2026-12-25", "401");
+  assert.equal(saved?.projection.total, 44);
+  assert.equal(saved?.props[0]?.playerName, "Active Back");
+});
+
+test("NBA Out and Doubtful players stay off props across leagues", () => {
+  const injuries = [
+    { name: "Jalen Johnson", status: "Out", teamAbbr: "ATL", position: "F" },
+    { name: "Questionable Guard", status: "Day-To-Day", teamAbbr: "ATL", position: "G" },
+    { name: "Doubtful Wing", status: "Doubtful", teamAbbr: "BOS", position: "G" },
+    { name: "Inactive Center", status: "Inactive", teamAbbr: "NY", position: "C" },
+  ];
+  const rows = filterAvailablePropRows(
+    [
+      { playerName: "Jalen Johnson", teamHint: "ATL", marketKey: "points" },
+      { playerName: "Questionable Guard", teamHint: "ATL", marketKey: "points" },
+      { playerName: "Doubtful Wing", teamHint: "BOS", marketKey: "points" },
+      { playerName: "Inactive Center", teamHint: "NY", marketKey: "rebounds" },
+    ],
+    injuries,
+  );
+  assert.deepEqual(rows.map((row) => row.playerName), ["Questionable Guard"]);
 });

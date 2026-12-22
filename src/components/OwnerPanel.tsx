@@ -120,6 +120,10 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
   const [directory, setDirectory] = useState<AdminDirectory | null>(null);
   const [traffic, setTraffic] = useState<TrafficSummary | null>(null);
   const [loading, setLoading] = useState(false);
+  const [auditLeague, setAuditLeague] = useState("nfl");
+  const [auditDate, setAuditDate] = useState("");
+  const [auditRows, setAuditRows] = useState<Array<{ gameId: string; startUtc: string; projection: { awayScore: number | null; homeScore: number | null; total: number | null }; props: unknown[] }>>([]);
+  const [auditError, setAuditError] = useState("");
 
   const loadPanel = useCallback(async () => {
     setLoading(true);
@@ -392,6 +396,50 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
           </tbody>
         </table>
         {!loading && users.length === 0 && <p className="px-3 py-3 text-sm text-muted">No accounts match that search.</p>}
+      </div>
+
+      <div className="space-y-2">
+        <h2 className="font-[family-name:var(--font-space)] text-xl font-semibold">Private Projection Snapshots</h2>
+        <p className="text-sm text-muted">Owner-only pre-game model numbers for later audits. These are not shown on the public site.</p>
+        <div className="flex flex-wrap gap-2">
+          <select value={auditLeague} onChange={(event) => setAuditLeague(event.target.value)} className="rounded-xl bg-surface-2 px-3 py-2 text-sm">
+            <option value="nfl">NFL</option>
+            <option value="nba">NBA</option>
+            <option value="ncaaf">NCAAF</option>
+            <option value="mlb">MLB</option>
+          </select>
+          <input type="date" value={auditDate} onChange={(event) => setAuditDate(event.target.value)} className="rounded-xl bg-surface-2 px-3 py-2 text-sm" />
+          <button
+            type="button"
+            className="rounded-full bg-surface-2 px-3 py-1.5 text-sm"
+            onClick={() => {
+              if (!auditDate) {
+                setAuditError("Pick a date to load snapshots.");
+                return;
+              }
+              setAuditError("");
+              void fetch(`/api/admin/audit?league=${auditLeague}&date=${auditDate}`, { cache: "no-store", credentials: "include" })
+                .then(async (res) => {
+                  const data = (await res.json()) as { snapshots?: typeof auditRows; error?: string };
+                  if (!res.ok) throw new Error(data.error || "Could not load snapshots.");
+                  setAuditRows(data.snapshots ?? []);
+                })
+                .catch((err) => setAuditError(err instanceof Error ? err.message : "Could not load snapshots."));
+            }}
+          >
+            Load snapshots
+          </button>
+        </div>
+        {auditError ? <p className="text-sm text-miss">{auditError}</p> : null}
+        {auditRows.map((row) => (
+          <article key={row.gameId} className="rounded-2xl border border-white/5 bg-surface p-3 text-sm">
+            <p className="font-semibold">{row.gameId}</p>
+            <p className="text-xs text-muted">{row.startUtc}</p>
+            <p className="mt-1 text-xs">
+              Away {row.projection.awayScore ?? "—"} · Home {row.projection.homeScore ?? "—"} · Total {row.projection.total ?? "—"} · {row.props.length} props
+            </p>
+          </article>
+        ))}
       </div>
     </div>
   );

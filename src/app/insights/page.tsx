@@ -86,7 +86,7 @@ export default function InsightsPage() {
       <div>
         <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Picks & Insights</h1>
         <p className="mt-1 text-sm text-muted">
-          Plain-English research cards from live lines, public betting splits, projections, and player hit rates. No wagering.
+          Plain-English research cards for this week&apos;s upcoming games, using live lines, public betting splits, projections, and player hit rates. No wagering.
         </p>
         <p className="mt-2 text-xs text-muted">
           <TermLabel term="bigMoney" compact /> · <TermLabel term="lineAgainstCrowd" compact /> · <TermLabel term="hitRate" compact />

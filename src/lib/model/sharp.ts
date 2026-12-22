@@ -74,7 +74,7 @@ const NFL_KEYS: Record<number, number> = { 3: 1.6, 7: 1.35, 6: 1.15, 10: 1.15, 4
 const NCAAF_KEYS: Record<number, number> = { 3: 1.35, 7: 1.25, 10: 1.1, 14: 1.1 };
 
 function unavailable(status: string) {
-  return /out|doubtful|injured reserve|suspension/i.test(status);
+  return /\b(out|ir|injured reserve|pup|nfi|suspended|suspension|inactive|doubtful)\b/i.test(status) || /^(ir|pup|nfi)$/i.test(status.trim());
 }
 
 function isAltitude(abbr: string) {

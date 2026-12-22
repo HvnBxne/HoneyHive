@@ -17,6 +17,8 @@ import { filterAvailablePropRows, getLeagueInjuries, teamInjuryFlags, type Injur
 import { noVigPair } from "./odds";
 import { pairedOtherOdds } from "./prop-quotes";
 import { findGameFromMatchup } from "./pick-legs";
+import { saveProjectionSnapshot, shouldSavePregameSnapshot, snapshotDateForGame } from "./projection-snapshots";
+import { coachingHomeBump, propShift, splitPropLean } from "./breakdown-model";
 import { inferPositionFromMarket } from "./player-stats";
 import { getProps } from "./props";
 import {
@@ -243,13 +245,6 @@ function sameGroup(a?: Standing, b?: Standing) {
   return Boolean(a?.group && b?.group && a.group === b.group);
 }
 
-function homeEdge(league: LeagueId) {
-  if (league === "nba") return 2.2;
-  if (league === "mlb") return 0.12;
-  if (league === "ncaaf") return 2.4;
-  return 1.4;
-}
-
 function winScale(league: LeagueId) {
   if (league === "nba") return 7.5;
   if (league === "mlb") return 1.15;
@@ -304,10 +299,7 @@ function dnaShift(league: LeagueId, offense: TeamShape | undefined, defense: Tea
   if (league === "mlb" && defense?.era != null && avgs.era) {
     own += clamp((avgs.era - defense.era) * 0.35, -0.6, 0.6);
   }
-  const oppAllowed = oppDefense?.pointsAgainst;
-  if (oppAllowed != null && avgs.pointsAgainst) {
-    own += clamp((oppAllowed - avgs.pointsAgainst) * 0.12, -1.5, 1.5);
-  }
+  void oppDefense;
   void oppOffense;
   return { own: clamp(own, -2.5, 2.5), total: clamp(total, -3, 3), notes };
 }
@@ -408,7 +400,7 @@ function projectGame(game: Game, awayStanding: Standing | undefined, homeStandin
       fallback: "unavailable",
     };
   }
-  home += homeEdge(game.league) * (market ? 0.15 : 1);
+  home += coachingHomeBump(game, Boolean(market));
   const awayDna = dnaShift(game.league, awayShape, awayShape, homeShape, homeShape, avgs);
   const homeDna = dnaShift(game.league, homeShape, homeShape, awayShape, awayShape, avgs);
   away = Math.max(0, away + awayDna.own - homeDna.own * 0.35 + (awayDna.total + homeDna.total) / 4);
@@ -437,24 +429,6 @@ function projectGame(game: Game, awayStanding: Standing | undefined, homeStandin
     seasonalWeight: market && hasSeason ? 0.38 : market ? 0 : hasSeason ? 1 : 0,
     fallback: market && hasSeason ? null : market ? "seasonal_unavailable" : hasSeason ? "market_unavailable" : "unavailable",
   };
-}
-
-function propShift(row: PropRow, team: TeamShape | undefined, opponent: TeamShape | undefined, avgs: { pace: number | null; passRate: number | null; pointsAgainst: number | null }) {
-  let shift = 0;
-  if (team?.pace != null && avgs.pace) shift += clamp((team.pace - avgs.pace) / avgs.pace, -0.08, 0.08);
-  if (row.marketKey === "passing-yards" || row.marketKey === "passing-tds" || row.marketKey === "receiving-yards" || row.marketKey === "receptions") {
-    if (team?.passRate != null && avgs.passRate) shift += clamp((team.passRate - avgs.passRate) * 0.8, -0.08, 0.08);
-  }
-  if (row.marketKey === "rushing-yards" && team?.passRate != null && avgs.passRate) {
-    shift += clamp((avgs.passRate - team.passRate) * 0.8, -0.08, 0.08);
-  }
-  if (opponent?.pointsAgainst != null && avgs.pointsAgainst) {
-    shift += clamp((opponent.pointsAgainst - avgs.pointsAgainst) / Math.max(avgs.pointsAgainst, 1) * 0.25, -0.06, 0.06);
-  }
-  if (row.marketKey === "points" || row.marketKey === "hits" || row.marketKey === "rbis") {
-    if (team?.pointsFor != null && opponent?.pointsAgainst != null) shift += 0.01;
-  }
-  return clamp(shift, -0.12, 0.12);
 }
 
 function hitChance(projection: number, line: number, side: "over" | "under") {
@@ -523,8 +497,8 @@ function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>,
   const picked: BreakdownProp[] = [];
   for (const row of selectPropRows(matched)) {
     const anytime = anytimeProp(row);
-    const line = anytime ? (row.over.line ?? 0.5) : (row.over.line ?? row.under.line);
-    if (line == null) continue;
+    const postedLine = anytime ? (row.over.line ?? 0.5) : (row.over.line ?? row.under.line);
+    if (postedLine == null) continue;
     const teamHint = row.teamHint;
     const teamShape = (teamHint && (shapes.get(teamHint) || shapes.get(teamHint.toUpperCase()))) || undefined;
     const homeShape = shapes.get(game.home.id) ?? shapes.get(game.home.abbr);
@@ -548,15 +522,16 @@ function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>,
       const opponentAbbr = teamHint === game.home.abbr ? game.away.abbr : teamHint === game.away.abbr ? game.home.abbr : "";
       const allowed = opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, row.position, row.marketKey) : null;
       const leagueAllowed = statyxLeagueAllowed(statyx, row.marketKey, row.position);
-      if (allowed != null && leagueAllowed) shift += Math.max(-0.06, Math.min(0.06, ((allowed - leagueAllowed) / leagueAllowed) * 0.2));
+      if (allowed != null && leagueAllowed) shift += Math.max(-0.025, Math.min(0.025, ((allowed - leagueAllowed) / leagueAllowed) * 0.08));
       const usage = statyxUsageFactor(statyx, row.playerName, row.marketKey, injuries, teamHint);
       if (usage != null) shift += usage - 1;
-      shift = clamp(shift, -0.12, 0.12);
+      shift = clamp(shift, -0.06, 0.06);
     }
     const logo = teamHint === game.away.abbr ? game.away.logo : teamHint === game.home.abbr ? game.home.logo : undefined;
     let projection: number | null;
     let lean: "over" | "under" | null;
     let chance: number | null;
+    let line = postedLine;
     if (anytime) {
       const odds = row.over.odds;
       if (odds == null || !Number.isFinite(odds) || odds === 0) continue;
@@ -565,14 +540,16 @@ function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>,
       lean = "over";
       chance = Math.round(fair * 1000) / 10;
     } else {
-      projection = round1(line * (1 + shift));
-      lean = projection === line ? null : projection > line ? "over" : "under";
+      projection = round1(postedLine * (1 + shift));
+      const chosen = splitPropLean(projection, row.over.line, row.under.line);
+      lean = chosen.side;
+      line = chosen.line ?? postedLine;
       const side = lean ?? "over";
       const heuristic = lean ? hitChance(projection, line, lean) : 50;
       chance = anchoredHitChance(
         heuristic,
         side === "over" ? row.over.odds : row.under.odds,
-        pairedOtherOdds(row, side),
+        pairedOtherOdds(row, side) ?? (side === "over" ? row.under.odds : row.over.odds),
       );
     }
     const indexed = players[normalizeName(row.playerName)];
@@ -815,7 +792,7 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
   const leagueAvg = insights.leagueAvg;
   const dataCutoff = insights.dataCutoff;
   const games = eventId ? slate.filter((game) => game.id === eventId) : slate;
-  return games.map((game) => {
+  const built = games.map((game) => {
     const awayStanding = findStanding(standings, game.away);
     const homeStanding = findStanding(standings, game.home);
     const awayShape = withStanding(shapes.get(game.away.id) ?? shapes.get(game.away.abbr), awayStanding);
@@ -915,6 +892,34 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
       },
     } satisfies GameBreakdown;
   });
+  await Promise.all(
+    built.map(async (item, index) => {
+      const game = games[index];
+      if (!game || !shouldSavePregameSnapshot(game.statusState, game.completed, game.startUtc)) return;
+      await saveProjectionSnapshot({
+        league,
+        date: snapshotDateForGame(game.startUtc),
+        gameId: game.id,
+        startUtc: game.startUtc,
+        savedAt: nowIso(),
+        projection: {
+          awayScore: item.projection.awayScore,
+          homeScore: item.projection.homeScore,
+          total: item.projection.total,
+          spreadHome: item.projection.spreadHome,
+        },
+        props: item.props.map((prop) => ({
+          playerName: prop.playerName,
+          marketKey: prop.marketKey,
+          line: prop.line,
+          projection: prop.projection,
+          hitChance: prop.hitChance,
+          lean: prop.lean,
+        })),
+      }).catch(() => null);
+    }),
+  );
+  return built;
 }
 
 export async function getBreakdowns(input: { league?: LeagueId | "all"; eventId?: string; book?: PreferredBookId }) {

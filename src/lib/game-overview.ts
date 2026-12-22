@@ -5,6 +5,7 @@ import { statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor, type Sta
 import { noVigPair } from "./odds";
 import { filterAvailablePropRows } from "./model/injuries";
 import { findGameFromMatchup } from "./pick-legs";
+import { readProjectionSnapshot, saveProjectionSnapshot, shouldSavePregameSnapshot, snapshotDateForGame } from "./projection-snapshots";
 import { looksLikeAltPropLine, shortPropMarket, signedLine } from "./pick-label";
 import { attachIndexQuotes, buildQuoteIndex, compactDigest, PROP_MODEL_VERSION } from "./prop-quotes";
 import { evaluateRowSides, resolvePropStat } from "./prop-evaluation";
@@ -13,7 +14,6 @@ import { deriveSignals, getSplits, matchSplitToGame } from "./splits";
 import { filterPropForBook, type PreferredBookId } from "./sportsbooks";
 import { mapPool, type TeamResult } from "./team-results";
 import {
-  buildTrackRecord,
   clearProfileMemo,
   factorWhy,
   getLeagueInjuries,
@@ -674,6 +674,36 @@ async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Pro
       },
     });
     leftovers.push(...ranked.slice(4));
+    if (shouldSavePregameSnapshot(game.statusState, game.completed, game.startUtc)) {
+      const date = snapshotDateForGame(game.startUtc);
+      const existing = await readProjectionSnapshot(game.league, date, game.id).catch(() => null);
+      const projection = cards[cards.length - 1]?.projection;
+      await saveProjectionSnapshot({
+        league: game.league,
+        date,
+        gameId: game.id,
+        startUtc: game.startUtc,
+        savedAt: nowIso(),
+        projection: {
+          awayScore: existing?.projection.awayScore ?? projection?.displayAway ?? projection?.awayMean ?? null,
+          homeScore: existing?.projection.homeScore ?? projection?.displayHome ?? projection?.homeMean ?? null,
+          total: existing?.projection.total ?? projection?.totalMean ?? null,
+          spreadHome: existing?.projection.spreadHome ?? null,
+        },
+        props: existing?.props?.length
+          ? existing.props
+          : ranked
+              .filter((pick) => pick.kind === "prop")
+              .map((pick) => ({
+                playerName: pick.playerName ?? pick.selection,
+                marketKey: pick.statType ?? "prop",
+                line: pick.line ?? null,
+                projection: pick.projection?.mean ?? null,
+                hitChance: pick.projection?.hitProbability ?? pick.hitRate.pct,
+                lean: pick.side === "under" ? "under" : pick.side === "over" ? "over" : null,
+              })),
+      }).catch(() => null);
+    }
   }
   return { cards, leftovers, results };
 }
@@ -711,10 +741,6 @@ export async function buildGameOverview(leagueParam: string, bookId: PreferredBo
         })
         .slice(0, 5),
     );
-    const results = new Map<string, TeamResult[]>();
-    for (const group of groups) {
-      for (const [teamId, rows] of group.results) results.set(teamId, rows);
-    }
     const openEvents = new Set(cards.filter((card) => card.game.statusState === "pre").map((card) => card.game.id));
     const pool = new Map<string, OverviewPick>();
     for (const group of groups) {
@@ -733,7 +759,7 @@ export async function buildGameOverview(leagueParam: string, bookId: PreferredBo
       rankPool,
       spotlight: ranked.spotlight,
       valuePlays: ranked.valuePlays,
-      trackRecord: results.size ? buildTrackRecord(results) : emptyTrackRecord(),
+      trackRecord: emptyTrackRecord(),
     };
   });
 }

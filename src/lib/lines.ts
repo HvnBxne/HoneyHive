@@ -1,4 +1,4 @@
-import { getGameSummary, getMlbResearchSlate, getScoreboard } from "./espn";
+import { getGameSummary, getMlbResearchSlate, getScoreboard, getUpcomingScoreboard } from "./espn";
 import { cached, nowIso, parseAmerican, parseLine } from "./http";
 import { loadSnapshot, findSnapshotGame, snapshotLeague } from "./snapshot";
 import { getDkMovement, getDraftKingsSplits, matchSplitToGame } from "./splits";
@@ -427,7 +427,7 @@ export async function getBoardWithLines(league: LeagueId, dates?: string) {
   const key = `lines:board:${league}:${dates ?? "current"}`;
   return cached(key, LINES_TTL, async () => {
     try {
-      const board = await getScoreboard(league, dates);
+      const board = dates ? await getScoreboard(league, dates) : await getUpcomingScoreboard(league);
       return { ...board, games: await enrichGames(league, board.games), snapshotUpdatedAt: (await loadSnapshot())?.updatedAt ?? null };
     } catch (err) {
       const snapshot = await loadSnapshot();

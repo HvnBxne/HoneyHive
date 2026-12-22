@@ -1,0 +1,46 @@
+import type { LeagueId } from "./types";
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function homeEdge(league: LeagueId) {
+  if (league === "nba") return 2.2;
+  if (league === "mlb") return 0.12;
+  if (league === "ncaaf") return 2.4;
+  return 1.4;
+}
+
+export function coachingHomeBump(game: { league: LeagueId; neutral?: boolean }, marketApplied: boolean) {
+  if (game.neutral) return 0;
+  return homeEdge(game.league) * (marketApplied ? 0.15 : 1);
+}
+
+export function propShift(
+  row: { marketKey: string },
+  team: { pace: number | null; passRate: number | null; pointsFor: number | null } | undefined,
+  opponent: { pointsAgainst: number | null } | undefined,
+  avgs: { pace: number | null; passRate: number | null; pointsAgainst: number | null },
+) {
+  let shift = 0;
+  if (team?.pace != null && avgs.pace) shift += clamp((team.pace - avgs.pace) / avgs.pace, -0.03, 0.03);
+  if (row.marketKey === "passing-yards" || row.marketKey === "passing-tds" || row.marketKey === "receiving-yards" || row.marketKey === "receptions") {
+    if (team?.passRate != null && avgs.passRate) shift += clamp((team.passRate - avgs.passRate) * 0.3, -0.03, 0.03);
+  }
+  if (row.marketKey === "rushing-yards" && team?.passRate != null && avgs.passRate) {
+    shift += clamp((avgs.passRate - team.passRate) * 0.3, -0.03, 0.03);
+  }
+  if (opponent?.pointsAgainst != null && avgs.pointsAgainst) {
+    shift += clamp(((opponent.pointsAgainst - avgs.pointsAgainst) / Math.max(avgs.pointsAgainst, 1)) * 0.08, -0.02, 0.02);
+  }
+  return clamp(shift, -0.06, 0.06);
+}
+
+export function splitPropLean(projection: number, overLine: number | null | undefined, underLine: number | null | undefined) {
+  if (overLine != null && projection > overLine) return { side: "over" as const, line: overLine };
+  if (underLine != null && projection < underLine) return { side: "under" as const, line: underLine };
+  if (overLine != null && underLine != null && overLine !== underLine) return { side: null, line: overLine };
+  const line = overLine ?? underLine ?? null;
+  if (line == null) return { side: null, line: null };
+  return { side: projection === line ? null : projection > line ? ("over" as const) : ("under" as const), line };
+}
