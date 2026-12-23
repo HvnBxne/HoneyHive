@@ -6,6 +6,7 @@ import { BetSlipHint } from "@/components/BetSlipHint";
 import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
 import { PlayerHeadshot } from "@/components/PlayerHeadshot";
 import { useParlay } from "@/components/ParlayProvider";
+import { formatMoney, formatSignedMoney, parseStakeTotal, splitArbStake } from "@/lib/arb-stake";
 import { api } from "@/lib/client";
 import { formatOdds } from "@/lib/http";
 import { MARKET_STAT } from "@/lib/leagues";
@@ -100,7 +101,78 @@ function SideTile({ item, side, index }: { item: ArbOpportunity; side: ArbOpport
   );
 }
 
-function ArbCard({ item, near }: { item: ArbOpportunity; near?: boolean }) {
+function StakeSplitPanel({
+  value,
+  onChange,
+  propsOnly,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  propsOnly: boolean;
+}) {
+  const total = parseStakeTotal(value);
+  return (
+    <section className="rounded-2xl border border-white/5 bg-surface p-3">
+      <h2 className="font-[family-name:var(--font-space)] text-lg font-semibold">{propsOnly ? "Arb Props stake split" : "Stake split"}</h2>
+      <p className="mt-1 text-sm text-muted">
+        Enter the total to bet across both books. Each card shows the exact amount for each sportsbook.
+      </p>
+      <label className="mt-3 block text-xs font-semibold text-muted" htmlFor="arb-stake-total">
+        Total amount
+      </label>
+      <div className="mt-1 flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2">
+        <span className="text-sm font-semibold text-honey">$</span>
+        <input
+          id="arb-stake-total"
+          type="text"
+          inputMode="decimal"
+          enterKeyHint="done"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          value={value}
+          onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, ""))}
+          placeholder="100"
+          className="min-w-0 flex-1 bg-transparent text-base font-semibold tabular-nums text-text outline-none"
+        />
+      </div>
+      {total == null ? <p className="mt-2 text-xs text-miss">Enter a total greater than $0.</p> : null}
+    </section>
+  );
+}
+
+function CardStakeSplit({ item, total }: { item: ArbOpportunity; total: number | null }) {
+  const split = total == null ? null : splitArbStake(total, item.side1.odds, item.side2.odds);
+  if (!split) {
+    return <p className="mt-3 text-xs text-muted">Enter a total above to see the exact stake for each book.</p>;
+  }
+  const profitTone = split.profit > 0 ? "text-hit" : split.profit < 0 ? "text-miss" : "text-text";
+  return (
+    <div className="mt-3 rounded-xl bg-surface-2 p-2.5">
+      <div className="text-xs font-semibold text-muted">Stake split for {formatMoney(split.total)}</div>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <div className="min-w-0">
+          <div className="truncate text-[11px] text-muted">
+            {item.side1.label} · {item.side1.book}
+          </div>
+          <div className="text-sm font-bold tabular-nums text-honey">{formatMoney(split.stakeA)}</div>
+        </div>
+        <div className="min-w-0">
+          <div className="truncate text-[11px] text-muted">
+            {item.side2.label} · {item.side2.book}
+          </div>
+          <div className="text-sm font-bold tabular-nums text-honey">{formatMoney(split.stakeB)}</div>
+        </div>
+      </div>
+      <p className={`mt-2 text-xs font-semibold tabular-nums ${profitTone}`}>
+        Expected payout {formatMoney(split.payout)} · Profit {formatSignedMoney(split.profit)} ({split.profitPct > 0 ? "+" : ""}
+        {split.profitPct.toFixed(2)}%)
+      </p>
+    </div>
+  );
+}
+
+function ArbCard({ item, near, total }: { item: ArbOpportunity; near?: boolean; total: number | null }) {
   const holdPct = Math.max(0, (item.implied - 1) * 100);
   return (
     <article className="rounded-2xl border border-white/5 bg-surface p-3">
@@ -139,6 +211,7 @@ function ArbCard({ item, near }: { item: ArbOpportunity; near?: boolean }) {
         <SideTile item={item} side={item.side1} index={1} />
         <SideTile item={item} side={item.side2} index={2} />
       </div>
+      <CardStakeSplit item={item} total={total} />
       <p className="mt-2 text-xs leading-5 text-text">{booksNeeded(item)}</p>
       <p className="mt-1 text-[11px] text-muted">Lines updated {formatEtTime(item.fetchedAt)}</p>
     </article>
@@ -149,6 +222,7 @@ export default function ArbitragePage() {
   const [league, setLeague] = useState<LeagueId | "all">("all");
   const [market, setMarket] = useState<ArbMarketFilter>("all");
   const [book, setBook] = useState<PreferredBookId>("all");
+  const [stakeTotal, setStakeTotal] = useState("100");
   const freshRef = useRef<boolean | null>(null);
   const { data, error, loading } = useLoad(`arb:${league}:${market}:${book}`, () => {
     if (freshRef.current == null) {
@@ -177,6 +251,7 @@ export default function ArbitragePage() {
   const activeCount = Number(league !== "all") + Number(market !== "all") + Number(book !== "all");
   const arbs = data?.arbs ?? [];
   const nearArbs = data?.nearArbs ?? [];
+  const parsedTotal = parseStakeTotal(stakeTotal);
 
   return (
     <div className="space-y-4">
@@ -236,11 +311,12 @@ export default function ArbitragePage() {
 
       {!loading && !error && arbs.length > 0 ? (
         <div className="space-y-3">
+          <StakeSplitPanel value={stakeTotal} onChange={setStakeTotal} propsOnly={market === "props"} />
           <p className="text-sm text-muted">
             Showing {arbs.length} live arbitrage {arbs.length === 1 ? "line" : "lines"}, highest guaranteed return first.
           </p>
           {arbs.map((item) => (
-            <ArbCard key={item.id} item={item} />
+            <ArbCard key={item.id} item={item} total={parsedTotal} />
           ))}
         </div>
       ) : null}
@@ -258,8 +334,9 @@ export default function ArbitragePage() {
                   These are the tightest two-way markets right now. They are near-arb only and are not guaranteed profit.
                 </p>
               </div>
+              <StakeSplitPanel value={stakeTotal} onChange={setStakeTotal} propsOnly={market === "props"} />
               {nearArbs.map((item) => (
-                <ArbCard key={item.id} item={item} near />
+                <ArbCard key={item.id} item={item} near total={parsedTotal} />
               ))}
             </section>
           ) : (
