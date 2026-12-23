@@ -451,7 +451,7 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
     setAutoTune(payload.autoTune ?? null);
   }
 
-  async function runAuditSteps(full: boolean) {
+  async function runAuditSteps(full: boolean, league?: "nfl" | "nba" | "ncaaf" | "mlb") {
     setAuditBusy(true);
     setAuditError("");
     setAuditNote("");
@@ -462,26 +462,49 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
       const start = await adminFetch("/api/admin/audit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ full }),
+        body: JSON.stringify({ full, league }),
       });
       const started = await readApiJson<{ plan?: AuditStep[]; error?: string }>(start, "Could not start the private audit.");
       if (!start.ok) throw new Error(started.error || "Could not start the private audit.");
-      const plan = started.plan?.length ? started.plan : auditStepPlan(full);
+      const plan = started.plan?.length ? started.plan : auditStepPlan(full, league);
+      const warnings: string[] = [];
       for (let index = 0; index < plan.length; index += 1) {
         const step = plan[index];
-        setAuditNote(`Step ${index + 1} of ${plan.length}: ${step.label}...`);
-        const res = await adminFetch("/api/admin/audit", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ full, stage: step.stage, league: step.league, index: step.index }),
-        });
-        const data = await readApiJson<{ captured?: number; graded?: number; note?: string; autoTune?: { reason?: string }; error?: string }>(res, "The owner refresh took too long. Try again.");
-        if (!res.ok) throw new Error(data.error || "Could not refresh snapshots.");
-        captured += data.captured ?? 0;
-        graded += data.graded ?? 0;
-        lastNote = data.autoTune?.reason || data.note || lastNote;
+        let cursor = step.stage === "capture" || step.stage === "grade" ? 0 : step.index;
+        let guard = 0;
+        while (guard < 40) {
+          guard += 1;
+          setAuditNote(`Step ${index + 1} of ${plan.length}: ${step.label}${cursor ? ` (${cursor} done)` : ""}...`);
+          let data: { captured?: number; graded?: number; note?: string; done?: boolean; nextCursor?: number; autoTune?: { reason?: string }; error?: string } | null = null;
+          let failed = "";
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            try {
+              const res = await adminFetch("/api/admin/audit", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ full, stage: step.stage, league: step.league, index: step.index, cursor }),
+              });
+              data = await readApiJson(res, "The owner refresh took too long. Try again.");
+              if (!res.ok) throw new Error(data.error || "Could not refresh snapshots.");
+              failed = "";
+              break;
+            } catch (err) {
+              failed = err instanceof Error ? err.message : "Could not refresh snapshots.";
+            }
+          }
+          if (failed || !data) {
+            warnings.push(`${step.label} was skipped after a retry. ${failed}`.trim());
+            break;
+          }
+          captured += data.captured ?? 0;
+          graded += data.graded ?? 0;
+          lastNote = data.autoTune?.reason || data.note || lastNote;
+          if (step.stage !== "capture" && step.stage !== "grade") break;
+          if (data.done !== false) break;
+          cursor = data.nextCursor ?? (cursor ?? 0) + 1;
+        }
       }
-      setAuditNote(`Saved ${captured} upcoming games and graded ${graded} finished games. ${lastNote}`.trim());
+      setAuditNote(`Saved ${captured} upcoming games and graded ${graded} finished games. ${lastNote}${warnings.length ? ` ${warnings.join(" ")}` : ""}`.trim());
       await reloadAuditHome();
       await reloadAuditDate();
     } catch (err) {
@@ -781,8 +804,21 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
                     void runAuditSteps(true);
                   }}
                 >
-                  {auditBusy ? "Running…" : "Run Audit & Auto-Tune Now"}
+                  {auditBusy ? "Running…" : "Run All Sports"}
                 </button>
+                {(["nfl", "nba", "ncaaf", "mlb"] as const).map((league) => (
+                  <button
+                    key={league}
+                    type="button"
+                    className="rounded-full bg-surface-2 px-3 py-1.5 text-sm"
+                    disabled={auditBusy}
+                    onClick={() => {
+                      void runAuditSteps(true, league);
+                    }}
+                  >
+                    Audit {league.toUpperCase()}
+                  </button>
+                ))}
               </div>
               {(autoTune?.runs ?? []).length === 0 ? <p className="text-xs text-muted">No automated audit runs have been saved yet.</p> : null}
               {(autoTune?.runs ?? []).slice(0, 6).map((run) => (
