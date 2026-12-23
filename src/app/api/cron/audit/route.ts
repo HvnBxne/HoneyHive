@@ -8,6 +8,12 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+function wantsFull(request: Request) {
+  const url = new URL(request.url);
+  const flag = (url.searchParams.get("full") ?? url.searchParams.get("mode") ?? "").trim().toLowerCase();
+  return flag === "1" || flag === "true" || flag === "full";
+}
+
 async function run(request: Request) {
   if (!requestHasCronSecret(request)) {
     return jsonPrivate({ error: "This refresh is private." }, 401);
@@ -16,8 +22,14 @@ async function run(request: Request) {
   const leagueParam = url.searchParams.get("league");
   const leagues = leagueParam && isLeagueId(leagueParam) ? ([leagueParam] as LeagueId[]) : undefined;
   try {
-    const result = await runPrivateAuditJob({ leagues });
-    return jsonPrivate({ ok: true, captured: result.captured, graded: result.graded, skipped: result.skipped });
+    const result = await runPrivateAuditJob({ leagues, full: wantsFull(request), trigger: "cron" });
+    return jsonPrivate({
+      ok: true,
+      captured: result.captured,
+      graded: result.graded,
+      skipped: result.skipped,
+      full: result.full,
+    });
   } catch (err) {
     return jsonPrivate({ error: err instanceof Error ? err.message : "Could not refresh private snapshots." }, 502);
   }

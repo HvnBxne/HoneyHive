@@ -1,0 +1,26 @@
+name: Twice-daily private audit and auto-tune
+
+on:
+  schedule:
+    # 9:00 AM ET and 7:00 PM ET during Eastern Standard Time.
+    - cron: "0 14 * * *"
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run the full private audit and capped auto-tune
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET is not set, so the private audit was skipped."
+            exit 0
+          fi
+          BASE="${SITE_URL:-https://honey-hive-opal.vercel.app}"
+          curl -fsS -X POST "$BASE/api/cron/audit?full=1" \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            -H "Content-Type: application/json"
