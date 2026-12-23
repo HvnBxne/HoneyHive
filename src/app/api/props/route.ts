@@ -6,7 +6,8 @@ import { LEAGUE_MAP, parseLeague } from "@/lib/leagues";
 import { getBoardWithLines } from "@/lib/lines";
 import { fallbackAllowed, getLeagueInjuries } from "@/lib/model";
 import { filterAvailablePropRows } from "@/lib/model/injuries";
-import { getStatyxSlate, mergeStatyxInjuries, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "@/lib/statyx";
+import { getModelRatingsSlate } from "@/lib/data-engine";
+import { mergeStatyxInjuries, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "@/lib/statyx";
 import { findGameFromMatchup } from "@/lib/pick-legs";
 import { attachIndexQuotes, buildQuoteIndex, canonicalEventId, PROP_MODEL_VERSION } from "@/lib/prop-quotes";
 import { evaluateRowSides, legacySideFields, resolvePropStat } from "@/lib/prop-evaluation";
@@ -90,7 +91,7 @@ export async function GET(request: NextRequest) {
     const [injuries, rosterInjuries, statyx] = await Promise.all([
       getLeagueInjuries(league).catch(() => []),
       getLeagueRosterInjuries(league).catch(() => []),
-      getStatyxSlate(league),
+      getModelRatingsSlate(league),
     ]);
     const mergedInjuries = mergeStatyxInjuries(mergeStatyxInjuries(injuries, rosterInjuries), statyx.injuries);
     rows = filterAvailablePropRows(rows, mergedInjuries);

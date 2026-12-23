@@ -2,8 +2,10 @@ import { getBreakdowns } from "./breakdowns";
 import { buildGameOverview } from "./game-overview";
 import { getScoreboard } from "./espn";
 import { datesAround, gradeFinishedSnapshot, listGradedGames, readAuditSummary, saveAuditSummary, summarizeGradedProps, type GradedProp } from "./audit-grade";
-import { classifyCaptureWindow, listProjectionSnapshots, snapshotDateForGame } from "./projection-snapshots";
+import { classifyCaptureWindow, listProjectionSnapshots, readProjectionSnapshot, snapshotDateForGame } from "./projection-snapshots";
 import { etDateStamp } from "./upcoming-slate";
+import { refreshAllInhouseRatings } from "./inhouse-ratings";
+import { captureShadowForSnapshot, gradeShadowGame, listShadowCompares, summarizeShadowGrades, type ShadowGrade } from "./shadow-compare";
 import type { LeagueId } from "./types";
 
 const ACTIVE: LeagueId[] = ["nfl", "nba", "ncaaf", "mlb"];
@@ -60,6 +62,7 @@ async function rebuildSummary(leagues: LeagueId[]) {
 
 export async function runPrivateAuditJob(options?: { leagues?: LeagueId[]; forceGrade?: boolean }): Promise<AuditJobResult> {
   const leagues = options?.leagues?.length ? options.leagues : ACTIVE;
+  await refreshAllInhouseRatings(leagues);
   let captured = 0;
   let graded = 0;
   let skipped = 0;
@@ -79,6 +82,11 @@ export async function runPrivateAuditJob(options?: { leagues?: LeagueId[]; force
       closing += captureIds.filter((game) => classifyCaptureWindow(game.startUtc) === "closing").length;
       await getBreakdowns({ league }).catch(() => null);
       await buildGameOverview(league).catch(() => null);
+      for (const game of captureIds) {
+        const date = snapshotDateForGame(game.startUtc);
+        const snapshot = await readProjectionSnapshot(league, date, game.id).catch(() => null);
+        if (snapshot) await captureShadowForSnapshot(snapshot, game.home.abbr, game.away.abbr).catch(() => null);
+      }
       captured += captureIds.length;
     }
 
@@ -105,10 +113,19 @@ export async function runPrivateAuditJob(options?: { leagues?: LeagueId[]; force
 }
 
 export async function loadPrivateAuditView(league: LeagueId, date: string) {
-  const [snapshots, grades, summary] = await Promise.all([
+  const [snapshots, grades, summary, shadows] = await Promise.all([
     listProjectionSnapshots(league, date),
     listGradedGames(league, date),
     readAuditSummary(),
+    listShadowCompares(league, date),
   ]);
-  return { snapshots, grades, summary };
+  const shadowGrades: ShadowGrade[] = [];
+  for (const grade of grades) {
+    if (grade.shadow) shadowGrades.push(grade.shadow as ShadowGrade);
+    else {
+      const row = await gradeShadowGame(league, date, grade.gameId).catch(() => null);
+      if (row) shadowGrades.push(row);
+    }
+  }
+  return { snapshots, grades, summary, shadows, shadowSummary: summarizeShadowGrades(shadowGrades) };
 }

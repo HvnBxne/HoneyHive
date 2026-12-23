@@ -5,7 +5,8 @@ import { fallbackAllowed, getLeagueInjuries, leagueAverageAllowed } from "./mode
 import { getProps, uniquePropRows } from "./props";
 import { LEAGUE_MAP } from "./leagues";
 import { getLeagueRosterInjuries } from "./espn";
-import { getStatyxSlate, mergeStatyxInjuries, type StatyxSlate } from "./statyx";
+import { getModelRatingsSlate } from "./data-engine";
+import { mergeStatyxInjuries, type StatyxSlate } from "./statyx";
 import { loadSnapshot, snapshotLeague } from "./snapshot";
 import { getTeamSeasonResults, mapPool, type TeamResult } from "./team-results";
 import type { PreferredBookId } from "./sportsbooks";
@@ -48,7 +49,7 @@ export async function buildInsightsLeagueContext(league: LeagueId, bookId: Prefe
         slate: [],
         props: [],
         mergedInjuries: [],
-        statyx: await getStatyxSlate(league),
+        statyx: await getModelRatingsSlate(league),
         seasonResults: new Map(),
         allowanceResults: new Map(),
         leagueAvg: fallbackAllowed(league),
@@ -73,7 +74,7 @@ export async function buildInsightsLeagueContext(league: LeagueId, bookId: Prefe
     propsForLeague(league, saved?.props ?? []).catch(() => saved?.props ?? []),
     getLeagueInjuries(league).catch(() => []),
     getLeagueRosterInjuries(league).catch(() => []),
-    getStatyxSlate(league),
+    getModelRatingsSlate(league),
   ]);
   const mergedInjuries = mergeStatyxInjuries(mergeStatyxInjuries(injuries, rosterInjuries), statyx.injuries);
   const teamIds = [...new Set(slate.flatMap((game) => [game.away.id, game.home.id]).filter(Boolean))];

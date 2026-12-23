@@ -30,8 +30,8 @@ import {
 import { coachingHomeBump, propShift, splitPropLean } from "./breakdown-model";
 import { inferPositionFromMarket } from "./player-stats";
 import { getProps } from "./props";
+import { getModelRatingsSlate } from "./data-engine";
 import {
-  getStatyxSlate,
   mergeStatyxInjuries,
   statyxConfigured,
   statyxDefenseNote,
@@ -787,7 +787,7 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
     getProps(league, "all").catch(() => ({ rows: [] as PropRow[], fetchedAt: nowIso() })),
     getLeagueInjuries(league).catch(() => [] as InjuryFlag[]),
     getLeaguePlayerIndex(league).catch(() => ({}) as Record<string, { id: string; position: string; team: string }>),
-    getStatyxSlate(league),
+    getModelRatingsSlate(league),
   ]);
   const insights = await buildInsightsLeagueContext(league, bookId);
   const splitsPayload = await getSplits(league).catch(() => ({ games: [] }));

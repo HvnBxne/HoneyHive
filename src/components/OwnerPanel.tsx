@@ -208,7 +208,36 @@ type AuditGrade = {
   windowUsed: string | null;
   summary: AuditSummary;
   props: Array<{ playerName: string; marketKey: string; lean: string | null; result: string; actual: number | null; projection: number | null }>;
+  shadow?: { liveScoreMae: number | null; inhouseScoreMae: number | null; statyxScoreMae: number | null } | null;
 };
+
+type ShadowCompare = {
+  gameId: string;
+  statyxAvailable: boolean;
+  live: { awayScore: number | null; homeScore: number | null; total: number | null };
+  inhouse: { awayScore: number | null; homeScore: number | null; total: number | null };
+  statyx: { awayScore: number | null; homeScore: number | null; total: number | null };
+  factors: Array<{ playerOrTeam: string; kind: string; inhouse: number | null; statyx: number | null; delta: number | null }>;
+  props: Array<{ playerName: string; marketKey: string; liveProjection: number | null; inhouseProjection: number | null; statyxProjection: number | null }>;
+};
+
+type ShadowSummary = {
+  games: number;
+  liveScoreMae: number | null;
+  inhouseScoreMae: number | null;
+  statyxScoreMae: number | null;
+  livePropMae: number | null;
+  inhousePropMae: number | null;
+  statyxPropMae: number | null;
+};
+
+function factorLabel(kind: string) {
+  if (kind === "depth") return "Depth chart";
+  if (kind === "usage") return "Player workload";
+  if (kind === "matchup") return "Opponent matchup";
+  if (kind === "defense") return "Team defense";
+  return kind;
+}
 
 function windowLabel(window: string | null | undefined) {
   if (window === "early_24h") return "About a day before kickoff";
@@ -246,6 +275,9 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
   const [auditRows, setAuditRows] = useState<AuditSnapshot[]>([]);
   const [auditGrades, setAuditGrades] = useState<AuditGrade[]>([]);
   const [auditSummary, setAuditSummary] = useState<AuditSummary | null>(null);
+  const [auditShadows, setAuditShadows] = useState<ShadowCompare[]>([]);
+  const [shadowSummary, setShadowSummary] = useState<ShadowSummary | null>(null);
+  const [shadowOpen, setShadowOpen] = useState(true);
   const [auditError, setAuditError] = useState("");
   const [auditBusy, setAuditBusy] = useState(false);
   const [auditNote, setAuditNote] = useState("");
@@ -545,11 +577,13 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
               setAuditError("");
               void fetch(`/api/admin/audit?league=${auditLeague}&date=${auditDate}`, { cache: "no-store", credentials: "include" })
                 .then(async (res) => {
-                  const data = (await res.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; error?: string };
+                  const data = (await res.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; shadows?: ShadowCompare[]; shadowSummary?: ShadowSummary | null; error?: string };
                   if (!res.ok) throw new Error(data.error || "Could not load snapshots.");
                   setAuditRows(data.snapshots ?? []);
                   setAuditGrades(data.grades ?? []);
                   setAuditSummary(data.summary ?? null);
+                  setAuditShadows(data.shadows ?? []);
+                  setShadowSummary(data.shadowSummary ?? null);
                 })
                 .catch((err) => setAuditError(err instanceof Error ? err.message : "Could not load snapshots."));
             }}
@@ -571,11 +605,13 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
                   setAuditNote(`Saved ${data.captured ?? 0} upcoming games and graded ${data.graded ?? 0} finished games.`);
                   if (auditDate) {
                     const reload = await fetch(`/api/admin/audit?league=${auditLeague}&date=${auditDate}`, { cache: "no-store", credentials: "include" });
-                    const payload = (await reload.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null };
+                    const payload = (await reload.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; shadows?: ShadowCompare[]; shadowSummary?: ShadowSummary | null };
                     if (reload.ok) {
                       setAuditRows(payload.snapshots ?? []);
                       setAuditGrades(payload.grades ?? []);
                       setAuditSummary(payload.summary ?? null);
+                      setAuditShadows(payload.shadows ?? []);
+                      setShadowSummary(payload.shadowSummary ?? null);
                     }
                   }
                 })
@@ -588,6 +624,47 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
         </div>
         {auditError ? <p className="text-sm text-miss">{auditError}</p> : null}
         {auditNote ? <p className="text-sm text-honey">{auditNote}</p> : null}
+
+        <div className="space-y-2 rounded-2xl border border-white/5 bg-surface p-3">
+          <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setShadowOpen((open) => !open)}>
+            <h3 className="text-sm font-semibold">In-House vs. Statyx Comparison</h3>
+            <span className="text-xs text-muted">{shadowOpen ? "Hide" : "Show"}</span>
+          </button>
+          <p className="text-xs text-muted">Private check of the new in-house ratings against Statyx. Live picks still use the current model.</p>
+          {shadowOpen ? (
+            <div className="space-y-2">
+              {shadowSummary ? (
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <p>Current model score miss: {formatMaybe(shadowSummary.liveScoreMae)}</p>
+                  <p>In-house score miss: {formatMaybe(shadowSummary.inhouseScoreMae)}</p>
+                  <p>Statyx score miss: {formatMaybe(shadowSummary.statyxScoreMae)}</p>
+                  <p>In-house prop miss: {formatMaybe(shadowSummary.inhousePropMae)}</p>
+                </div>
+              ) : (
+                <p className="text-xs text-muted">Refresh snapshots to build the comparison.</p>
+              )}
+              {auditShadows.map((shadow) => (
+                <details key={shadow.gameId} className="rounded-xl bg-surface-2 p-2">
+                  <summary className="cursor-pointer text-xs font-semibold">Game {shadow.gameId}</summary>
+                  <p className="mt-1 text-[11px]">
+                    Current {formatMaybe(shadow.live.awayScore)}-{formatMaybe(shadow.live.homeScore)} · In-house {formatMaybe(shadow.inhouse.awayScore)}-{formatMaybe(shadow.inhouse.homeScore)} · Statyx {formatMaybe(shadow.statyx.awayScore)}-{formatMaybe(shadow.statyx.homeScore)}
+                  </p>
+                  {!shadow.statyxAvailable ? <p className="text-[11px] text-muted">Statyx ratings were not available for this comparison.</p> : null}
+                  {shadow.factors.slice(0, 8).map((factor) => (
+                    <p key={`${shadow.gameId}-${factor.kind}-${factor.playerOrTeam}`} className="text-[11px]">
+                      {factorLabel(factor.kind)} · {factor.playerOrTeam}: in-house {formatMaybe(factor.inhouse)} · Statyx {formatMaybe(factor.statyx)}
+                    </p>
+                  ))}
+                  {shadow.props.slice(0, 6).map((prop) => (
+                    <p key={`${shadow.gameId}-${prop.playerName}-${prop.marketKey}`} className="text-[11px] text-muted">
+                      {prop.playerName} {prop.marketKey}: current {formatMaybe(prop.liveProjection)} · in-house {formatMaybe(prop.inhouseProjection)}
+                    </p>
+                  ))}
+                </details>
+              ))}
+            </div>
+          ) : null}
+        </div>
 
         {auditSummary ? (
           <div className="space-y-2 rounded-2xl border border-white/5 bg-surface p-3">
