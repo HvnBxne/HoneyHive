@@ -8,7 +8,7 @@ export const TERMS = {
     text: "Money % is the share of total dollars placed on this side. Compare it with Bets % to see whether bigger bets disagree with the crowd.",
   },
   splits: {
-    label: "Public splits",
+    label: "Where's The Money?",
     text: "A public split shows how the crowd is divided: % of Bets is people, % of Money is dollars. HoneyHive never averages different sources together.",
   },
   bigMoney: {

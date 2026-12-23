@@ -35,7 +35,7 @@ export default function SplitsPage() {
     <div className="space-y-4">
       <div>
         <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">
-          <TermLabel term="splits">Public Betting Splits</TermLabel>
+          <TermLabel term="splits">Where&apos;s The Money?</TermLabel>
         </h1>
         <p className="mt-1 text-sm text-muted">
           How the public is split on the spread, total, and moneyline. Bets % is people; Money % is dollars. HoneyHive never averages different sources together.

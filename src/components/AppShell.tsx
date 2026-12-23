@@ -22,12 +22,11 @@ const NAV = [
   { href: "/insights", label: "Insights" },
   { href: "/ask", label: "Ask" },
   { href: "/live", label: "Live" },
-  { href: "/games", label: "Games" },
-  { href: "/breakdowns", label: "Breakdowns" },
+  { href: "/breakdowns", label: "Game Breakdowns" },
   { href: "/props", label: "Props" },
   { href: "/arbitrage", label: "Arbitrage" },
-  { href: "/splits", label: "Splits" },
-  { href: "/edge", label: "Edge" },
+  { href: "/splits", label: "Where's The Money?" },
+  { href: "/edge", label: "Real Value" },
   { href: "/picks", label: "My Picks" },
   { href: "/peoples-picks", label: "People's Picks" },
   { href: "/calculators", label: "Calc" },
@@ -35,19 +34,23 @@ const NAV = [
 
 const MOBILE_SECTIONS = [
   { href: "/insights", label: "Insights" },
-  { href: "/games", label: "Games" },
-  { href: "/breakdowns", label: "Breakdowns" },
+  { href: "/breakdowns", label: "Game Breakdowns" },
   { href: "/props", label: "Props" },
   { href: "/arbitrage", label: "Arbitrage" },
-  { href: "/splits", label: "Splits" },
-  { href: "/picks", label: "Picks" },
+  { href: "/splits", label: "Where's The Money?" },
+  { href: "/picks", label: "My Picks" },
   { href: "/peoples-picks", label: "People's Picks" },
   { href: "/ask", label: "Ask" },
   { href: "/live", label: "Live" },
-  { href: "/edge", label: "Edge" },
+  { href: "/edge", label: "Real Value" },
   { href: "/calculators", label: "Calc" },
   { href: "/guide", label: "Terms Guide" },
 ];
+
+function navActive(pathname: string, href: string) {
+  if (href === "/breakdowns") return pathname.startsWith("/breakdowns") || pathname.startsWith("/games/");
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
 
 const MOBILE_TOP = "max(calc(env(safe-area-inset-top, 0px) + 14px), 54px)";
 const MOBILE_GLASS =
@@ -288,8 +291,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                     href={item.href}
                     onClick={closeMenu}
                     className={cls(
-                      "rounded-xl px-3 py-2 text-sm font-semibold",
-                      active === item.href || active.startsWith(`${item.href}/`) ? "bg-gold text-bg" : "bg-surface-2 text-text",
+                      "flex min-h-11 items-center rounded-xl px-3 py-2 text-sm font-semibold leading-snug",
+                      navActive(active, item.href) ? "bg-gold text-bg" : "bg-surface-2 text-text",
                     )}
                   >
                     {item.label}
@@ -438,14 +441,14 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           {refreshing ? "Refreshing…" : "Refresh"}
         </button>
       </div>
-      <div className="relative z-10 mx-auto grid w-full max-w-[1440px] gap-5 px-3 py-4 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] sm:px-6 md:grid-cols-[168px_minmax(0,1fr)_280px] md:pb-10">
+      <div className="relative z-10 mx-auto grid w-full max-w-[1440px] gap-5 px-3 py-4 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] sm:px-6 md:grid-cols-[188px_minmax(0,1fr)_280px] md:pb-10">
         <aside className="hidden md:block">
           <nav className="sticky top-28 space-y-1">
             {NAV.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
-                className={cls("block rounded-xl px-3 py-2 text-sm", active.startsWith(item.href) ? "bg-gold text-bg" : "text-muted hover:bg-surface hover:text-text")}
+                className={cls("block rounded-xl px-3 py-2 text-sm leading-snug", navActive(active, item.href) ? "bg-gold text-bg" : "text-muted hover:bg-surface hover:text-text")}
               >
                 {item.label}
               </Link>

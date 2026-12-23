@@ -31,14 +31,14 @@ export function sportEventName() {
 
 export function tabFromPath(pathname: string) {
   if (pathname === "/" || pathname.startsWith("/insights")) return "Insights";
-  if (pathname.startsWith("/games")) return "Games";
+  if (pathname.startsWith("/games") || pathname.startsWith("/breakdowns")) return "Game Breakdowns";
   if (pathname.startsWith("/props")) return "Props";
-  if (pathname.startsWith("/splits")) return "Splits";
+  if (pathname.startsWith("/splits")) return "Where's The Money?";
   if (pathname.startsWith("/live")) return "Live";
   if (pathname.startsWith("/ask")) return "Ask";
-  if (pathname.startsWith("/edge")) return "Edge";
+  if (pathname.startsWith("/edge")) return "Real Value";
   if (pathname.startsWith("/calculators")) return "Calc";
-  if (pathname.startsWith("/picks")) return "Picks";
+  if (pathname.startsWith("/picks")) return "My Picks";
   return null;
 }
 

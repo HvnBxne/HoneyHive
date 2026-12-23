@@ -95,8 +95,8 @@ function GameDetailInner() {
 
   return (
     <div className="space-y-4">
-      <Link href={`/games?league=${game.league}`} className="text-sm text-gold">
-        ← Games
+      <Link href={`/breakdowns?league=${game.league}`} className="text-sm text-gold">
+        ← Game Breakdowns
       </Link>
       <SportsbookFilter />
       <BetSlipHint />

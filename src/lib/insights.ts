@@ -24,7 +24,7 @@ async function insightsForLeague(lg: LeagueId): Promise<InsightCard[]> {
         league: "mlb",
         title: "MLB is in the offseason",
         body: "Live MLB games, props, and public splits are paused. You can still research 2026 player game logs, last-season results, and saved picks.",
-        href: "/games?league=mlb",
+        href: "/breakdowns?league=mlb",
         tags: ["offseason"],
         provenance: { kind: "LIVE", source: "ESPN", fetchedAt: current.fetchedAt },
       });

@@ -29,7 +29,7 @@ export default function EdgePage() {
     <div className="space-y-4">
       <div>
         <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">
-          <TermLabel term="valueEdge">Value Edge Finder</TermLabel>
+          Real Value
         </h1>
         <p className="mt-1 text-sm text-muted">
           True Fair Odds come from the DraftKings moneyline after the sportsbook fee is removed. Value Edge is how much better the listed price is than those true fair odds. HoneyHive math only. No bets are placed.

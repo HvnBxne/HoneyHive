@@ -894,7 +894,7 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
       ],
       props: buildProps(game, props.rows, shapes, avgs, players, statyx, mergedInjuries),
       context: {
-        modelName: "HoneyHive Breakdowns",
+        modelName: "HoneyHive Game Breakdowns",
         modelVersion: "breakdowns-v1",
         eventId: game.id,
         book: bookLabel,

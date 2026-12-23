@@ -1,6 +1,20 @@
 import { cloudStoreEnabled, redisPipeline } from "./account-store";
 
-export const TRAFFIC_TABS = ["Insights", "Games", "Props", "Splits", "Live", "Ask", "Edge", "Calc", "Picks"] as const;
+export const TRAFFIC_TABS = [
+  "Insights",
+  "Games",
+  "Game Breakdowns",
+  "Props",
+  "Splits",
+  "Where's The Money?",
+  "Live",
+  "Ask",
+  "Edge",
+  "Real Value",
+  "Calc",
+  "Picks",
+  "My Picks",
+] as const;
 export const TRAFFIC_SPORTS = ["NFL", "NBA", "MLB", "NCAAF"] as const;
 
 const ACTIVE_KEY = "hh:traffic:active";

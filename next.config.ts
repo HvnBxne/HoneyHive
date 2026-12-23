@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  async redirects() {
+    return [{ source: "/games", destination: "/breakdowns", permanent: false }];
+  },
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "a.espncdn.com" },

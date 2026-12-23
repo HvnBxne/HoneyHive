@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
 import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
 import { GameBreakdownCard } from "@/components/GameBreakdown";
 import { api } from "@/lib/client";
@@ -16,9 +17,14 @@ const VIEW_OPTIONS = [
   { id: "stakes", label: "High Stakes" },
 ];
 
-export default function BreakdownsPage() {
+function leagueFromQuery(value: string | null): LeagueId | "all" {
+  return value === "nfl" || value === "nba" || value === "mlb" || value === "ncaaf" ? value : "all";
+}
+
+function BreakdownsPage() {
+  const params = useSearchParams();
   const [view, setView] = useState<BreakdownFilter>("all");
-  const [league, setLeague] = useState<LeagueId | "all">("all");
+  const [league, setLeague] = useState<LeagueId | "all">(() => leagueFromQuery(params.get("league")));
   const book = usePreferredBook();
   const { data, error, loading } = useLoad(`breakdowns:${league}:${book}`, () => api<BreakdownsPayload>(`/api/breakdowns?league=${league}${bookQuery(book)}`));
 
@@ -36,7 +42,7 @@ export default function BreakdownsPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Breakdowns</h1>
+        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Game Breakdowns</h1>
         <p className="mt-1 text-sm text-muted">
           This week&apos;s upcoming matchups, coaching notes, and player props.
         </p>
@@ -76,5 +82,13 @@ export default function BreakdownsPage() {
         ))}
       </div>
     </div>
+  );
+}
+
+export default function BreakdownsRoute() {
+  return (
+    <Suspense fallback={<div className="text-sm text-muted">Loading game breakdowns…</div>}>
+      <BreakdownsPage />
+    </Suspense>
   );
 }

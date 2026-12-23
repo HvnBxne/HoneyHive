@@ -23,7 +23,7 @@ export async function searchAll(query: string, league?: LeagueId): Promise<Searc
         id: meta.id,
         title: meta.label,
         subtitle: "League",
-        href: `/games?league=${meta.id}`,
+        href: `/breakdowns?league=${meta.id}`,
       });
     }
   }
@@ -65,7 +65,7 @@ export async function searchAll(query: string, league?: LeagueId): Promise<Searc
           id: team.id,
           title: team.name,
           subtitle: `${list.league.toUpperCase()} · ${team.abbr}`,
-          href: `/games?league=${list.league}&q=${encodeURIComponent(team.abbr || team.name)}`,
+          href: `/breakdowns?league=${list.league}`,
         });
       }
     }
