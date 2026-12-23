@@ -1,15 +1,19 @@
-import { getPlayerGameLog, getTeams } from "./espn";
+import { getPlayerGameLog, getTeams, getUpcomingScoreboard } from "./espn";
 import { espnHeadshotUrl } from "./headshots";
 import { cached, fetchJson, normalizeName, nowIso } from "./http";
 import { LEAGUE_MAP } from "./leagues";
 import { getProps } from "./props";
 import {
+  buildNextUpcomingGame,
   compareSeasons,
   gameLogColumns,
   isPitcher,
   primarySeasonCategory,
   seasonStatKeys,
+  type NextGameOpponent,
+  type NextUpcomingGame,
   type RosterPlayer,
+  type ScheduledTeamGame,
   type SeasonStat,
   type TeamDirectoryEntry,
 } from "./team-research";
@@ -18,6 +22,7 @@ import type { LeagueId } from "./types";
 const DIRECTORY_TTL = 60 * 60_000;
 const TEAM_TTL = 10 * 60_000;
 const PLAYER_TTL = 10 * 60_000;
+const SCHEDULE_TTL = 2 * 60_000;
 
 type StatRow = { name?: string; displayValue?: string; abbreviation?: string };
 type StatCategory = { name?: string; stats?: StatRow[] };
@@ -316,9 +321,111 @@ function teamStatCards(
   };
 }
 
+type EspnScheduleTeam = {
+  id?: string;
+  abbreviation?: string;
+  displayName?: string;
+  shortDisplayName?: string;
+  logo?: string;
+  logos?: { href?: string }[];
+};
+
+type EspnScheduleEvent = {
+  id?: string;
+  date?: string;
+  status?: { type?: { state?: string; completed?: boolean } };
+  competitions?: {
+    status?: { type?: { state?: string; completed?: boolean } };
+    competitors?: {
+      homeAway?: string;
+      team?: EspnScheduleTeam;
+    }[];
+  }[];
+};
+
+function scheduleOpponent(team: EspnScheduleTeam | undefined): NextGameOpponent | null {
+  const id = String(team?.id ?? "");
+  if (!id) return null;
+  return {
+    id,
+    abbr: team?.abbreviation ?? "",
+    name: team?.displayName ?? team?.shortDisplayName ?? team?.abbreviation ?? "",
+    shortName: team?.shortDisplayName ?? team?.abbreviation ?? team?.displayName ?? "",
+    logo: team?.logo || team?.logos?.[0]?.href,
+  };
+}
+
+function normalizeScheduleEvent(event: EspnScheduleEvent): ScheduledTeamGame | null {
+  const competition = event.competitions?.[0];
+  const competitors = competition?.competitors ?? [];
+  const homeSide = competitors.find((item) => item.homeAway === "home") ?? competitors[0];
+  const awaySide = competitors.find((item) => item.homeAway === "away") ?? competitors[1];
+  const home = scheduleOpponent(homeSide?.team);
+  const away = scheduleOpponent(awaySide?.team);
+  const id = String(event.id ?? "");
+  if (!id || !home || !away) return null;
+  const status = competition?.status?.type ?? event.status?.type ?? {};
+  return {
+    id,
+    startUtc: String(event.date ?? ""),
+    statusState: String(status.state ?? "pre"),
+    completed: Boolean(status.completed) || status.state === "post",
+    homeId: home.id,
+    awayId: away.id,
+    home,
+    away,
+  };
+}
+
+async function fetchScheduleEvents(url: string) {
+  const data = await fetchJson<{ events?: EspnScheduleEvent[] }>(url);
+  return (data.events ?? []).map(normalizeScheduleEvent).filter((game): game is ScheduledTeamGame => Boolean(game));
+}
+
+async function loadTeamSchedule(league: LeagueId, teamId: string) {
+  const meta = LEAGUE_MAP[league];
+  return cached(`espn:team-schedule:${league}:${teamId}`, SCHEDULE_TTL, async () => {
+    const base = `https://site.api.espn.com/apis/site/v2/sports/${meta.espnSport}/${meta.espnLeague}/teams/${teamId}/schedule`;
+    const urls = [base];
+    if (league === "ncaaf") {
+      const year = new Date().getUTCFullYear();
+      urls.push(`${base}?season=${year}&seasontype=2`, `${base}?season=${year}&seasontype=3`);
+      if (new Date().getUTCMonth() <= 1) urls.push(`${base}?season=${year - 1}&seasontype=3`);
+    }
+    const boards = await Promise.all(urls.map((url) => fetchScheduleEvents(url).catch(() => [] as ScheduledTeamGame[])));
+    const byId = new Map<string, ScheduledTeamGame>();
+    for (const game of boards.flat()) byId.set(game.id, game);
+    return [...byId.values()];
+  });
+}
+
+async function loadBreakdownIds(league: LeagueId) {
+  const board = await getUpcomingScoreboard(league).catch(() => null);
+  return (board?.games ?? []).map((game) => game.id);
+}
+
+async function loadNextUpcomingGame(league: LeagueId, teamId: string): Promise<NextUpcomingGame | null> {
+  try {
+    const [games, directory, breakdownIds] = await Promise.all([
+      loadTeamSchedule(league, teamId),
+      getTeamDirectory(league),
+      loadBreakdownIds(league),
+    ]);
+    return buildNextUpcomingGame(
+      league,
+      teamId,
+      games,
+      directory.map((team) => team.id),
+      breakdownIds,
+    );
+  } catch {
+    return null;
+  }
+}
+
 export async function getTeamResearch(league: LeagueId, teamId: string) {
   if (!/^\d+$/.test(teamId)) throw new Error("Unknown team");
-  return cached(`team-research:${league}:${teamId}`, TEAM_TTL, async () => {
+  const research = await cached(`team-research:${league}:${teamId}`, TEAM_TTL, async () => {
     const [directory, roster, stats, starters, standings] = await Promise.all([
       getTeamDirectory(league),
       loadRosterPlayers(league, teamId),
@@ -344,6 +451,8 @@ export async function getTeamResearch(league: LeagueId, teamId: string) {
       fetchedAt: nowIso(),
     };
   });
+  const nextGame = await loadNextUpcomingGame(league, teamId);
+  return { ...research, nextGame };
 }
 
 function categoryRows(category: {

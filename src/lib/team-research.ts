@@ -34,6 +34,36 @@ export type PlayerGroup = {
 
 export type SeasonStat = { label: string; value: string };
 
+export type NextGameOpponent = {
+  id: string;
+  abbr: string;
+  name: string;
+  shortName: string;
+  logo?: string;
+};
+
+export type ScheduledTeamGame = {
+  id: string;
+  startUtc: string;
+  statusState: string;
+  completed: boolean;
+  homeId: string;
+  awayId: string;
+  home: NextGameOpponent;
+  away: NextGameOpponent;
+};
+
+export type NextUpcomingGame = {
+  eventId: string;
+  startUtc: string;
+  statusState: string;
+  home: boolean;
+  matchup: string;
+  opponent: NextGameOpponent;
+  opponentHref: string | null;
+  breakdownHref: string | null;
+};
+
 export type SeasonLine = {
   year: number;
   label: string;
@@ -310,6 +340,52 @@ export function primarySeasonCategory(league: LeagueId, position?: string | null
   if (pos === "RB" || pos === "FB" || pos === "HB") return "rushing";
   if (pos === "WR" || pos === "TE") return "receiving";
   return "defensive";
+}
+
+export function selectNextUpcomingGame(games: ScheduledTeamGame[], now = Date.now()) {
+  const open = games
+    .filter((game) => game.id && !game.completed && game.statusState !== "post")
+    .filter((game) => {
+      if (game.statusState === "in" || game.statusState === "pre") return true;
+      const start = Date.parse(game.startUtc);
+      return Number.isFinite(start) && start >= now;
+    })
+    .sort((a, b) => {
+      if (a.statusState === "in" && b.statusState !== "in") return -1;
+      if (b.statusState === "in" && a.statusState !== "in") return 1;
+      return Date.parse(a.startUtc) - Date.parse(b.startUtc);
+    });
+  return open[0] ?? null;
+}
+
+export function buildNextUpcomingGame(
+  league: LeagueId,
+  teamId: string,
+  games: ScheduledTeamGame[],
+  directoryIds: Iterable<string>,
+  breakdownIds: Iterable<string>,
+  now = Date.now(),
+): NextUpcomingGame | null {
+  const game = selectNextUpcomingGame(games, now);
+  if (!game) return null;
+  const home = game.homeId === teamId;
+  const away = game.awayId === teamId;
+  if (!home && !away) return null;
+  const opponent = home ? game.away : game.home;
+  if (!opponent.id || opponent.id === teamId) return null;
+  const knownTeams = new Set([...directoryIds].map(String));
+  const knownBreakdowns = new Set([...breakdownIds].map(String));
+  const label = opponent.shortName || opponent.name || opponent.abbr;
+  return {
+    eventId: game.id,
+    startUtc: game.startUtc,
+    statusState: game.statusState,
+    home,
+    matchup: home ? `vs. ${label}` : `@ ${label}`,
+    opponent,
+    opponentHref: knownTeams.has(opponent.id) ? `/teams/${league}/${opponent.id}` : null,
+    breakdownHref: knownBreakdowns.has(game.id) ? `/games/${league}/${game.id}` : null,
+  };
 }
 
 export function sideCopy(league: LeagueId, side: ResearchSide) {

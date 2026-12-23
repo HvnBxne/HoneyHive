@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildNextUpcomingGame,
   compareSeasons,
   filterTeams,
   gameLogColumns,
   groupTeamPlayers,
   playerOnSide,
+  selectNextUpcomingGame,
 } from "../src/lib/team-research.ts";
 
 function player(id, position, group, extra = {}) {
@@ -105,6 +107,44 @@ test("season comparison labels this year and last year and does not invent a roo
   assert.equal(nba.thisSeason?.label, "2026-27");
   assert.equal(nba.lastSeason, null);
   assert.equal(nba.lastSeasonNote, "No prior season on record.");
+});
+
+function scheduled(id, startUtc, statusState, home, away, completed = false) {
+  return {
+    id,
+    startUtc,
+    statusState,
+    completed,
+    homeId: home.id,
+    awayId: away.id,
+    home,
+    away,
+  };
+}
+
+test("next upcoming game skips finals and labels home and away matchups", () => {
+  const bills = { id: "2", abbr: "BUF", name: "Buffalo Bills", shortName: "Bills" };
+  const broncos = { id: "7", abbr: "DEN", name: "Denver Broncos", shortName: "Broncos" };
+  const bears = { id: "3", abbr: "CHI", name: "Chicago Bears", shortName: "Bears" };
+  const games = [
+    scheduled("final", "2026-12-20T18:00:00Z", "post", bills, bears, true),
+    scheduled("later", "2026-12-28T18:00:00Z", "pre", bears, bills),
+    scheduled("next", "2026-12-25T21:30:00Z", "pre", broncos, bills),
+  ];
+  const next = selectNextUpcomingGame(games, Date.parse("2026-12-23T19:00:00Z"));
+  assert.equal(next?.id, "next");
+  const away = buildNextUpcomingGame("nfl", "2", games, ["2", "7", "3"], ["next"], Date.parse("2026-12-23T19:00:00Z"));
+  assert.equal(away?.matchup, "@ Broncos");
+  assert.equal(away?.home, false);
+  assert.equal(away?.opponentHref, "/teams/nfl/7");
+  assert.equal(away?.breakdownHref, "/games/nfl/next");
+  const home = buildNextUpcomingGame("nfl", "7", games, ["2", "7"], [], Date.parse("2026-12-23T19:00:00Z"));
+  assert.equal(home?.matchup, "vs. Bills");
+  assert.equal(home?.opponentHref, "/teams/nfl/2");
+  assert.equal(home?.breakdownHref, null);
+  const unknown = buildNextUpcomingGame("ncaaf", "2", games, ["2"], ["next"], Date.parse("2026-12-23T19:00:00Z"));
+  assert.equal(unknown?.opponentHref, null);
+  assert.equal(buildNextUpcomingGame("nfl", "2", [games[0]], ["2"], ["final"]), null);
 });
 
 test("game log columns follow the player role", () => {
