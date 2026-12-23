@@ -7,6 +7,7 @@ import { etDateStamp } from "./upcoming-slate";
 import { refreshAllInhouseRatings } from "./inhouse-ratings";
 import { captureShadowForSnapshot, gradeShadowGame, listShadowCompares, summarizeShadowGrades, type ShadowGrade } from "./shadow-compare";
 import { readAskBenchmark, runAskBenchmark } from "./ask-benchmark";
+import { applyAutoTunePass, loadAutoTuneView } from "./auto-tune";
 import { listTuningHistory, loadTuning } from "./tuning";
 import type { LeagueId } from "./types";
 
@@ -18,6 +19,12 @@ export type AuditJobResult = {
   skipped: number;
   leagues: LeagueId[];
   windows: { early: number; closing: number };
+  full: boolean;
+  autoTune?: {
+    changed: boolean;
+    reason: string;
+    changes: string[];
+  };
 };
 
 async function boardsForLeague(league: LeagueId) {
@@ -62,11 +69,17 @@ async function rebuildSummary(leagues: LeagueId[]) {
   return saveAuditSummary(summary);
 }
 
-export async function runPrivateAuditJob(options?: { leagues?: LeagueId[]; forceGrade?: boolean }): Promise<AuditJobResult> {
+export async function runPrivateAuditJob(options?: {
+  leagues?: LeagueId[];
+  forceGrade?: boolean;
+  full?: boolean;
+  trigger?: "cron" | "owner";
+}): Promise<AuditJobResult> {
   const leagues = options?.leagues?.length ? options.leagues : ACTIVE;
+  const full = Boolean(options?.full);
   await loadTuning().catch(() => null);
   await refreshAllInhouseRatings(leagues);
-  await runAskBenchmark().catch(() => null);
+  if (full) await runAskBenchmark().catch(() => null);
   let captured = 0;
   let graded = 0;
   let skipped = 0;
@@ -112,8 +125,32 @@ export async function runPrivateAuditJob(options?: { leagues?: LeagueId[]; force
     }
   }
 
-  await rebuildSummary(ACTIVE).catch(() => readAuditSummary());
-  return { captured, graded, skipped, leagues, windows: { early, closing } };
+  const summary = await rebuildSummary(ACTIVE).catch(() => readAuditSummary());
+  let autoTune: AuditJobResult["autoTune"];
+  if (full) {
+    const shadowGrades: ShadowGrade[] = [];
+    for (const league of ACTIVE) {
+      for (const date of datesAround(new Date(), 14)) {
+        const grades = await listGradedGames(league, date);
+        for (const grade of grades) {
+          if (grade.shadow) shadowGrades.push(grade.shadow as ShadowGrade);
+        }
+      }
+    }
+    const shadow = summarizeShadowGrades(shadowGrades);
+    const ask = await readAskBenchmark();
+    const tuned = await applyAutoTunePass({
+      trigger: options?.trigger ?? "cron",
+      full: true,
+      captured,
+      graded,
+      summary: summary ?? null,
+      shadow,
+      ask,
+    }).catch(() => null);
+    if (tuned) autoTune = { changed: tuned.decision.changed, reason: tuned.decision.reason, changes: tuned.decision.changes };
+  }
+  return { captured, graded, skipped, leagues, windows: { early, closing }, full, autoTune };
 }
 
 export async function loadPrivateAuditView(league: LeagueId, date: string) {
@@ -136,5 +173,17 @@ export async function loadPrivateAuditView(league: LeagueId, date: string) {
     loadTuning(),
     listTuningHistory(),
   ]);
-  return { snapshots, grades, summary, shadows, shadowSummary: summarizeShadowGrades(shadowGrades), askBenchmark, tuning, tuningHistory };
+  const autoTune = await loadAutoTuneView();
+  return { snapshots, grades, summary, shadows, shadowSummary: summarizeShadowGrades(shadowGrades), askBenchmark, tuning, tuningHistory, autoTune };
+}
+
+export async function loadPrivateAuditHome() {
+  const [askBenchmark, tuning, tuningHistory, autoTune, summary] = await Promise.all([
+    readAskBenchmark(),
+    loadTuning(),
+    listTuningHistory(),
+    loadAutoTuneView(),
+    readAuditSummary(),
+  ]);
+  return { askBenchmark, tuning, tuningHistory, autoTune, summary };
 }
