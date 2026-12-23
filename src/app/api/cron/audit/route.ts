@@ -1,12 +1,15 @@
 import { jsonPrivate } from "@/lib/api-response";
-import { runPrivateAuditJob } from "@/lib/audit-job";
+import { runPrivateAuditJob, runPrivateAuditStage } from "@/lib/audit-job";
+import { type AuditStageName } from "@/lib/audit-steps";
 import { requestHasCronSecret } from "@/lib/cron-auth";
 import { isLeagueId } from "@/lib/leagues";
 import type { LeagueId } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 10;
+
+const STAGES: AuditStageName[] = ["ratings", "capture", "grade", "summary", "ask", "tune"];
 
 function wantsFull(request: Request) {
   const url = new URL(request.url);
@@ -20,15 +23,41 @@ async function run(request: Request) {
   }
   const url = new URL(request.url);
   const leagueParam = url.searchParams.get("league");
-  const leagues = leagueParam && isLeagueId(leagueParam) ? ([leagueParam] as LeagueId[]) : undefined;
+  const stageParam = url.searchParams.get("stage");
+  const indexParam = url.searchParams.get("index");
+  const league = leagueParam && isLeagueId(leagueParam) ? (leagueParam as LeagueId) : undefined;
   try {
-    const result = await runPrivateAuditJob({ leagues, full: wantsFull(request), trigger: "cron" });
+    if (stageParam && STAGES.includes(stageParam as AuditStageName)) {
+      const result = await runPrivateAuditStage({
+        stage: stageParam as AuditStageName,
+        league,
+        index: indexParam == null ? undefined : Number(indexParam),
+        full: wantsFull(request) || stageParam === "ask" || stageParam === "tune",
+        trigger: "cron",
+      });
+      return jsonPrivate({
+        ok: true,
+        captured: result.captured,
+        graded: result.graded,
+        skipped: result.skipped,
+        full: result.full,
+        stage: result.stage,
+        note: result.note,
+      });
+    }
+    const result = await runPrivateAuditJob({
+      leagues: league ? [league] : undefined,
+      full: wantsFull(request),
+      trigger: "cron",
+    });
     return jsonPrivate({
       ok: true,
       captured: result.captured,
       graded: result.graded,
       skipped: result.skipped,
       full: result.full,
+      stage: result.stage,
+      note: result.note,
     });
   } catch (err) {
     return jsonPrivate({ error: err instanceof Error ? err.message : "Could not refresh private snapshots." }, 502);

@@ -9,7 +9,7 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     steps:
-      - name: Refresh private snapshots and grades
+      - name: Refresh private snapshots and grades in short steps
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           SITE_URL: ${{ vars.SITE_URL }}
@@ -19,6 +19,14 @@ jobs:
             exit 0
           fi
           BASE="${SITE_URL:-https://honey-hive-opal.vercel.app}"
-          curl -fsS -X POST "$BASE/api/cron/audit" \
-            -H "Authorization: Bearer $CRON_SECRET" \
-            -H "Content-Type: application/json"
+          post() {
+            curl -fsS -X POST "$BASE/api/cron/audit?$1" \
+              -H "Authorization: Bearer $CRON_SECRET" \
+              -H "Content-Type: application/json"
+          }
+          for league in nfl nba ncaaf mlb; do
+            post "stage=ratings&league=$league"
+            post "stage=capture&league=$league"
+            post "stage=grade&league=$league"
+          done
+          post "stage=summary"
