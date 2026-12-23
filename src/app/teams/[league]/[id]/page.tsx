@@ -35,34 +35,36 @@ function NextGameBanner({ game }: { game: NextUpcomingGame | null }) {
     <section className="rounded-2xl border border-gold/30 bg-surface p-4">
       <div className="text-[11px] font-semibold uppercase tracking-wide text-honey">Next Upcoming Game</div>
       {game ? (
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          {game.opponent.logo ? (
-            // ESPN opponent logos come from the live team schedule feed.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={game.opponent.logo} alt="" width={48} height={48} className="h-12 w-12 object-contain" />
-          ) : null}
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold text-muted">{game.home ? "vs." : "@"}</span>
-              {game.opponentHref ? (
-                <Link
-                  href={game.opponentHref}
-                  className="inline-flex min-h-11 items-center rounded-full bg-gold px-3 py-1.5 text-sm font-semibold text-bg"
-                >
-                  {opponentLabel}
-                </Link>
-              ) : (
-                <span className="text-base font-semibold">{opponentLabel}</span>
-              )}
-            </div>
-            <div className="mt-1 whitespace-nowrap text-sm text-muted">
-              {game.statusState === "in" ? "Live now" : formatWhen(game.startUtc)}
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+          <div className="flex min-w-0 items-start gap-3 sm:flex-1 sm:items-center">
+            {game.opponent.logo ? (
+              // ESPN opponent logos come from the live team schedule feed.
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={game.opponent.logo} alt="" width={48} height={48} className="h-12 w-12 shrink-0 object-contain" />
+            ) : null}
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold text-muted">{game.home ? "vs." : "@"}</span>
+                {game.opponentHref ? (
+                  <Link
+                    href={game.opponentHref}
+                    className="inline-flex min-h-11 max-w-full items-center rounded-full bg-gold px-3 py-1.5 text-sm font-semibold text-bg"
+                  >
+                    {opponentLabel}
+                  </Link>
+                ) : (
+                  <span className="text-base font-semibold">{opponentLabel}</span>
+                )}
+              </div>
+              <div className="mt-1 text-sm leading-5 text-muted">
+                {game.statusState === "in" ? "Live now" : formatWhen(game.startUtc)}
+              </div>
             </div>
           </div>
           {game.breakdownHref ? (
             <Link
               href={game.breakdownHref}
-              className="inline-flex min-h-11 items-center rounded-full bg-surface-2 px-3 py-1.5 text-sm font-semibold text-gold"
+              className="inline-flex min-h-11 w-full shrink-0 items-center justify-center rounded-full bg-surface-2 px-3 py-1.5 text-sm font-semibold text-gold sm:w-auto"
             >
               Game Breakdown
             </Link>

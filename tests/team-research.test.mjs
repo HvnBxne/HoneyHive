@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   activeTeamPlayers,
@@ -242,6 +243,13 @@ test("head-to-head window keeps this season and last season games against the up
     researchWindowGames(5, current, last, "DEN").map((game) => game.eventId),
     ["1", "2"],
   );
+});
+
+test("next upcoming game stacks the breakdown button below the matchup on mobile", () => {
+  const page = readFileSync(new URL("../src/app/teams/[league]/[id]/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4/);
+  assert.match(page, /w-full shrink-0 items-center justify-center[\s\S]*sm:w-auto/);
+  assert.doesNotMatch(page, /whitespace-nowrap text-sm text-muted/);
 });
 
 test("game log columns follow the player role", () => {
