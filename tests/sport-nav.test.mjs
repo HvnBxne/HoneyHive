@@ -47,5 +47,6 @@ test("top picks page keeps sport pills and ranked cards only", () => {
   assert.match(topPicks, /NCAAF/);
   assert.doesNotMatch(topPicks, /Top Games|Top 10 Players/);
   assert.match(topPicks, /league=\$\{league\}/);
+  assert.match(topPicks, /cursor=/);
   assert.match(topPicks, /Promise\.allSettled/);
 });

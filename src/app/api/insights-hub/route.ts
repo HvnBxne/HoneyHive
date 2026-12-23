@@ -10,8 +10,9 @@ export const maxDuration = 10;
 export async function GET(request: NextRequest) {
   const book = parseBookParam(request.nextUrl.searchParams.get("book"));
   const league = request.nextUrl.searchParams.get("league") ?? "all";
+  const cursor = request.nextUrl.searchParams.get("cursor") ?? "0";
   try {
-    return jsonOk(await buildInsightsHub(book, league), 45);
+    return jsonOk(await buildInsightsHub(book, league, cursor), 45);
   } catch (err) {
     return jsonError({
       error: "Top picks unavailable",
@@ -23,6 +24,7 @@ export async function GET(request: NextRequest) {
       sportPlayers: { nfl: [], nba: [], ncaaf: [], mlb: [] },
       seasons: [],
       games: [],
+      nextCursor: null,
     });
   }
 }

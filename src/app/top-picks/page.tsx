@@ -21,10 +21,33 @@ const SPORT_PILLS: { id: LeagueId | "all"; label: string }[] = [
 
 const SPORT_IDS: LeagueId[] = ["nfl", "nba", "mlb", "ncaaf"];
 
+async function loadLeaguePicks(book: string, league: LeagueId): Promise<InsightsHubPayload> {
+  const picks: OverviewPick[] = [];
+  let games: InsightsHubPayload["games"] = [];
+  let updatedAt = "";
+  let cursor = "0";
+  for (let step = 0; step < 24 && cursor; step += 1) {
+    const path = `/api/insights-hub?book=${encodeURIComponent(book)}&league=${league}&cursor=${encodeURIComponent(cursor)}`;
+    const page = await api<InsightsHubPayload>(path).catch(() => api<InsightsHubPayload>(path));
+    picks.push(...(page.bestPicks ?? []));
+    if (page.games?.length) games = page.games;
+    updatedAt = page.updatedAt || updatedAt;
+    const next = page.nextCursor || "";
+    cursor = next && next !== cursor ? next : "";
+  }
+  return {
+    updatedAt,
+    bestPicks: picks,
+    topGames: [],
+    players: [],
+    sportPlayers: { nfl: [], nba: [], ncaaf: [], mlb: [] },
+    seasons: [],
+    games,
+  };
+}
+
 async function loadTopPicks(book: string): Promise<InsightsHubPayload> {
-  const settled = await Promise.allSettled(
-    SPORT_IDS.map((league) => api<InsightsHubPayload>(`/api/insights-hub?book=${encodeURIComponent(book)}&league=${league}`)),
-  );
+  const settled = await Promise.allSettled(SPORT_IDS.map((league) => loadLeaguePicks(book, league)));
   const parts = settled.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
   if (!parts.length) {
     const failed = settled.find((result) => result.status === "rejected");

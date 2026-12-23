@@ -136,15 +136,6 @@ function bestAcrossBooks(bookLines: NonNullable<PropRow["bookLines"]>, anytime: 
   return { over, under };
 }
 
-async function mapPool<T, R>(items: T[], size: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = [];
-  for (let i = 0; i < items.length; i += size) {
-    const chunk = items.slice(i, i + size);
-    out.push(...(await Promise.all(chunk.map(fn))));
-  }
-  return out;
-}
-
 async function loadActionScoreboard(league: LeagueId) {
   const meta = LEAGUE_MAP[league];
   return cached(`an:props-board:${league}`, PROPS_TTL, async () => {
@@ -230,20 +221,28 @@ export async function getActionNetworkProps(league: LeagueId, marketKey: string,
     ]);
     if (!games.length) return [];
     const pick = MARKET_PICK[marketKey];
-    const groups = await mapPool(games, 6, async (game) => {
-      try {
-        const payload = await fetchJson<{
-          players?: Record<string, AnPlayer> | AnPlayer[];
-          player_props?: Record<string, AnProp[]>;
-        }>(`https://api.actionnetwork.com/web/v2/games/${game.id}/props?stateCode=NJ&customPickType=${pick}`, {
-          headers: AN_HEADERS,
-          timeoutMs: 3500,
-        });
-        return rowsFromGame(league, marketKey, marketLabel, game, payload, books);
-      } catch {
-        return [] as PropRow[];
-      }
-    });
+    const deadline = Date.now() + 4000;
+    const groups: PropRow[][] = [];
+    for (let i = 0; i < games.length && Date.now() < deadline; i += 8) {
+      const chunk = games.slice(i, i + 8);
+      const rows = await Promise.all(
+        chunk.map(async (game) => {
+          try {
+            const payload = await fetchJson<{
+              players?: Record<string, AnPlayer> | AnPlayer[];
+              player_props?: Record<string, AnProp[]>;
+            }>(`https://api.actionnetwork.com/web/v2/games/${game.id}/props?stateCode=NJ&customPickType=${pick}`, {
+              headers: AN_HEADERS,
+              timeoutMs: 2500,
+            });
+            return rowsFromGame(league, marketKey, marketLabel, game, payload, books);
+          } catch {
+            return [] as PropRow[];
+          }
+        }),
+      );
+      groups.push(...rows);
+    }
     return groups.flat();
   });
 }

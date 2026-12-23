@@ -105,7 +105,7 @@ async function fetchMarketRows(league: LeagueId, marketKey: string) {
   if (!market) return { rows: [] as PropRow[], unavailable: "That prop market is not available." };
   const path = market.path ? `/${market.path}` : "";
   const url = `https://www.scoresandodds.com/${meta.saoLeague}/props${path}`;
-  const res = await fetchText(url);
+  const res = await fetchText(url, { timeoutMs: 5000 });
   if (!res.ok) return { rows: [] as PropRow[], unavailable: `ScoresAndOdds returned HTTP ${res.status}` };
   if (market.key === "touchdowns") return { rows: parseAnytimeTouchdowns(res.text, league) };
   const rows = parsePropsHtml(res.text, league, market.key, market.label).map((row) =>

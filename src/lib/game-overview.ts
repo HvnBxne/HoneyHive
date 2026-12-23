@@ -18,6 +18,7 @@ import { statyxConfigured } from "./statyx";
 import { looksLikeAltPropLine, shortPropMarket, signedLine } from "./pick-label";
 import { attachIndexQuotes, buildQuoteIndex, compactDigest, PROP_MODEL_VERSION } from "./prop-quotes";
 import { evaluateRowSides, resolvePropStat } from "./prop-evaluation";
+import { getBoardWithLines } from "./lines";
 import { loadSnapshot, snapshotLeague } from "./snapshot";
 import { deriveSignals, getSplits, matchSplitToGame } from "./splits";
 import { filterPropForBook, type PreferredBookId } from "./sportsbooks";
@@ -783,6 +784,101 @@ export async function buildGameOverview(leagueParam: string, bookId: PreferredBo
       spotlight: ranked.spotlight,
       valuePlays: ranked.valuePlays,
       trackRecord: emptyTrackRecord(),
+    };
+  });
+}
+
+export type TopPickSlice = {
+  updatedAt: string;
+  picks: OverviewPick[];
+  games: { id: string; league: LeagueId; startUtc: string; statusState: string; statusDetail: string; completed: boolean }[];
+  nextCursor: string | null;
+};
+
+export async function buildTopPickSlice(league: LeagueId, bookId: PreferredBookId = "all", cursor = "0"): Promise<TopPickSlice> {
+  const propsOnly = cursor.startsWith("p");
+  const offset = Math.max(0, Number.parseInt(propsOnly ? cursor.slice(1) : cursor, 10) || 0);
+  return cached(`top-pick-slice:${league}:${bookId}:${propsOnly ? "p" : ""}${offset}`, 45_000, async () => {
+    const started = Date.now();
+    if (league === "mlb") {
+      const board = await getBoardWithLines("mlb").catch(() => null);
+      if (board?.offseason) return { updatedAt: nowIso(), picks: [], games: [], nextCursor: null };
+    }
+    const snapshot = await loadSnapshot();
+    const saved = snapshotLeague(snapshot, league);
+    const leagueContext = await buildInsightsLeagueContext(league, bookId);
+    const games = leagueContext.slate.map((game) => ({
+      id: game.id,
+      league: game.league,
+      startUtc: game.startUtc,
+      statusState: game.statusState,
+      statusDetail: game.statusDetail,
+      completed: game.completed,
+    }));
+    if (!leagueContext.slate.length) {
+      return { updatedAt: nowIso(), picks: [], games, nextCursor: null };
+    }
+    const splitsPayload = await getSplits(league).catch(() => ({ games: saved?.splits ?? [] }));
+    const splits = splitsPayload.games.length ? splitsPayload.games : saved?.splits ?? [];
+    const slateProps = leagueContext.props.filter((row) => leagueContext.slate.some((game) => findGameFromMatchup([game], row.matchup)));
+    const playerIndex = await getLeaguePlayerIndex(league).catch(() => ({}) as Record<string, { id: string; position: string; team: string }>);
+    const identified = slateProps.map((row) => ({
+      ...row,
+      espnPlayerId: row.espnPlayerId || playerIndex[normalizeName(row.playerName)]?.id || undefined,
+    }));
+    const quoteIndex = buildQuoteIndex(identified, { games: leagueContext.slate, snapshotAt: leagueContext.dataCutoff });
+    const matchedProps = filterAvailablePropRows(propsForBook(attachIndexQuotes(identified, quoteIndex), bookId), leagueContext.mergedInjuries);
+    const playerIds = [...new Set(matchedProps.map((row) => row.espnPlayerId).filter((id): id is string => Boolean(id)))].sort();
+    const picks: OverviewPick[] = [];
+    if (!propsOnly && offset === 0) {
+      for (const game of leagueContext.slate) {
+        if (game.statusState !== "pre") continue;
+        const split = matchSplitToGame(game, splits) ?? null;
+        const awayResults = leagueContext.seasonResults.get(game.away.id) ?? [];
+        const homeResults = leagueContext.seasonResults.get(game.home.id) ?? [];
+        const context = sharpContextForGame(game, awayResults, homeResults, leagueContext.leagueAvg, leagueContext.mergedInjuries);
+        const signals = deriveSignals(game, split ?? undefined);
+        picks.push(...gameLevelPicks(game, awayResults, homeResults, split, leagueContext.leagueAvg, leagueContext.mergedInjuries, context, signals));
+      }
+    }
+    let next = offset;
+    let batches = 0;
+    while (next < playerIds.length && ((propsOnly && batches === 0) || Date.now() - started < 5_000)) {
+      const batch = playerIds.slice(next, next + 20);
+      const batchIds = new Set(batch);
+      const logs = await mapPool(batch, 10, async (id) => [id, await getPlayerGameLog(league, id, undefined, 2000).catch(() => null)] as const);
+      const logById = new Map(logs);
+      for (const game of leagueContext.slate) {
+        if (game.statusState !== "pre") continue;
+        const awayResults = leagueContext.seasonResults.get(game.away.id) ?? [];
+        const homeResults = leagueContext.seasonResults.get(game.home.id) ?? [];
+        for (const row of matchedProps) {
+          if (!row.espnPlayerId || !batchIds.has(row.espnPlayerId) || !findGameFromMatchup([game], row.matchup)) continue;
+          const log = logById.get(row.espnPlayerId);
+          if (!log) continue;
+          const pick = propPick(
+            game,
+            row,
+            log,
+            leagueContext.mergedInjuries,
+            leagueContext.leagueAvg,
+            pointsAllowed(awayResults),
+            pointsAllowed(homeResults),
+            row.espnPlayerId,
+            leagueContext.statyx,
+            quoteIndex,
+          );
+          if (pick) picks.push(pick);
+        }
+      }
+      next += batch.length;
+      batches += 1;
+    }
+    return {
+      updatedAt: nowIso(),
+      picks,
+      games,
+      nextCursor: next < playerIds.length ? `p${next}` : null,
     };
   });
 }

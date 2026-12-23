@@ -2,7 +2,7 @@ import { resolveHeadshot } from "./headshots";
 import { cached, fetchJson, nowIso } from "./http";
 import { expectedValue, modelEdge, modelHitRate } from "./insight-ranks";
 import { LEAGUE_MAP } from "./leagues";
-import { buildGameOverview } from "./game-overview";
+import { buildTopPickSlice } from "./game-overview";
 import { rankAllSportsPicks } from "./top-picks-rank";
 import type { PreferredBookId } from "./sportsbooks";
 import type { GameOverviewCard, LeagueId, OverviewPick } from "./types";
@@ -60,6 +60,7 @@ export type InsightsHubPayload = {
   sportPlayers: Record<LeagueId, InsightsHubPlayer[]>;
   seasons: { league: LeagueId; label: string }[];
   games: { id: string; league: LeagueId; startUtc: string; statusState: string; statusDetail: string; completed: boolean }[];
+  nextCursor?: string | null;
 };
 
 function blockedPick(pick: OverviewPick) {
@@ -263,32 +264,11 @@ export async function buildSeasonLeaders() {
   });
 }
 
-function hubGames(overview: Awaited<ReturnType<typeof buildGameOverview>>) {
-  return overview.games.map((card) => ({
-    id: card.game.id,
-    league: card.game.league,
-    startUtc: card.game.startUtc,
-    statusState: card.game.statusState,
-    statusDetail: card.game.statusDetail,
-    completed: card.game.completed,
-  }));
-}
-
 function leanPick(pick: OverviewPick): OverviewPick {
   return {
     ...pick,
     why: pick.why.length > 280 ? `${pick.why.slice(0, 277).trim()}…` : pick.why,
     provenance: pick.provenance.slice(0, 2),
-  };
-}
-
-async function leagueHub(league: LeagueId, bookId: PreferredBookId) {
-  const overview = await buildGameOverview(league, bookId);
-  const pool = overview.rankPool ?? [...overview.games.flatMap((card) => card.picks), ...(overview.reserve ?? [])];
-  return {
-    updatedAt: overview.updatedAt || nowIso(),
-    picks: rankAllSportsPicks(pool, 40).map(leanPick),
-    games: hubGames(overview),
   };
 }
 
@@ -308,22 +288,32 @@ function withBudget<T>(promise: Promise<T>, ms: number) {
   });
 }
 
-export async function buildInsightsHub(bookId: PreferredBookId = "all", leagueParam = "all"): Promise<InsightsHubPayload> {
-  const leagues = ACTIVE.filter((league) => leagueParam === "all" || !leagueParam || league === leagueParam);
-  const scope = leagues.length ? leagues : ACTIVE;
-  return cached(`insights-hub:${bookId}:${scope.join(",")}`, 45_000, async () => {
-    const budgetMs = scope.length === 1 ? 9_000 : 8_000;
-    const settled = await Promise.all(scope.map((league) => withBudget(leagueHub(league, bookId), budgetMs)));
-    const parts = settled.filter((part): part is NonNullable<typeof part> => Boolean(part));
-    if (!parts.length) throw new Error("Top picks are unavailable right now.");
+export async function buildInsightsHub(bookId: PreferredBookId = "all", leagueParam = "all", cursor = "0"): Promise<InsightsHubPayload> {
+  const league = ACTIVE.find((item) => item === leagueParam);
+  if (league) {
+    const slice = await buildTopPickSlice(league, bookId, cursor);
     return {
-      updatedAt: parts.map((part) => part.updatedAt).sort().at(-1) || nowIso(),
-      bestPicks: rankAllSportsPicks(parts.flatMap((part) => part.picks), 80),
+      updatedAt: slice.updatedAt,
+      bestPicks: slice.picks.map(leanPick),
       topGames: [],
       players: [],
       sportPlayers: { nfl: [], nba: [], ncaaf: [], mlb: [] },
       seasons: [],
-      games: parts.flatMap((part) => part.games),
+      games: slice.games,
+      nextCursor: slice.nextCursor,
     };
-  });
+  }
+  const settled = await Promise.all(ACTIVE.map((item) => withBudget(buildTopPickSlice(item, bookId, "0"), 7_000)));
+  const parts = settled.filter((part): part is NonNullable<typeof part> => Boolean(part));
+  if (!parts.length) throw new Error("Top picks are unavailable right now.");
+  return {
+    updatedAt: parts.map((part) => part.updatedAt).sort().at(-1) || nowIso(),
+    bestPicks: rankAllSportsPicks(parts.flatMap((part) => part.picks), 80).map(leanPick),
+    topGames: [],
+    players: [],
+    sportPlayers: { nfl: [], nba: [], ncaaf: [], mlb: [] },
+    seasons: [],
+    games: parts.flatMap((part) => part.games),
+    nextCursor: parts.some((part) => part.nextCursor) ? "more" : null,
+  };
 }

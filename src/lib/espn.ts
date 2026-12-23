@@ -393,6 +393,7 @@ export async function getPlayerGameLog(
   league: LeagueId,
   athleteId: string,
   season?: string,
+  timeoutMs?: number,
 ): Promise<{ player: PlayerProfile; games: GameLogEntry[]; labels: string[]; names: string[]; season?: string }> {
   const meta = LEAGUE_MAP[league];
   const seasonQs = season ? `?season=${season}` : league === "mlb" ? "?season=2026" : "";
@@ -420,6 +421,7 @@ export async function getPlayerGameLog(
       athlete?: { displayName?: string; headshot?: { href?: string } };
     }>(
       `https://site.web.api.espn.com/apis/common/v3/sports/${meta.espnSport}/${meta.espnLeague}/athletes/${athleteId}/gamelog${seasonQs}`,
+      timeoutMs ? { timeoutMs } : undefined,
     );
     const names = data.names ?? [];
     const regular =
