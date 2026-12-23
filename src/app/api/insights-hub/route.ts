@@ -1,0 +1,27 @@
+import { NextRequest } from "next/server";
+import { jsonError, jsonOk } from "@/lib/api-response";
+import { buildInsightsHub } from "@/lib/insights-hub";
+import { parseBookParam } from "@/lib/sportsbooks";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 30;
+
+export async function GET(request: NextRequest) {
+  const book = parseBookParam(request.nextUrl.searchParams.get("book"));
+  try {
+    return jsonOk(await buildInsightsHub(book), 45);
+  } catch (err) {
+    return jsonError({
+      error: "Insights unavailable",
+      detail: err instanceof Error ? err.message : String(err),
+      updatedAt: new Date().toISOString(),
+      bestPicks: [],
+      topGames: [],
+      players: [],
+      sportPlayers: { nfl: [], nba: [], ncaaf: [], mlb: [] },
+      seasons: [],
+      games: [],
+    });
+  }
+}

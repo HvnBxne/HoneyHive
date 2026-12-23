@@ -47,11 +47,20 @@ function compactPickTitle(pick: OverviewPick) {
 export function PickCard({
   pick,
   game,
+  eyebrow,
 }: {
   pick: OverviewPick;
-  game: GameOverviewCard["game"] | null;
+  game: {
+    id?: string;
+    league?: OverviewPick["league"];
+    startUtc: string;
+    statusState: string;
+    statusDetail?: string;
+    completed?: boolean;
+  } | null;
+  eyebrow?: string | null;
 }) {
-  const timeLabel = game ? (game.statusState === "pre" ? formatWhen(game.startUtc) : game.statusDetail) : null;
+  const timeLabel = game ? (game.statusState === "pre" ? formatWhen(game.startUtc) : game.statusDetail || null) : null;
   return (
     <CollapsedPickCard
       league={pick.league}
@@ -66,13 +75,18 @@ export function PickCard({
       modelHitPct={pick.projection?.hitProbability ?? null}
       score={pick.compositeScore}
       leg={pickLeg(pick)}
-      lockedGame={game}
+      lockedGame={
+        game?.id && game.league
+          ? { id: game.id, league: game.league, statusState: game.statusState, completed: Boolean(game.completed) }
+          : null
+      }
       why={pick.why}
       projection={pick.projection}
       availability={pick.availability}
       provenance={pick.provenance}
       askQuery={pick.playerName ? `${pick.playerName} last 5 games` : `${pick.awayAbbr} vs ${pick.homeAbbr}`}
       href={`/games/${pick.league}/${pick.eventId}`}
+      eyebrow={eyebrow}
     />
   );
 }

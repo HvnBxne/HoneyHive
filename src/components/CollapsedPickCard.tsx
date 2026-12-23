@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { formatOdds } from "@/lib/http";
 import { ProvenanceBadge } from "./Badges";
 import { DeepStatSearch } from "./DeepStatSearch";
 import { ParlayButton } from "./ParlayButton";
 import { PlayerHeadshot } from "./PlayerHeadshot";
 import { PregameLock } from "./PregameLock";
-import type { ParlayLeg } from "@/lib/parlay";
+import { canAddToParlay, type ParlayLeg } from "@/lib/parlay";
 import type { Game, LeagueId, PickProjection, Provenance } from "@/lib/types";
 
 export function CollapsedPickCard({
@@ -114,7 +115,12 @@ export function CollapsedPickCard({
                 player={playerName}
               />
             ) : leg ? (
-              <ParlayButton compact leg={leg} />
+              <>
+                <ParlayButton compact leg={leg} />
+                {!canAddToParlay(leg) && leg.odds != null && Number.isFinite(leg.odds) && leg.odds !== 0 ? (
+                  <span className="text-xs font-semibold tabular-nums text-honey">{formatOdds(leg.odds)}</span>
+                ) : null}
+              </>
             ) : null}
           </div>
         </div>
