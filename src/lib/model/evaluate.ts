@@ -1,4 +1,5 @@
 import { average } from "../http";
+import { currentTuning } from "../tuning";
 import type { Game, GameLogEntry, GameProjection, LeagueId, PickProjection, PropModelView, SplitGame, SplitSignal } from "../types";
 import type { TeamResult } from "../team-results";
 import { compositeScore, workloadFloor } from "./composite";
@@ -329,10 +330,11 @@ export function scorePropModel(input: {
       }
     }
     if (specificUsage) {
-      dist = scaleDistribution(dist, input.usageFactor as number);
+      dist = scaleDistribution(dist, 1 + ((input.usageFactor as number) - 1) * currentTuning().model.usageScale);
     }
     if (input.opponentAllowed != null && input.leagueAvgAllowed > 0) {
-      const defenseShift = Math.max(-0.03, Math.min(0.03, input.opponentAllowed / input.leagueAvgAllowed - 1));
+      const cap = currentTuning().model.matchupShift;
+      const defenseShift = Math.max(-cap, Math.min(cap, input.opponentAllowed / input.leagueAvgAllowed - 1));
       if (defenseShift) dist = scaleDistribution(dist, 1 + defenseShift);
     }
   }

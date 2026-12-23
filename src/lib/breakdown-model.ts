@@ -20,11 +20,11 @@ export function applySymmetricHomeBump(away: number, home: number, bump: number)
   return { away: away - bump / 2, home: home + bump / 2 };
 }
 
-export function totalDriftCap(league: LeagueId) {
-  if (league === "nba") return 4.5;
+export function totalDriftCap(league: LeagueId, tuning?: { totalDriftNfl: number; totalDriftNba: number }) {
+  if (league === "nba") return tuning?.totalDriftNba ?? 4.5;
   if (league === "mlb") return 1;
   if (league === "ncaaf") return 4.5;
-  return 2.5;
+  return tuning?.totalDriftNfl ?? 2.5;
 }
 
 export function propShift(
