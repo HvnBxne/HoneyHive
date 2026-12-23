@@ -35,6 +35,7 @@ function navActive(pathname: string, href: string) {
 
 function sportPageActive(pathname: string, path: string) {
   if (path === "/breakdowns") return pathname.startsWith("/breakdowns") || pathname.startsWith("/games/");
+  if (path === "/teams") return pathname === "/teams" || pathname.startsWith("/teams/");
   return pathname === path || pathname.startsWith(`${path}/`);
 }
 
@@ -107,7 +108,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 
   const visibleHits = q.trim().length < 2 ? [] : hits;
   const active = useMemo(() => pathname, [pathname]);
-  const activeLeague = parseLeague(searchParams.get("league"), "nfl");
+  const pathLeague = pathname.startsWith("/teams/") ? pathname.split("/")[2] : null;
+  const activeLeague = parseLeague(searchParams.get("league") || pathLeague, "nfl");
   const onSportPage = SPORT_PAGES.some((page) => sportPageActive(pathname, page.path));
   const nextSportMenuKey = onSportPage ? `${pathname}:${activeLeague}` : "";
   if (nextSportMenuKey !== sportMenuKey) {

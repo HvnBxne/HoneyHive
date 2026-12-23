@@ -13,6 +13,7 @@ export const TRAFFIC_TABS = [
   "Ask",
   "Edge",
   "Real Value",
+  "Teams",
   "Calc",
   "Picks",
   "My Picks",

@@ -15,11 +15,11 @@ export function PlayerHeadshot({
   league: LeagueId;
   playerId?: string | null;
   headshot?: string | null;
-  size?: 28 | 32;
+  size?: 28 | 32 | 40 | 44;
 }) {
   const src = resolveHeadshot(league, { headshot, playerId });
   const [failed, setFailed] = useState(false);
-  const dim = size === 32 ? "h-8 w-8" : "h-7 w-7";
+  const dim = size === 44 ? "h-11 w-11" : size === 40 ? "h-10 w-10" : size === 32 ? "h-8 w-8" : "h-7 w-7";
 
   if (src && !failed) {
     return (

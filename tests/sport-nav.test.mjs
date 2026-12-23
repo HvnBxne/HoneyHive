@@ -11,13 +11,14 @@ test("sport menu links lock each page to the chosen league", () => {
   assert.deepEqual(SPORT_MENU_ORDER, ["nfl", "nba", "mlb", "ncaaf"]);
   assert.deepEqual(
     SPORT_PAGES.map((page) => page.label),
-    ["Game Breakdowns", "Lines", "Where's The Money?", "Live", "Real Value"],
+    ["Game Breakdowns", "Lines", "Where's The Money?", "Live", "Real Value", "Teams"],
   );
   assert.equal(sportPageHref("/breakdowns", "nfl"), "/breakdowns?league=nfl");
   assert.equal(sportPageHref("/props", "nba"), "/props?league=nba");
   assert.equal(sportPageHref("/splits", "mlb"), "/splits?league=mlb");
   assert.equal(sportPageHref("/live", "ncaaf"), "/live?league=ncaaf");
   assert.equal(sportPageHref("/edge", "nfl"), "/edge?league=nfl");
+  assert.equal(sportPageHref("/teams", "nba"), "/teams?league=nba");
 });
 
 test("sport pages fall back to NFL when the league query is missing or unknown", () => {

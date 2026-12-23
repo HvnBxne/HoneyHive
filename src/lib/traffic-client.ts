@@ -37,6 +37,7 @@ export function tabFromPath(pathname: string) {
   if (pathname.startsWith("/live")) return "Live";
   if (pathname.startsWith("/ask")) return "Ask";
   if (pathname.startsWith("/edge")) return "Real Value";
+  if (pathname.startsWith("/teams")) return "Teams";
   if (pathname.startsWith("/calculators")) return "Calc";
   if (pathname.startsWith("/picks")) return "My Picks";
   return null;
