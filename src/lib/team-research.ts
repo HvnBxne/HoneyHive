@@ -1,3 +1,4 @@
+import { normalizeTeamAbbr } from "./hit-rates";
 import type { LeagueId } from "./types";
 
 export type ResearchSide = "offense" | "defense";
@@ -11,6 +12,8 @@ export type TeamDirectoryEntry = {
   logo?: string;
   record?: string;
   color?: string;
+  alternateColor?: string;
+  nickname?: string;
 };
 
 export type RosterPlayer = {
@@ -21,10 +24,30 @@ export type RosterPlayer = {
   jersey?: string;
   headshot?: string;
   injury?: string;
+  status?: string;
   group: string;
   starter?: boolean;
   slot?: string;
 };
+
+export type ResearchGame = {
+  eventId: string;
+  date: string;
+  opponent: string;
+  opponentAbbr: string;
+  atVs: string;
+  result?: string;
+  score?: string;
+  stats: Record<string, number>;
+};
+
+export type PostedStatLine = {
+  stat: string;
+  line: number;
+  market: string;
+};
+
+export type ResearchWindow = 5 | 10 | 20 | "season" | "last" | "h2h";
 
 export type PlayerGroup = {
   id: string;
@@ -386,6 +409,105 @@ export function buildNextUpcomingGame(
     opponentHref: knownTeams.has(opponent.id) ? `/teams/${league}/${opponent.id}` : null,
     breakdownHref: knownBreakdowns.has(game.id) ? `/games/${league}/${game.id}` : null,
   };
+}
+
+export function playerUnavailable(status?: string | null) {
+  const text = (status ?? "").trim();
+  if (!text) return false;
+  if (/^(ir|pup|nfi)$/i.test(text)) return true;
+  return /\b(out|ir|injured reserve|pup|nfi|physically unable to perform|non[- ]football injury|non[- ]football illness|suspended|suspension|inactive|doubtful)\b/i.test(
+    text,
+  );
+}
+
+export function isActiveTeamPlayer(player: Pick<RosterPlayer, "injury" | "group" | "status">) {
+  const group = player.group.trim().toLowerCase();
+  if (group === "practicesquad" || group === "injuredreserveorout" || group === "suspended") return false;
+  if (playerUnavailable(player.injury) || playerUnavailable(player.status)) return false;
+  if (/practice squad|inactive|injured reserve/i.test(player.status ?? "")) return false;
+  return true;
+}
+
+export function activeTeamPlayers<T extends Pick<RosterPlayer, "injury" | "group" | "status">>(players: T[]) {
+  return players.filter((player) => isActiveTeamPlayer(player));
+}
+
+export function gamesAgainstOpponent<T extends { opponentAbbr?: string }>(games: T[], opponentAbbr?: string | null) {
+  const needle = normalizeTeamAbbr(opponentAbbr);
+  if (!needle) return [];
+  return games.filter((game) => normalizeTeamAbbr(game.opponentAbbr) === needle);
+}
+
+export function researchWindowGames(
+  window: ResearchWindow,
+  currentGames: ResearchGame[],
+  lastSeasonGames: ResearchGame[],
+  opponentAbbr?: string | null,
+) {
+  if (window === "h2h") return gamesAgainstOpponent([...currentGames, ...lastSeasonGames], opponentAbbr);
+  if (window === "last") return lastSeasonGames;
+  if (window === "season") return currentGames;
+  return currentGames.slice(0, window);
+}
+
+export function researchStatChoices(league: LeagueId, position?: string | null): { key: string; label: string }[] {
+  const pos = normalizeRosterPosition(position);
+  if (league === "nba") {
+    return [
+      { key: "points", label: "Points" },
+      { key: "totalRebounds", label: "Rebounds" },
+      { key: "assists", label: "Assists" },
+      { key: "threePointersMade", label: "3PM" },
+    ];
+  }
+  if (league === "mlb" && isPitcher(pos)) {
+    return [
+      { key: "strikeouts", label: "Ks" },
+      { key: "innings", label: "IP" },
+      { key: "earnedRuns", label: "ER" },
+      { key: "walks", label: "BB" },
+    ];
+  }
+  if (league === "mlb") {
+    return [
+      { key: "hits", label: "Hits" },
+      { key: "homeRuns", label: "HR" },
+      { key: "RBIs", label: "RBI" },
+      { key: "runs", label: "Runs" },
+    ];
+  }
+  if (pos === "QB") {
+    return [
+      { key: "passingYards", label: "Pass Yds" },
+      { key: "passingTouchdowns", label: "Pass TD" },
+      { key: "rushingYards", label: "Rush Yds" },
+    ];
+  }
+  if (pos === "RB" || pos === "FB" || pos === "HB") {
+    return [
+      { key: "rushingYards", label: "Rush Yds" },
+      { key: "receivingYards", label: "Rec Yds" },
+      { key: "receptions", label: "Receptions" },
+      { key: "anytimeTouchdowns", label: "TDs" },
+    ];
+  }
+  if (pos === "WR" || pos === "TE") {
+    return [
+      { key: "receivingYards", label: "Rec Yds" },
+      { key: "receptions", label: "Receptions" },
+      { key: "receivingTouchdowns", label: "TDs" },
+    ];
+  }
+  return [
+    { key: "totalTackles", label: "Tackles" },
+    { key: "sacks", label: "Sacks" },
+    { key: "interceptions", label: "INT" },
+  ];
+}
+
+export function h2hTabLabel(opponentAbbr?: string | null) {
+  const abbr = normalizeTeamAbbr(opponentAbbr);
+  return abbr ? `H2H vs ${abbr}` : "H2H";
 }
 
 export function sideCopy(league: LeagueId, side: ResearchSide) {

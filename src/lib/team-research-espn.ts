@@ -2,8 +2,10 @@ import { getPlayerGameLog, getTeams, getUpcomingScoreboard } from "./espn";
 import { espnHeadshotUrl } from "./headshots";
 import { cached, fetchJson, normalizeName, nowIso } from "./http";
 import { LEAGUE_MAP } from "./leagues";
+import { getLeagueInjuries, injuryForPlayer } from "./model/injuries";
 import { getProps } from "./props";
 import {
+  activeTeamPlayers,
   buildNextUpcomingGame,
   compareSeasons,
   gameLogColumns,
@@ -12,6 +14,8 @@ import {
   seasonStatKeys,
   type NextGameOpponent,
   type NextUpcomingGame,
+  type PostedStatLine,
+  type ResearchGame,
   type RosterPlayer,
   type ScheduledTeamGame,
   type SeasonStat,
@@ -212,7 +216,9 @@ async function loadRosterPlayers(league: LeagueId, teamId: string) {
       const id = String(athlete.id ?? "");
       const name = athlete.displayName ?? "";
       if (!id || !name) continue;
-      if (groupName === "practiceSquad" || groupName === "specialTeam") continue;
+      if (groupName === "practiceSquad" || groupName === "specialTeam" || groupName === "injuredReserveOrOut" || groupName === "suspended") {
+        continue;
+      }
       players.push({
         id,
         name,
@@ -221,6 +227,7 @@ async function loadRosterPlayers(league: LeagueId, teamId: string) {
         jersey: athlete.jersey,
         headshot: headshotFor(league, athlete),
         injury: injuryLabel(athlete, groupName),
+        status: athlete.status?.name || athlete.status?.abbreviation,
         group: groupName || (isPitcher(athlete.position?.abbreviation) ? "pitching" : "roster"),
       });
     }
@@ -399,6 +406,64 @@ async function loadTeamSchedule(league: LeagueId, teamId: string) {
   });
 }
 
+async function loadTeamBranding(league: LeagueId, teamId: string) {
+  const meta = LEAGUE_MAP[league];
+  return cached(`espn:team-brand:${league}:${teamId}`, DIRECTORY_TTL, async () => {
+    const data = await fetchJson<{
+      team?: {
+        color?: string;
+        alternateColor?: string;
+        nickname?: string;
+        shortDisplayName?: string;
+        logos?: { href?: string }[];
+      };
+    }>(`https://site.api.espn.com/apis/site/v2/sports/${meta.espnSport}/${meta.espnLeague}/teams/${teamId}`);
+    return {
+      color: data.team?.color,
+      alternateColor: data.team?.alternateColor,
+      nickname: data.team?.nickname || data.team?.shortDisplayName,
+      logo: data.team?.logos?.[0]?.href,
+    };
+  });
+}
+
+function mapResearchGames(
+  games: { eventId: string; date: string; opponent: string; opponentAbbr: string; atVs: string; result?: string; score?: string; stats: Record<string, number> }[],
+): ResearchGame[] {
+  return games.map((game) => ({
+    eventId: game.eventId,
+    date: game.date,
+    opponent: game.opponent,
+    opponentAbbr: game.opponentAbbr,
+    atVs: game.atVs,
+    result: game.result,
+    score: game.score,
+    stats: game.stats,
+  }));
+}
+
+function previousSeasonParam(league: LeagueId) {
+  const now = new Date();
+  const year = now.getUTCFullYear();
+  if (league === "nba") return String(now.getUTCMonth() >= 7 ? year : year - 1);
+  return String(year - 1);
+}
+
+function postedStatLines(league: LeagueId, playerId: string, name: string, rows: { espnPlayerId?: string; playerName: string; market: string; marketKey: string; over: { line: number | null }; under: { line: number | null } }[]) {
+  const markets = new Map(LEAGUE_MAP[league].propMarkets.map((market) => [market.key, market.stat]));
+  const lines: PostedStatLine[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (row.espnPlayerId !== playerId && normalizeName(row.playerName) !== normalizeName(name)) continue;
+    const stat = markets.get(row.marketKey);
+    const line = row.over.line ?? row.under.line;
+    if (!stat || line == null || !Number.isFinite(line) || seen.has(stat)) continue;
+    seen.add(stat);
+    lines.push({ stat, line, market: row.market });
+  }
+  return lines;
+}
+
 async function loadBreakdownIds(league: LeagueId) {
   const board = await getUpcomingScoreboard(league).catch(() => null);
   return (board?.games ?? []).map((game) => game.id);
@@ -426,24 +491,45 @@ async function loadNextUpcomingGame(league: LeagueId, teamId: string): Promise<N
 export async function getTeamResearch(league: LeagueId, teamId: string) {
   if (!/^\d+$/.test(teamId)) throw new Error("Unknown team");
   const research = await cached(`team-research:${league}:${teamId}`, TEAM_TTL, async () => {
-    const [directory, roster, stats, starters, standings] = await Promise.all([
+    const [directory, roster, stats, starters, standings, branding, injuries] = await Promise.all([
       getTeamDirectory(league),
       loadRosterPlayers(league, teamId),
       loadTeamStatistics(league, teamId),
       loadDepthStarters(league, teamId),
       loadStandings(league).catch(() => [] as StandingsEntry[]),
+      loadTeamBranding(league, teamId).catch(() => ({
+        color: undefined,
+        alternateColor: undefined,
+        nickname: undefined,
+        logo: undefined,
+      })),
+      getLeagueInjuries(league).catch(() => []),
     ]);
     const team = directory.find((item) => item.id === teamId);
     if (!team) throw new Error("Unknown team");
     const standing = standings.find((entry) => String(entry.team?.id ?? "") === teamId);
-    const players = roster.map((player) => {
-      const slot = starters.get(player.id);
-      return slot ? { ...player, starter: true, slot } : player;
-    });
+    const players = activeTeamPlayers(
+      roster
+        .map((player) => {
+          const slot = starters.get(player.id);
+          const flagged = slot ? { ...player, starter: true, slot } : player;
+          const report = injuryForPlayer({ name: flagged.name, playerId: flagged.id, teamAbbr: team.abbr }, injuries);
+          const injury = report?.status && !/^active$/i.test(report.status) ? report.status : flagged.injury;
+          return injury && !/^active$/i.test(injury) ? { ...flagged, injury } : { ...flagged, injury: undefined };
+        })
+        .filter((player) => activeTeamPlayers([player]).length > 0),
+    );
     const cards = teamStatCards(league, stats.own, stats.opponent, standing);
     return {
       league,
-      team: { ...team, record: team.record || standingStat(standing, "overall") || undefined },
+      team: {
+        ...team,
+        record: team.record || standingStat(standing, "overall") || undefined,
+        color: branding.color || team.color,
+        alternateColor: branding.alternateColor || team.alternateColor,
+        nickname: branding.nickname || team.nickname || team.shortName,
+        logo: branding.logo || team.logo,
+      },
       seasonLabel: stats.seasonLabel,
       offenseStats: cards.offense,
       defenseStats: cards.defense,
@@ -493,7 +579,7 @@ export async function getPlayerResearch(league: LeagueId, playerId: string, team
   return cached(`player-research:${league}:${playerId}`, PLAYER_TTL, async () => {
     const meta = LEAGUE_MAP[league];
     const seasonYear = String(new Date().getUTCFullYear());
-    const previousYear = String(new Date().getUTCFullYear() - 1);
+    const previousYear = previousSeasonParam(league);
     const [profile, currentLog, previousLog, statsPayload, props] = await Promise.all([
       fetchJson<{
         athlete?: {
@@ -506,8 +592,8 @@ export async function getPlayerResearch(league: LeagueId, playerId: string, team
           team?: { abbreviation?: string; displayName?: string };
         };
       }>(`https://site.web.api.espn.com/apis/common/v3/sports/${meta.espnSport}/${meta.espnLeague}/athletes/${playerId}`),
-      getPlayerGameLog(league, playerId, league === "ncaaf" ? seasonYear : undefined).catch(() => null),
-      league === "ncaaf" ? getPlayerGameLog(league, playerId, previousYear).catch(() => null) : Promise.resolve(null),
+      getPlayerGameLog(league, playerId, league === "ncaaf" ? seasonYear : undefined, undefined, true).catch(() => null),
+      getPlayerGameLog(league, playerId, previousYear, undefined, true).catch(() => null),
       fetchJson<{
         categories?: {
           name?: string;
@@ -519,12 +605,15 @@ export async function getPlayerResearch(league: LeagueId, playerId: string, team
       ).catch(() => ({ categories: [] })),
       getProps(league, "all").catch(() => ({ rows: [] })),
     ]);
-    const log = currentLog?.games.length ? currentLog : previousLog ?? currentLog ?? {
-      player: { id: playerId, league, name: profile.athlete?.displayName ?? playerId },
-      games: [],
-      labels: [],
-      names: [],
-    };
+    const log = currentLog?.games.length
+      ? currentLog
+      : {
+          player: { id: playerId, league, name: profile.athlete?.displayName ?? playerId },
+          games: [],
+          labels: [],
+          names: [],
+        };
+    const lastSeasonGames = mapResearchGames(previousLog?.games ?? []);
     const athlete = profile.athlete;
     const position = athlete?.position?.abbreviation || log.player.position;
     const categoryName = primarySeasonCategory(league, position);
@@ -544,6 +633,7 @@ export async function getPlayerResearch(league: LeagueId, playerId: string, team
     );
     const columns = gameLogColumns(league, position).filter((column) => log.games.some((game) => game.stats[column.key] != null));
     const name = athlete?.displayName || log.player.name;
+    const postedLines = postedStatLines(league, playerId, name, props.rows);
     const prop = props.rows.find(
       (row) => row.espnPlayerId === playerId || normalizeName(row.playerName) === normalizeName(name),
     );
@@ -557,16 +647,9 @@ export async function getPlayerResearch(league: LeagueId, playerId: string, team
         headshot: athlete?.headshot?.href || log.player.headshot || espnHeadshotUrl(league, playerId),
         injury: athlete?.injuries?.find((item) => item.status)?.status,
       },
-      games: log.games.map((game) => ({
-        eventId: game.eventId,
-        date: game.date,
-        opponent: game.opponent,
-        opponentAbbr: game.opponentAbbr,
-        atVs: game.atVs,
-        result: game.result,
-        score: game.score,
-        stats: game.stats,
-      })),
+      games: mapResearchGames(log.games),
+      lastSeasonGames,
+      postedLines,
       columns: columns.length ? columns : gameLogColumns(league, position),
       thisSeason: seasons.thisSeason,
       lastSeason: seasons.lastSeason,

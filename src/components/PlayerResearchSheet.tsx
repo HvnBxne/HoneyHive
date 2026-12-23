@@ -2,11 +2,22 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { HitPill } from "@/components/HitPill";
 import { PlayerHeadshot } from "@/components/PlayerHeadshot";
+import { PlayerStatChart } from "@/components/PlayerStatChart";
 import { api } from "@/lib/client";
-import type { SeasonLine } from "@/lib/team-research";
+import { computeHitRates } from "@/lib/hit-rates";
+import {
+  h2hTabLabel,
+  researchStatChoices,
+  researchWindowGames,
+  type PostedStatLine,
+  type ResearchGame,
+  type ResearchWindow,
+  type SeasonLine,
+} from "@/lib/team-research";
 import { useLoad } from "@/lib/use-load";
-import type { LeagueId } from "@/lib/types";
+import type { GameLogEntry, LeagueId } from "@/lib/types";
 
 type ResearchPayload = {
   player: {
@@ -18,16 +29,9 @@ type ResearchPayload = {
     headshot?: string;
     injury?: string;
   };
-  games: {
-    eventId: string;
-    date: string;
-    opponent: string;
-    opponentAbbr: string;
-    atVs: string;
-    result?: string;
-    score?: string;
-    stats: Record<string, number>;
-  }[];
+  games: ResearchGame[];
+  lastSeasonGames?: ResearchGame[];
+  postedLines?: PostedStatLine[];
   columns: { key: string; label: string }[];
   thisSeason: SeasonLine | null;
   lastSeason: SeasonLine | null;
@@ -36,6 +40,14 @@ type ResearchPayload = {
   linesLabel?: string | null;
   error?: string;
 };
+
+const WINDOWS: { id: ResearchWindow; label: string }[] = [
+  { id: 5, label: "Last 5" },
+  { id: 10, label: "Last 10" },
+  { id: 20, label: "Last 20" },
+  { id: "season", label: "Season" },
+  { id: "last", label: "Last Season" },
+];
 
 function formatStat(value: number | undefined) {
   if (value == null || !Number.isFinite(value)) return "—";
@@ -48,41 +60,35 @@ function formatDate(iso: string) {
   return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(date);
 }
 
-function SeasonCard({ title, line, empty }: { title: string; line: SeasonLine | null; empty?: string | null }) {
-  return (
-    <div className="rounded-2xl bg-surface-2 p-3">
-      <div className="text-xs font-semibold uppercase tracking-wide text-honey">{title}</div>
-      {line ? (
-        <>
-          <div className="mt-1 text-sm font-semibold">{line.label}</div>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            {line.stats.map((stat) => (
-              <div key={`${line.year}-${stat.label}`}>
-                <div className="text-[10px] uppercase tracking-wide text-muted">{stat.label}</div>
-                <div className="text-sm font-semibold tabular-nums">{stat.value}</div>
-              </div>
-            ))}
-          </div>
-        </>
-      ) : (
-        <p className="mt-2 text-sm text-muted">{empty || "Season stats are not posted yet."}</p>
-      )}
-    </div>
-  );
+function asLogEntries(games: ResearchGame[]): GameLogEntry[] {
+  return games.map((game) => ({
+    eventId: game.eventId,
+    date: game.date,
+    opponent: game.opponent,
+    opponentAbbr: game.opponentAbbr,
+    atVs: game.atVs,
+    home: game.atVs === "vs",
+    result: game.result,
+    score: game.score,
+    stats: game.stats,
+  }));
 }
 
 export function PlayerResearchSheet({
   league,
   playerId,
   team,
+  opponentAbbr,
   onClose,
 }: {
   league: LeagueId;
   playerId: string;
   team?: string;
+  opponentAbbr?: string | null;
   onClose: () => void;
 }) {
-  const [windowSize, setWindowSize] = useState<5 | 10 | "all">(5);
+  const [windowSize, setWindowSize] = useState<ResearchWindow>(5);
+  const [stat, setStat] = useState<string | null>(null);
   const { data, error, loading } = useLoad(`player-research:${league}:${playerId}:${team ?? ""}`, () =>
     api<ResearchPayload>(
       `/api/player-research?league=${league}&id=${encodeURIComponent(playerId)}${team ? `&team=${encodeURIComponent(team)}` : ""}`,
@@ -97,10 +103,20 @@ export function PlayerResearchSheet({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const games = useMemo(() => {
-    const rows = data?.games ?? [];
-    return windowSize === "all" ? rows : rows.slice(0, windowSize);
-  }, [data, windowSize]);
+  const choices = useMemo(() => {
+    const preferred = researchStatChoices(league, data?.player.position);
+    const games = [...(data?.games ?? []), ...(data?.lastSeasonGames ?? [])];
+    const available = preferred.filter((choice) => games.some((game) => typeof game.stats[choice.key] === "number"));
+    return available.length ? available : preferred;
+  }, [data, league]);
+
+  const activeStat = stat && choices.some((choice) => choice.key === stat) ? stat : choices[0]?.key ?? "";
+  const posted = data?.postedLines?.find((item) => item.stat === activeStat) ?? null;
+  const games = useMemo(
+    () => researchWindowGames(windowSize, data?.games ?? [], data?.lastSeasonGames ?? [], opponentAbbr),
+    [data, opponentAbbr, windowSize],
+  );
+  const rates = posted ? computeHitRates(asLogEntries(games), activeStat, posted.line, "over", opponentAbbr ?? undefined) : null;
 
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
@@ -138,61 +154,81 @@ export function PlayerResearchSheet({
                 View Lines{data.linesLabel ? ` · ${data.linesLabel}` : ""}
               </Link>
             ) : null}
-            <div>
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold">Recent Game Log</h2>
-                <div className="flex gap-1">
-                  {([5, 10, "all"] as const).map((item) => (
-                    <button
-                      key={String(item)}
-                      type="button"
-                      onClick={() => setWindowSize(item)}
-                      className={`rounded-full px-2.5 py-1 text-xs font-semibold ${windowSize === item ? "bg-gold text-bg" : "bg-surface-2"}`}
-                    >
-                      {item === "all" ? "All" : `Last ${item}`}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {games.length ? (
-                <div className="overflow-x-auto rounded-2xl border border-white/10">
-                  <table className="min-w-full text-left text-xs">
-                    <thead className="bg-surface-2 text-[10px] uppercase tracking-wide text-muted">
-                      <tr>
-                        <th className="px-2 py-2 font-medium">Date</th>
-                        <th className="px-2 py-2 font-medium">Opp</th>
-                        {data.columns.map((column) => (
-                          <th key={column.key} className="px-2 py-2 font-medium tabular-nums">
-                            {column.label}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {games.map((game) => (
-                        <tr key={game.eventId || `${game.date}-${game.opponentAbbr}`} className="border-t border-white/5">
-                          <td className="whitespace-nowrap px-2 py-2">{formatDate(game.date)}</td>
-                          <td className="whitespace-nowrap px-2 py-2">
-                            {game.atVs} {game.opponentAbbr || game.opponent}
-                            {game.result ? ` · ${game.result}` : ""}
-                          </td>
-                          {data.columns.map((column) => (
-                            <td key={column.key} className="px-2 py-2 tabular-nums">
-                              {formatStat(game.stats[column.key])}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="rounded-2xl bg-surface-2 p-3 text-sm text-muted">No recent games are posted for this player.</div>
-              )}
+            <div className="flex flex-wrap gap-2">
+              {choices.map((choice) => (
+                <button
+                  key={choice.key}
+                  type="button"
+                  onClick={() => setStat(choice.key)}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold ${activeStat === choice.key ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
+                >
+                  {choice.label}
+                </button>
+              ))}
             </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <SeasonCard title="This Season" line={data.thisSeason} />
-              <SeasonCard title="Last Season" line={data.lastSeason} empty={data.lastSeasonNote} />
+            <div>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold">Recent Game Log</h2>
+              </div>
+              <div className="mb-3 flex flex-wrap gap-1">
+                {WINDOWS.map((item) => (
+                  <button
+                    key={String(item.id)}
+                    type="button"
+                    onClick={() => setWindowSize(item.id)}
+                    className={`rounded-full px-2.5 py-1 text-xs font-semibold ${windowSize === item.id ? "bg-gold text-bg" : "bg-surface-2"}`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setWindowSize("h2h")}
+                  className={`rounded-full px-2.5 py-1 text-xs font-semibold ${windowSize === "h2h" ? "bg-gold text-bg" : "bg-surface-2"}`}
+                >
+                  {h2hTabLabel(opponentAbbr)}
+                </button>
+              </div>
+              {posted ? (
+                <div className="mb-3 flex flex-wrap gap-2">
+                  <HitPill label="Last 5" window={rates?.l5} />
+                  <HitPill label="Last 10" window={rates?.l10} />
+                  <HitPill label="Last 20" window={rates?.l20} />
+                  <HitPill label="Season" window={rates?.season} />
+                </div>
+              ) : null}
+              {games.length ? (
+                <>
+                  <PlayerStatChart games={games} stat={activeStat} line={posted?.line} />
+                  <div className="mt-3 space-y-1 text-sm">
+                    {games.map((game) => {
+                      const value = game.stats[activeStat];
+                      const hit = posted && typeof value === "number" ? value > posted.line : null;
+                      return (
+                        <div key={game.eventId || `${game.date}-${game.opponentAbbr}`} className="flex items-center justify-between border-b border-white/5 py-1.5">
+                          <span className="text-muted">
+                            {formatDate(game.date)} {game.atVs} {game.opponentAbbr || game.opponent}
+                            {game.result ? ` · ${game.result}` : ""}
+                          </span>
+                          <span className={`tabular-nums font-semibold ${hit == null ? "text-text" : hit ? "text-hit" : "text-miss"}`}>
+                            {formatStat(value)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <div className="rounded-2xl bg-surface-2 p-3 text-sm text-muted">
+                  {windowSize === "h2h"
+                    ? opponentAbbr
+                      ? `No recorded games against ${opponentAbbr}.`
+                      : "No upcoming opponent is posted."
+                    : windowSize === "last"
+                      ? "No last-season games are posted for this player."
+                      : "No recent games are posted for this player."}
+                </div>
+              )}
             </div>
           </div>
         ) : null}

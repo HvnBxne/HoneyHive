@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  activeTeamPlayers,
   buildNextUpcomingGame,
   compareSeasons,
   filterTeams,
   gameLogColumns,
+  gamesAgainstOpponent,
   groupTeamPlayers,
+  h2hTabLabel,
+  isActiveTeamPlayer,
   playerOnSide,
+  researchWindowGames,
   selectNextUpcomingGame,
 } from "../src/lib/team-research.ts";
 
@@ -21,6 +26,7 @@ function player(id, position, group, extra = {}) {
     starter: extra.starter,
     slot: extra.slot,
     injury: extra.injury,
+    status: extra.status,
   };
 }
 
@@ -145,6 +151,53 @@ test("next upcoming game skips finals and labels home and away matchups", () => 
   const unknown = buildNextUpcomingGame("ncaaf", "2", games, ["2"], ["next"], Date.parse("2026-12-23T19:00:00Z"));
   assert.equal(unknown?.opponentHref, null);
   assert.equal(buildNextUpcomingGame("nfl", "2", [games[0]], ["2"], ["final"]), null);
+});
+
+test("teams roster keeps only active players", () => {
+  const players = [
+    player("active", "QB", "offense"),
+    player("questionable", "WR", "offense", { injury: "Questionable" }),
+    player("out", "RB", "offense", { injury: "Out" }),
+    player("ir", "TE", "offense", { injury: "Injured Reserve" }),
+    player("pup", "OT", "offense", { injury: "PUP" }),
+    player("nfi", "DE", "defense", { injury: "NFI" }),
+    player("suspended", "CB", "defense", { injury: "Suspended" }),
+    player("inactive", "LB", "defense", { status: "Inactive" }),
+    player("doubtful", "S", "defense", { injury: "Doubtful" }),
+    player("practice", "WR", "practiceSquad"),
+    player("ir-group", "RB", "injuredReserveOrOut", { injury: "Day-To-Day" }),
+  ];
+  assert.deepEqual(
+    activeTeamPlayers(players).map((item) => item.id),
+    ["active", "questionable"],
+  );
+  assert.equal(isActiveTeamPlayer(players[1]), true);
+  assert.equal(isActiveTeamPlayer(players[2]), false);
+});
+
+test("head-to-head window keeps this season and last season games against the upcoming opponent", () => {
+  const current = [
+    { eventId: "1", date: "2026-12-01", opponent: "Bears", opponentAbbr: "CHI", atVs: "vs", stats: { passingYards: 240 } },
+    { eventId: "2", date: "2026-11-20", opponent: "Broncos", opponentAbbr: "DEN", atVs: "@", stats: { passingYards: 280 } },
+  ];
+  const last = [
+    { eventId: "3", date: "2026-01-17", opponent: "Broncos", opponentAbbr: "DEN", atVs: "@", stats: { passingYards: 210 } },
+    { eventId: "4", date: "2025-12-01", opponent: "Jets", opponentAbbr: "NYJ", atVs: "vs", stats: { passingYards: 190 } },
+  ];
+  assert.deepEqual(
+    gamesAgainstOpponent([...current, ...last], "DEN").map((game) => game.eventId),
+    ["2", "3"],
+  );
+  assert.deepEqual(
+    researchWindowGames("h2h", current, last, "DEN").map((game) => game.eventId),
+    ["2", "3"],
+  );
+  assert.deepEqual(researchWindowGames("h2h", current, last, "MIA"), []);
+  assert.equal(h2hTabLabel("DEN"), "H2H vs DEN");
+  assert.deepEqual(
+    researchWindowGames(5, current, last, "DEN").map((game) => game.eventId),
+    ["1", "2"],
+  );
 });
 
 test("game log columns follow the player role", () => {

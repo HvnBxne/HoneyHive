@@ -394,10 +394,11 @@ export async function getPlayerGameLog(
   athleteId: string,
   season?: string,
   timeoutMs?: number,
+  includePostseason = false,
 ): Promise<{ player: PlayerProfile; games: GameLogEntry[]; labels: string[]; names: string[]; season?: string }> {
   const meta = LEAGUE_MAP[league];
   const seasonQs = season ? `?season=${season}` : league === "mlb" ? "?season=2026" : "";
-  const key = `espn:gamelog:${league}:${athleteId}:${season ?? "current"}`;
+  const key = `espn:gamelog:${league}:${athleteId}:${season ?? "current"}:${includePostseason ? "all" : "reg"}`;
   return cached(key, LOG_TTL, async () => {
     const data = await fetchJson<{
       labels?: string[];
@@ -426,7 +427,8 @@ export async function getPlayerGameLog(
     const names = data.names ?? [];
     const regular =
       data.seasonTypes?.find((s) => /regular/i.test(s.displayName ?? "")) ?? data.seasonTypes?.[0];
-    const categories = [...(regular?.categories ?? []), ...(data.categories ?? [])];
+    const seasonTypes = includePostseason ? (data.seasonTypes ?? (regular ? [regular] : [])) : regular ? [regular] : [];
+    const categories = [...seasonTypes.flatMap((seasonType) => seasonType.categories ?? []), ...(data.categories ?? [])];
     const merged = new Map<string, GameLogEntry>();
     for (const cat of categories) {
       const catNames = cat.names?.length ? cat.names : names;

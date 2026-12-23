@@ -127,10 +127,25 @@ function TeamResearchBody({ league, teamId }: { league: LeagueId; teamId: string
             ))}
           </div>
           {!stats.length ? <div className="text-sm text-muted">Team {sideCopy(league, side).toLowerCase()} stats are not posted yet.</div> : null}
-          <TeamPlayfield league={league} side={side} players={data.players} onSide={setSide} onPick={(player) => setPlayerId(player.id)} />
+          <TeamPlayfield
+            league={league}
+            side={side}
+            players={data.players}
+            team={data.team}
+            onSide={setSide}
+            onPick={(player) => setPlayerId(player.id)}
+          />
         </>
       ) : null}
-      {playerId ? <PlayerResearchSheet league={league} playerId={playerId} team={data?.team.abbr} onClose={() => setPlayerId(null)} /> : null}
+      {playerId ? (
+        <PlayerResearchSheet
+          league={league}
+          playerId={playerId}
+          team={data?.team.abbr}
+          opponentAbbr={data?.nextGame?.opponent.abbr}
+          onClose={() => setPlayerId(null)}
+        />
+      ) : null}
     </div>
   );
 }
