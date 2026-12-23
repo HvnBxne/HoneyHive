@@ -97,6 +97,11 @@ export function rankAllSportsPicks(picks: OverviewPick[], limit = BEST_PICK_LIMI
   return [...chosen.values()].sort(compareBestPicks).slice(0, limit);
 }
 
+export function filterTopPicks(picks: OverviewPick[], sport: LeagueId | "all", limit = 12) {
+  const rows = sport === "all" ? picks : picks.filter((pick) => pick.league === sport);
+  return rows.slice(0, limit);
+}
+
 function gameLevelPicks(eventId: string, picks: OverviewPick[]) {
   return picks.filter((pick) => pick.eventId === eventId && pick.kind !== "prop" && modelHitRate(pick) != null && !blockedPick(pick));
 }
@@ -296,22 +301,15 @@ export async function buildSeasonLeaders() {
 
 export async function buildInsightsHub(bookId: PreferredBookId = "all"): Promise<InsightsHubPayload> {
   return cached(`insights-hub:${bookId}`, 45_000, async () => {
-    const [overview, leaders] = await Promise.all([
-      buildGameOverview("all", bookId),
-      buildSeasonLeaders().catch(() => ({
-        players: [] as InsightsHubPlayer[],
-        sportPlayers: { nfl: [], nba: [], ncaaf: [], mlb: [] } as Record<LeagueId, InsightsHubPlayer[]>,
-        seasons: [] as { league: LeagueId; label: string }[],
-      })),
-    ]);
+    const overview = await buildGameOverview("all", bookId);
     const pool = overview.rankPool ?? [...overview.games.flatMap((card) => card.picks), ...(overview.reserve ?? [])];
     return {
       updatedAt: overview.updatedAt || nowIso(),
       bestPicks: rankAllSportsPicks(pool, 80),
-      topGames: rankTopGames(overview.games, pool, 40),
-      players: leaders.players,
-      sportPlayers: leaders.sportPlayers,
-      seasons: leaders.seasons,
+      topGames: [],
+      players: [],
+      sportPlayers: { nfl: [], nba: [], ncaaf: [], mlb: [] },
+      seasons: [],
       games: overview.games.map((card) => ({
         id: card.game.id,
         league: card.game.league,

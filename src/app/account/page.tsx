@@ -131,8 +131,8 @@ export default function AccountPage() {
         </div>
       )}
       <FavoritesPicker />
-      <Link href="/insights" className="inline-flex rounded-full bg-gold px-4 py-2 text-sm font-semibold text-bg">
-        Open For You insights
+      <Link href="/top-picks" className="inline-flex rounded-full bg-gold px-4 py-2 text-sm font-semibold text-bg">
+        Open Top Picks
       </Link>
     </div>
   );

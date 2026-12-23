@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
     return jsonOk(await buildInsightsHub(book), 45);
   } catch (err) {
     return jsonError({
-      error: "Insights unavailable",
+      error: "Top picks unavailable",
       detail: err instanceof Error ? err.message : String(err),
       updatedAt: new Date().toISOString(),
       bestPicks: [],

@@ -2,7 +2,7 @@
   "name": "HoneyHive",
   "short_name": "HoneyHive",
   "description": "Free sports pick research for NCAAF, NBA, MLB, and NFL.",
-  "start_url": "/insights",
+  "start_url": "/top-picks",
   "display": "standalone",
   "background_color": "#0E0F12",
   "theme_color": "#0E0F12"

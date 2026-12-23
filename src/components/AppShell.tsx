@@ -20,7 +20,7 @@ import { noteSport } from "@/lib/traffic-client";
 import type { LeagueId, SearchHit } from "@/lib/types";
 
 const ALL_SPORTS_NAV = [
-  { href: "/insights", label: "Insights" },
+  { href: "/top-picks", label: "Top Picks" },
   { href: "/arbitrage", label: "Arbitrage" },
   { href: "/peoples-picks", label: "People's Picks" },
   { href: "/picks", label: "My Picks" },
@@ -29,6 +29,7 @@ const ALL_SPORTS_NAV = [
 
 function navActive(pathname: string, href: string) {
   if (href === "/breakdowns") return pathname.startsWith("/breakdowns") || pathname.startsWith("/games/");
+  if (href === "/top-picks") return pathname === "/top-picks" || pathname.startsWith("/insights") || pathname === "/";
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
@@ -381,7 +382,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       <header className="relative z-30 md:sticky md:top-0 md:z-40 md:border-b md:border-white/5 md:bg-bg/90 md:backdrop-blur">
         <div className="md:hidden" style={{ paddingTop: MOBILE_TOP }}>
           <div className="flex h-14 items-center justify-center">
-            <Link href="/insights">
+            <Link href="/top-picks">
               <HoneyLogo compact />
             </Link>
           </div>
@@ -389,7 +390,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         </div>
         <div className="hidden md:block">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-3 py-3 sm:flex-nowrap sm:gap-3 sm:px-6">
-            <Link href="/insights" className="shrink-0">
+            <Link href="/top-picks" className="shrink-0">
               <HoneyLogo />
             </Link>
             <div className="relative order-3 w-full sm:order-none sm:min-w-0 sm:flex-1">

@@ -2,6 +2,7 @@ import { cloudStoreEnabled, redisPipeline } from "./account-store";
 
 export const TRAFFIC_TABS = [
   "Insights",
+  "Top Picks",
   "Games",
   "Game Breakdowns",
   "Props",

@@ -30,7 +30,7 @@ export function sportEventName() {
 }
 
 export function tabFromPath(pathname: string) {
-  if (pathname === "/" || pathname.startsWith("/insights")) return "Insights";
+  if (pathname === "/" || pathname.startsWith("/insights") || pathname.startsWith("/top-picks")) return "Top Picks";
   if (pathname.startsWith("/games") || pathname.startsWith("/breakdowns")) return "Game Breakdowns";
   if (pathname.startsWith("/props")) return "Lines";
   if (pathname.startsWith("/splits")) return "Where's The Money?";

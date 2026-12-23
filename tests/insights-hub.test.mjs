@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assembleTopPlayers, rankAllSportsPicks, rankTopGames } from "../src/lib/insights-hub.ts";
+import { assembleTopPlayers, filterTopPicks, rankAllSportsPicks, rankTopGames } from "../src/lib/insights-hub.ts";
 
 function pick(id, league, hit, odds, extra = {}) {
   return {
@@ -119,6 +119,24 @@ test("all-sports ranking can keep a deeper pool so a sport filter still has pick
     ranked.filter((row) => row.league === "nba").map((row) => row.id),
     ["nba-1"],
   );
+});
+
+test("top picks keep game lines and player props, then filter by sport", () => {
+  const ranked = rankAllSportsPicks([
+    pick("nfl-spread", "nfl", 61, -110, { kind: "spread", selection: "A +3.5", line: 3.5, eventId: "g2" }),
+    pick("nba-prop", "nba", 74, -115, { kind: "prop", playerName: "Luka Doncic", statType: "points", selection: "Over 32.5", eventId: "g3" }),
+    pick("doubtful", "nfl", 88, -110, { availability: "Doubtful" }),
+    pick("no-price", "mlb", 70, null),
+  ]);
+  assert.deepEqual(
+    ranked.map((row) => row.id),
+    ["nba-prop", "no-price", "nfl-spread"],
+  );
+  assert.deepEqual(
+    filterTopPicks(ranked, "nfl").map((row) => row.id),
+    ["nfl-spread"],
+  );
+  assert.equal(filterTopPicks(ranked, "all", 2).length, 2);
 });
 
 test("top 10 players keep real season leaders from every sport without duplicates", () => {
