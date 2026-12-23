@@ -1,6 +1,7 @@
 import { jsonPrivate } from "@/lib/api-response";
 import { resolveAdminSession } from "@/lib/admin-auth";
 import { loadPrivateAuditView, runPrivateAuditJob } from "@/lib/audit-job";
+import { saveTuning } from "@/lib/tuning";
 import { isLeagueId } from "@/lib/leagues";
 import { readProjectionSnapshot } from "@/lib/projection-snapshots";
 import { readGradedGame } from "@/lib/audit-grade";
@@ -37,6 +38,11 @@ export async function POST(request: Request) {
   if (!admin.session) return jsonPrivate({ error: "Sign in as the owner to refresh private snapshots." }, 401);
   if (!admin.isAdmin) return jsonPrivate({ error: "This account cannot open the owner panel." }, 403);
   try {
+    const body = (await request.json().catch(() => null)) as { tuning?: unknown; reason?: string } | null;
+    if (body?.tuning) {
+      const tuning = await saveTuning(body.tuning as Parameters<typeof saveTuning>[0], body.reason ?? "Owner updated the private tuning values.");
+      return jsonPrivate({ ok: true, tuning });
+    }
     const result = await runPrivateAuditJob();
     return jsonPrivate({ ok: true, ...result });
   } catch (err) {

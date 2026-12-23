@@ -22,7 +22,6 @@ import { filterPropForBook, parseBookParam } from "./sportsbooks";
 import { buildResearch } from "./research";
 import { searchAll } from "./search";
 import { getSplits } from "./splits";
-import { askStatMuse } from "./statmuse";
 import { getTeamSeasonResults } from "./team-results";
 import type { AskAnswer, AskColumn, AskRow } from "./ask-types";
 import type { GameLogEntry, LeagueId, PropRow, TeamRef } from "./types";
@@ -839,10 +838,13 @@ export function mergeAskAnswers(statmuse: AskAnswer | null, honey: AskAnswer): A
 
 export async function answerAsk(league: LeagueId, question: string): Promise<AskAnswer> {
   const resolved = inferLeague(question, league);
-  const [statmuse, honey] = await Promise.all([
-    askStatMuse(resolved, question).catch(() => null),
-    runHoneyHiveSearch(resolved, question),
-  ]);
-  return mergeAskAnswers(statmuse, honey);
+  const { applyAskTuning, loadTuning } = await import("./tuning");
+  const tuning = await loadTuning().catch(() => null);
+  const tuned = tuning ? applyAskTuning(question, tuning) : question;
+  const honey = await runHoneyHiveSearch(resolved, tuned);
+  if (tuning?.ask.answerNote) {
+    return { ...honey, answer: `${honey.answer} ${tuning.ask.answerNote}`.trim() };
+  }
+  return honey;
 }
 

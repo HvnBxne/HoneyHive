@@ -28,6 +28,7 @@ import {
 } from "./projection-snapshots";
 import { applySymmetricHomeBump, coachingHomeBump, propShift, splitPropLean, totalDriftCap } from "./breakdown-model";
 import { marketAnchor } from "./model/sharp";
+import { currentTuning } from "./tuning";
 import { inferPositionFromMarket } from "./player-stats";
 import { getProps } from "./props";
 import { getModelRatingsSlate } from "./data-engine";
@@ -425,7 +426,8 @@ function projectGame(game: Game, awayStanding: Standing | undefined, homeStandin
   let total = totalAway + totalHome;
   if (market?.total != null || (market?.away != null && market?.home != null)) {
     const marketTotal = market.total ?? market.away + market.home;
-    total = marketTotal + Math.max(-totalDriftCap(game.league), Math.min(totalDriftCap(game.league), total - marketTotal));
+    const driftCap = totalDriftCap(game.league, currentTuning().model);
+    total = marketTotal + Math.max(-driftCap, Math.min(driftCap, total - marketTotal));
   }
   home = (total + margin) / 2;
   away = (total - margin) / 2;
@@ -820,8 +822,9 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
     const projection = projectGame(game, awayStanding, homeStanding, awayShape, homeShape, avgs);
     const injuriesForGame = injuryContext(game, mergedInjuries, props.rows, usage, awayShape, homeShape, statyx);
     if (projection.awayScore != null && projection.homeScore != null) {
-      const awayShift = statyxScoreShift(statyx, game.away.abbr, game.home.abbr);
-      const homeShift = statyxScoreShift(statyx, game.home.abbr, game.away.abbr);
+      const cap = currentTuning().model.teamDefenseCap;
+      const awayShift = Math.max(-cap, Math.min(cap, statyxScoreShift(statyx, game.away.abbr, game.home.abbr)));
+      const homeShift = Math.max(-cap, Math.min(cap, statyxScoreShift(statyx, game.home.abbr, game.away.abbr)));
       projection.awayScore = round1(Math.max(0, projection.awayScore + injuriesForGame.awayDelta + awayShift));
       projection.homeScore = round1(Math.max(0, projection.homeScore + injuriesForGame.homeDelta + homeShift));
       const total = round1(projection.awayScore + projection.homeScore);
