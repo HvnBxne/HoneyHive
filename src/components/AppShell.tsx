@@ -314,7 +314,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                         </span>
                       </button>
                       {expanded ? (
-                        <div className="grid gap-1 px-2 pb-2">
+                        <div className="mt-2 grid gap-2 px-2 pb-2">
                           {SPORT_PAGES.map((page) => (
                             <Link
                               key={`${league}-${page.path}`}
@@ -515,7 +515,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                     </span>
                   </button>
                   {expanded ? (
-                    <div className="mb-1 ml-2 space-y-0.5 border-l border-white/10 pl-2">
+                    <div className="mb-1 ml-2 mt-2 space-y-2 border-l border-white/10 pl-2">
                       {SPORT_PAGES.map((page) => (
                         <Link
                           key={`${league}-${page.path}`}

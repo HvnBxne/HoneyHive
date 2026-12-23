@@ -1,6 +1,6 @@
-import { findPlayerId, getPlayerGameLog } from "./espn";
+import { findPlayerId, getLeaguePlayerIndex, getPlayerGameLog } from "./espn";
 import { resolveHeadshot } from "./headshots";
-import { cached, nowIso } from "./http";
+import { cached, normalizeName, nowIso } from "./http";
 import { statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor, type StatyxSlate } from "./statyx";
 import { noVigPair } from "./odds";
 import { filterAvailablePropRows } from "./model/injuries";
@@ -631,19 +631,22 @@ async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Pro
   const splitsPayload = await getSplits(league).catch(() => ({ games: saved?.splits ?? [] }));
   const splits = splitsPayload.games.length ? splitsPayload.games : saved?.splits ?? [];
 
-  const playerNames = [...new Set(props.map((row) => row.playerName))];
-  const playerIds = await mapPool(playerNames, 6, async (name) => [name, await findPlayerId(league, name).catch(() => null)] as const);
+  const slateProps = props.filter((row) => slate.some((game) => findGameFromMatchup([game], row.matchup)));
+  const playerIndex = await getLeaguePlayerIndex(league).catch(() => ({}) as Record<string, { id: string; position: string; team: string }>);
+  const playerNames = [...new Set(slateProps.map((row) => row.playerName))];
+  const playerIds = await mapPool(playerNames, 8, async (name) => {
+    const indexed = playerIndex[normalizeName(name)]?.id;
+    if (indexed) return [name, indexed] as const;
+    return [name, await findPlayerId(league, name).catch(() => null)] as const;
+  });
   const idByName = new Map(playerIds);
-  const identified = props.map((row) => ({ ...row, espnPlayerId: row.espnPlayerId || idByName.get(row.playerName) || undefined }));
+  const identified = slateProps.map((row) => ({ ...row, espnPlayerId: row.espnPlayerId || idByName.get(row.playerName) || undefined }));
   const quoteIndex = buildQuoteIndex(identified, { games: slate, snapshotAt: leagueContext.dataCutoff });
   const indexedProps = attachIndexQuotes(identified, quoteIndex);
   const visibleProps = propsForBook(indexedProps, bookId);
-  const matchedProps = filterAvailablePropRows(
-    visibleProps.filter((row) => slate.some((game) => findGameFromMatchup([game], row.matchup))),
-    mergedInjuries,
-  );
-  const uniqueIds = [...new Set(playerIds.map(([, id]) => id).filter((id): id is string => Boolean(id)))];
-  const logs = await mapPool(uniqueIds, 6, async (id) => [id, await getPlayerGameLog(league, id).catch(() => null)] as const);
+  const matchedProps = filterAvailablePropRows(visibleProps, mergedInjuries);
+  const uniqueIds = [...new Set(matchedProps.map((row) => row.espnPlayerId).filter((id): id is string => Boolean(id)))];
+  const logs = await mapPool(uniqueIds, 18, async (id) => [id, await getPlayerGameLog(league, id).catch(() => null)] as const);
   const logById = new Map(logs);
 
   const cards: GameOverviewCard[] = [];

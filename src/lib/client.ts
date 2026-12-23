@@ -1,3 +1,5 @@
+import { readApiJson } from "./api-json";
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (typeof window !== "undefined") {
@@ -7,7 +9,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers.set("x-honeyhive-client", id);
   }
   const res = await fetch(path, { ...init, headers, cache: "no-store" });
-  const data = (await res.json()) as T & { error?: string };
+  const data = await readApiJson<T>(res);
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
   }

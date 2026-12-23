@@ -43,11 +43,11 @@ function fallbackLabel(value?: string | null) {
 function comparisonCopy(item: GameBreakdown) {
   if (!item.comparison || !item.insights) return null;
   const winner = item.comparison.tie
-    ? "Insights has this as a tie."
+    ? "The model has this as a tie."
     : item.comparison.oppositeWinner
       ? "The two projections pick different winners."
       : "Both projections pick the same winner.";
-  return `Insights projects ${item.away.abbr} ${score(item.insights.awayScore)} · ${item.home.abbr} ${score(item.insights.homeScore)}. Spread gap ${item.comparison.disagreement.toFixed(1)} · total gap ${item.comparison.totalDiff.toFixed(1)}. ${winner}`;
+  return `Model projects ${item.away.abbr} ${score(item.insights.awayScore)} · ${item.home.abbr} ${score(item.insights.homeScore)}. Spread gap ${item.comparison.disagreement.toFixed(1)} · total gap ${item.comparison.totalDiff.toFixed(1)}. ${winner}`;
 }
 
 function propLeg(item: GameBreakdown, prop: BreakdownProp, side: "over" | "under"): ParlayLeg {
@@ -274,7 +274,7 @@ export function GameBreakdownCard({
         onClick={() => setPropsOpen((value) => !value)}
         className="mt-2 flex w-full items-center justify-between rounded-xl bg-surface-2 px-3 py-2 text-left text-sm font-semibold text-text"
       >
-        <span>{propsOpen ? "Hide props" : "Props"}</span>
+        <span>{propsOpen ? "Hide lines" : "Lines"}</span>
         <span aria-hidden className="text-gold">{propsOpen ? "▴" : "▾"}</span>
       </button>
 

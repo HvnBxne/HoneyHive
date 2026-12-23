@@ -6,6 +6,7 @@ import { PickCard } from "@/components/GameOverview";
 import { api } from "@/lib/client";
 import type { InsightsHubPayload } from "@/lib/insights-hub";
 import { noteSport } from "@/lib/traffic-client";
+import { filterTopPicks, rankAllSportsPicks } from "@/lib/top-picks-rank";
 import { usePreferredBook } from "@/lib/use-preferred-book";
 import { useLoad } from "@/lib/use-load";
 import type { LeagueId, OverviewPick } from "@/lib/types";
@@ -18,14 +19,37 @@ const SPORT_PILLS: { id: LeagueId | "all"; label: string }[] = [
   { id: "ncaaf", label: "NCAAF" },
 ];
 
+const SPORT_IDS: LeagueId[] = ["nfl", "nba", "mlb", "ncaaf"];
+
+async function loadTopPicks(book: string): Promise<InsightsHubPayload> {
+  const settled = await Promise.allSettled(
+    SPORT_IDS.map((league) => api<InsightsHubPayload>(`/api/insights-hub?book=${encodeURIComponent(book)}&league=${league}`)),
+  );
+  const parts = settled.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+  if (!parts.length) {
+    const failed = settled.find((result) => result.status === "rejected");
+    const message = failed && failed.status === "rejected" && failed.reason instanceof Error ? failed.reason.message : "Try Refresh.";
+    throw new Error(message);
+  }
+  return {
+    updatedAt: parts.map((part) => part.updatedAt).sort().at(-1) || "",
+    bestPicks: rankAllSportsPicks(
+      parts.flatMap((part) => part.bestPicks),
+      80,
+    ),
+    topGames: [],
+    players: [],
+    sportPlayers: { nfl: [], nba: [], ncaaf: [], mlb: [] },
+    seasons: [],
+    games: parts.flatMap((part) => part.games),
+  };
+}
+
 export default function TopPicksPage() {
   const book = usePreferredBook();
   const [sport, setSport] = useState<LeagueId | "all">("all");
-  const hub = useLoad(`top-picks:${book}`, () => api<InsightsHubPayload>(`/api/insights-hub?book=${book}`));
-  const picks = useMemo(() => {
-    const rows = hub.data?.bestPicks ?? [];
-    return (sport === "all" ? rows : rows.filter((pick) => pick.league === sport)).slice(0, 12);
-  }, [hub.data, sport]);
+  const hub = useLoad(`top-picks:${book}`, () => loadTopPicks(book));
+  const picks = useMemo(() => filterTopPicks(hub.data?.bestPicks ?? [], sport, 12), [hub.data, sport]);
   const gameById = useMemo(() => new Map((hub.data?.games ?? []).map((game) => [game.id, game])), [hub.data]);
 
   return (
@@ -51,8 +75,8 @@ export default function TopPicksPage() {
       </div>
       <BetSlipHint />
       {hub.loading ? <div className="text-sm text-muted">Loading top picks…</div> : null}
-      {hub.error ? <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">Top picks unavailable. {hub.error}</div> : null}
-      {!hub.loading && !picks.length ? (
+      {hub.error && !picks.length ? <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">Top picks unavailable. {hub.error}</div> : null}
+      {!hub.loading && !hub.error && !picks.length ? (
         <div className="rounded-2xl bg-surface p-4 text-sm text-muted">No ranked picks are ready for this sport yet.</div>
       ) : null}
       <div className="grid gap-3">

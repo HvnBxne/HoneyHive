@@ -3,11 +3,13 @@ import { cached, fetchJson, nowIso } from "./http";
 import { expectedValue, modelEdge, modelHitRate } from "./insight-ranks";
 import { LEAGUE_MAP } from "./leagues";
 import { buildGameOverview } from "./game-overview";
+import { rankAllSportsPicks } from "./top-picks-rank";
 import type { PreferredBookId } from "./sportsbooks";
 import type { GameOverviewCard, LeagueId, OverviewPick } from "./types";
 
+export { filterTopPicks, rankAllSportsPicks } from "./top-picks-rank";
+
 const ACTIVE: LeagueId[] = ["nfl", "nba", "ncaaf", "mlb"];
-const BEST_PICK_LIMIT = 10;
 const TOP_GAME_LIMIT = 8;
 const TOP_PLAYER_LIMIT = 10;
 
@@ -62,44 +64,6 @@ export type InsightsHubPayload = {
 
 function blockedPick(pick: OverviewPick) {
   return /(?:^|\b)(out|ir|injured reserve|pup|nfi|inactive|blocked|suspended|doubtful)\b/i.test(pick.availability ?? "");
-}
-
-function marketKey(pick: OverviewPick) {
-  const stat = (pick.statType ?? "").toLowerCase();
-  if (stat === "anytimetouchdowns" || stat === "touchdowns") return "anytime-td";
-  if (stat === "passingtouchdowns" || stat === "passing-tds") return "passing-tds";
-  return stat || pick.kind;
-}
-
-function canonicalPickKey(pick: OverviewPick) {
-  return `${pick.eventId}|${pick.playerId ?? pick.playerName ?? pick.selection}|${marketKey(pick)}|${pick.side}|${pick.line ?? ""}`;
-}
-
-function compareBestPicks(a: OverviewPick, b: OverviewPick) {
-  return (
-    (modelHitRate(b) ?? -1) - (modelHitRate(a) ?? -1) ||
-    (modelEdge(b) ?? Number.NEGATIVE_INFINITY) - (modelEdge(a) ?? Number.NEGATIVE_INFINITY) ||
-    (expectedValue(b) ?? Number.NEGATIVE_INFINITY) - (expectedValue(a) ?? Number.NEGATIVE_INFINITY) ||
-    b.compositeScore - a.compositeScore ||
-    a.id.localeCompare(b.id)
-  );
-}
-
-export function rankAllSportsPicks(picks: OverviewPick[], limit = BEST_PICK_LIMIT) {
-  const unique = [...new Map(picks.map((pick) => [pick.id, pick])).values()];
-  const chosen = new Map<string, OverviewPick>();
-  for (const pick of unique) {
-    if (modelHitRate(pick) == null || blockedPick(pick)) continue;
-    const key = canonicalPickKey(pick);
-    const prev = chosen.get(key);
-    if (!prev || compareBestPicks(pick, prev) < 0) chosen.set(key, pick);
-  }
-  return [...chosen.values()].sort(compareBestPicks).slice(0, limit);
-}
-
-export function filterTopPicks(picks: OverviewPick[], sport: LeagueId | "all", limit = 12) {
-  const rows = sport === "all" ? picks : picks.filter((pick) => pick.league === sport);
-  return rows.slice(0, limit);
 }
 
 function gameLevelPicks(eventId: string, picks: OverviewPick[]) {
@@ -299,25 +263,67 @@ export async function buildSeasonLeaders() {
   });
 }
 
-export async function buildInsightsHub(bookId: PreferredBookId = "all"): Promise<InsightsHubPayload> {
-  return cached(`insights-hub:${bookId}`, 45_000, async () => {
-    const overview = await buildGameOverview("all", bookId);
-    const pool = overview.rankPool ?? [...overview.games.flatMap((card) => card.picks), ...(overview.reserve ?? [])];
+function hubGames(overview: Awaited<ReturnType<typeof buildGameOverview>>) {
+  return overview.games.map((card) => ({
+    id: card.game.id,
+    league: card.game.league,
+    startUtc: card.game.startUtc,
+    statusState: card.game.statusState,
+    statusDetail: card.game.statusDetail,
+    completed: card.game.completed,
+  }));
+}
+
+function leanPick(pick: OverviewPick): OverviewPick {
+  return {
+    ...pick,
+    why: pick.why.length > 280 ? `${pick.why.slice(0, 277).trim()}…` : pick.why,
+    provenance: pick.provenance.slice(0, 2),
+  };
+}
+
+async function leagueHub(league: LeagueId, bookId: PreferredBookId) {
+  const overview = await buildGameOverview(league, bookId);
+  const pool = overview.rankPool ?? [...overview.games.flatMap((card) => card.picks), ...(overview.reserve ?? [])];
+  return {
+    updatedAt: overview.updatedAt || nowIso(),
+    picks: rankAllSportsPicks(pool, 40).map(leanPick),
+    games: hubGames(overview),
+  };
+}
+
+function withBudget<T>(promise: Promise<T>, ms: number) {
+  return new Promise<T | null>((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+    );
+  });
+}
+
+export async function buildInsightsHub(bookId: PreferredBookId = "all", leagueParam = "all"): Promise<InsightsHubPayload> {
+  const leagues = ACTIVE.filter((league) => leagueParam === "all" || !leagueParam || league === leagueParam);
+  const scope = leagues.length ? leagues : ACTIVE;
+  return cached(`insights-hub:${bookId}:${scope.join(",")}`, 45_000, async () => {
+    const budgetMs = scope.length === 1 ? 9_000 : 8_000;
+    const settled = await Promise.all(scope.map((league) => withBudget(leagueHub(league, bookId), budgetMs)));
+    const parts = settled.filter((part): part is NonNullable<typeof part> => Boolean(part));
+    if (!parts.length) throw new Error("Top picks are unavailable right now.");
     return {
-      updatedAt: overview.updatedAt || nowIso(),
-      bestPicks: rankAllSportsPicks(pool, 80),
+      updatedAt: parts.map((part) => part.updatedAt).sort().at(-1) || nowIso(),
+      bestPicks: rankAllSportsPicks(parts.flatMap((part) => part.picks), 80),
       topGames: [],
       players: [],
       sportPlayers: { nfl: [], nba: [], ncaaf: [], mlb: [] },
       seasons: [],
-      games: overview.games.map((card) => ({
-        id: card.game.id,
-        league: card.game.league,
-        startUtc: card.game.startUtc,
-        statusState: card.game.statusState,
-        statusDetail: card.game.statusDetail,
-        completed: card.game.completed,
-      })),
+      games: parts.flatMap((part) => part.games),
     };
   });
 }
