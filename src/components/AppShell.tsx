@@ -20,7 +20,6 @@ import type { SearchHit } from "@/lib/types";
 
 const NAV = [
   { href: "/insights", label: "Insights" },
-  { href: "/ask", label: "Ask" },
   { href: "/live", label: "Live" },
   { href: "/breakdowns", label: "Game Breakdowns" },
   { href: "/props", label: "Props" },
@@ -29,7 +28,6 @@ const NAV = [
   { href: "/edge", label: "Real Value" },
   { href: "/picks", label: "My Picks" },
   { href: "/peoples-picks", label: "People's Picks" },
-  { href: "/calculators", label: "Calc" },
 ];
 
 const MOBILE_SECTIONS = [
@@ -40,10 +38,8 @@ const MOBILE_SECTIONS = [
   { href: "/splits", label: "Where's The Money?" },
   { href: "/picks", label: "My Picks" },
   { href: "/peoples-picks", label: "People's Picks" },
-  { href: "/ask", label: "Ask" },
   { href: "/live", label: "Live" },
   { href: "/edge", label: "Real Value" },
-  { href: "/calculators", label: "Calc" },
   { href: "/guide", label: "Terms Guide" },
 ];
 
@@ -155,10 +151,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   }
 
   function goToAsk() {
-    if (q.trim().length < 2) return;
+    const query = q.trim();
     setOpen(false);
     setSearchOpen(false);
-    router.push(`/ask?league=${askLeague}&q=${encodeURIComponent(q.trim())}`);
+    router.push(query ? `/ask?league=${askLeague}&q=${encodeURIComponent(query)}` : `/ask?league=${askLeague}`);
   }
 
   function chooseHit(href: string) {
@@ -197,7 +193,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         </button>
         <button
           type="button"
-          aria-label={searchOpen ? "Close search" : "Open search"}
+          aria-label={searchOpen ? "Close Ask and search" : "Open Ask and search"}
           aria-expanded={searchOpen}
           onClick={() => (searchOpen ? closeMobileSearch() : openMobileSearch())}
           className={cls("fixed right-3 z-50", searchOpen ? "inline-flex h-10 w-10 items-center justify-center rounded-full bg-gold text-bg shadow-lg" : MOBILE_GLASS)}
@@ -233,7 +229,14 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                   ×
                 </button>
               </div>
-              <div className="mt-2">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={goToAsk}
+                  className="rounded-full bg-gold px-3 py-1.5 text-xs font-semibold text-bg"
+                >
+                  Open Ask
+                </button>
                 <SearchChips league={askLeague} onPick={closeMobileSearch} />
               </div>
               {open && visibleHits.length > 0 && (
@@ -374,9 +377,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                 onChange={(e) => setQ(e.target.value)}
                 onFocus={() => visibleHits.length && setOpen(true)}
                 onKeyDown={(event) => {
-                  if (event.key !== "Enter" || q.trim().length < 2) return;
+                  if (event.key !== "Enter") return;
                   setOpen(false);
-                  router.push(`/ask?league=${askLeague}&q=${encodeURIComponent(q.trim())}`);
+                  const query = q.trim();
+                  router.push(query ? `/ask?league=${askLeague}&q=${encodeURIComponent(query)}` : `/ask?league=${askLeague}`);
                 }}
                 placeholder="Ask about a player, team, or stat…"
                 className="w-full rounded-full border border-white/10 bg-surface px-4 py-2.5 text-sm outline-none ring-gold/40 placeholder:text-muted focus:ring-2"
