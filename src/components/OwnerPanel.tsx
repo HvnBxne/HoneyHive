@@ -252,6 +252,25 @@ type TuningView = {
   };
 };
 
+type AutoTuneRun = {
+  ranAt: string;
+  captured: number;
+  graded: number;
+  sampleProps: number;
+  changed: boolean;
+  reason: string;
+  changes: string[];
+  statyx: { available: boolean; inhouseScoreMae: number | null; statyxScoreMae: number | null };
+  statmuse: { available: boolean; matched: number; total: number };
+};
+
+type AutoTuneView = {
+  enabled: boolean;
+  windowOpen: boolean;
+  cutoff: string;
+  runs: AutoTuneRun[];
+};
+
 function factorLabel(kind: string) {
   if (kind === "depth") return "Depth chart";
   if (kind === "usage") return "Player workload";
@@ -303,6 +322,8 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
   const [tuning, setTuning] = useState<TuningView | null>(null);
   const [tuningHistory, setTuningHistory] = useState<TuningView[]>([]);
   const [tuningOpen, setTuningOpen] = useState(true);
+  const [autoTune, setAutoTune] = useState<AutoTuneView | null>(null);
+  const [autoTuneOpen, setAutoTuneOpen] = useState(true);
   const [auditError, setAuditError] = useState("");
   const [auditBusy, setAuditBusy] = useState(false);
   const [auditNote, setAuditNote] = useState("");
@@ -311,16 +332,24 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
     setLoading(true);
     setError("");
     try {
-      const [usersRes, trafficRes] = await Promise.all([
+      const [usersRes, trafficRes, auditRes] = await Promise.all([
         fetch("/api/admin/users", { cache: "no-store", credentials: "include" }),
         fetch("/api/admin/traffic", { cache: "no-store", credentials: "include" }),
+        fetch("/api/admin/audit", { cache: "no-store", credentials: "include" }),
       ]);
       const usersData = (await usersRes.json()) as AdminDirectory;
       const trafficData = (await trafficRes.json()) as TrafficSummary;
+      const auditData = (await auditRes.json()) as { autoTune?: AutoTuneView; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; summary?: AuditSummary | null; error?: string };
       if (!usersRes.ok) throw new Error(usersData.error || "Could not load accounts.");
       if (!trafficRes.ok) throw new Error(trafficData.error || "Could not load site traffic.");
+      if (!auditRes.ok) throw new Error(auditData.error || "Could not load the private audit.");
       setDirectory(usersData);
       setTraffic(trafficData);
+      setAutoTune(auditData.autoTune ?? null);
+      setAskBenchmark(auditData.askBenchmark ?? null);
+      setTuning(auditData.tuning ?? null);
+      setTuningHistory(auditData.tuningHistory ?? []);
+      if (auditData.summary) setAuditSummary(auditData.summary);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load the owner panel.");
     } finally {
@@ -342,11 +371,21 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
         if (!res.ok) throw new Error(data.error || "Could not load site traffic.");
         return data;
       }),
+      fetch("/api/admin/audit", { cache: "no-store", credentials: "include" }).then(async (res) => {
+        const data = (await res.json()) as { autoTune?: AutoTuneView; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; summary?: AuditSummary | null; error?: string };
+        if (!res.ok) throw new Error(data.error || "Could not load the private audit.");
+        return data;
+      }),
     ])
-      .then(([usersData, trafficData]) => {
+      .then(([usersData, trafficData, auditData]) => {
         if (!cancelled) {
           setDirectory(usersData);
           setTraffic(trafficData);
+          setAutoTune(auditData.autoTune ?? null);
+          setAskBenchmark(auditData.askBenchmark ?? null);
+          setTuning(auditData.tuning ?? null);
+          setTuningHistory(auditData.tuningHistory ?? []);
+          if (auditData.summary) setAuditSummary(auditData.summary);
           setError("");
         }
       })
@@ -602,7 +641,7 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
               setAuditError("");
               void fetch(`/api/admin/audit?league=${auditLeague}&date=${auditDate}`, { cache: "no-store", credentials: "include" })
                 .then(async (res) => {
-                  const data = (await res.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; shadows?: ShadowCompare[]; shadowSummary?: ShadowSummary | null; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; error?: string };
+                  const data = (await res.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; shadows?: ShadowCompare[]; shadowSummary?: ShadowSummary | null; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; autoTune?: AutoTuneView; error?: string };
                   if (!res.ok) throw new Error(data.error || "Could not load snapshots.");
                   setAuditRows(data.snapshots ?? []);
                   setAuditGrades(data.grades ?? []);
@@ -612,6 +651,7 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
                   setAskBenchmark(data.askBenchmark ?? null);
                   setTuning(data.tuning ?? null);
                   setTuningHistory(data.tuningHistory ?? []);
+                  setAutoTune(data.autoTune ?? null);
                 })
                 .catch((err) => setAuditError(err instanceof Error ? err.message : "Could not load snapshots."));
             }}
@@ -626,14 +666,14 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
               setAuditBusy(true);
               setAuditError("");
               setAuditNote("");
-              void fetch("/api/admin/audit", { method: "POST", cache: "no-store", credentials: "include" })
+              void fetch("/api/admin/audit", { method: "POST", cache: "no-store", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ full: true }) })
                 .then(async (res) => {
-                  const data = (await res.json()) as { captured?: number; graded?: number; error?: string };
+                  const data = (await res.json()) as { captured?: number; graded?: number; autoTune?: { reason?: string }; error?: string };
                   if (!res.ok) throw new Error(data.error || "Could not refresh snapshots.");
-                  setAuditNote(`Saved ${data.captured ?? 0} upcoming games and graded ${data.graded ?? 0} finished games.`);
+                  setAuditNote(`Saved ${data.captured ?? 0} upcoming games and graded ${data.graded ?? 0} finished games. ${data.autoTune?.reason ?? ""}`.trim());
                   if (auditDate) {
                     const reload = await fetch(`/api/admin/audit?league=${auditLeague}&date=${auditDate}`, { cache: "no-store", credentials: "include" });
-                    const payload = (await reload.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; shadows?: ShadowCompare[]; shadowSummary?: ShadowSummary | null; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[] };
+                    const payload = (await reload.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; shadows?: ShadowCompare[]; shadowSummary?: ShadowSummary | null; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; autoTune?: AutoTuneView };
                     if (reload.ok) {
                       setAuditRows(payload.snapshots ?? []);
                       setAuditGrades(payload.grades ?? []);
@@ -643,6 +683,7 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
                       setAskBenchmark(payload.askBenchmark ?? null);
                       setTuning(payload.tuning ?? null);
                       setTuningHistory(payload.tuningHistory ?? []);
+                      setAutoTune(payload.autoTune ?? null);
                     }
                   }
                 })
@@ -655,6 +696,100 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
         </div>
         {auditError ? <p className="text-sm text-miss">{auditError}</p> : null}
         {auditNote ? <p className="text-sm text-honey">{auditNote}</p> : null}
+
+        <div className="space-y-2 rounded-2xl border border-white/5 bg-surface p-3">
+          <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setAutoTuneOpen((open) => !open)}>
+            <h3 className="text-sm font-semibold">Automated Site Audit & Auto-Tune</h3>
+            <span className="text-xs text-muted">{autoTuneOpen ? "Hide" : "Show"}</span>
+          </button>
+          <p className="text-xs text-muted">This private check runs on the HoneyHive site twice a day. It does not appear on public pages.</p>
+          {autoTuneOpen ? (
+            <div className="space-y-2">
+              <p className="text-xs">
+                Auto-tune is {autoTune == null ? "loading" : autoTune.enabled ? "On" : "Off"}
+                {autoTune == null ? "." : autoTune.windowOpen ? ` through ${autoTune.cutoff}.` : `. The Friday cutoff has passed, so only snapshots and grading still run.`}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="rounded-full bg-surface-2 px-3 py-1.5 text-sm"
+                  onClick={() => {
+                    const next = !(autoTune?.enabled ?? true);
+                    void fetch("/api/admin/audit", {
+                      method: "POST",
+                      cache: "no-store",
+                      credentials: "include",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ autoTuneEnabled: next }),
+                    })
+                      .then(async (res) => {
+                        const data = (await res.json()) as { autoTune?: { enabled?: boolean }; error?: string };
+                        if (!res.ok) throw new Error(data.error || "Could not update auto-tune.");
+                        setAutoTune((current) => (current ? { ...current, enabled: Boolean(data.autoTune?.enabled) } : current));
+                        setAuditNote(next ? "Auto-tune is On." : "Auto-tune is Off.");
+                      })
+                      .catch((err) => setAuditError(err instanceof Error ? err.message : "Could not update auto-tune."));
+                  }}
+                >
+                  {autoTune?.enabled ? "Turn Auto-Tune Off" : "Turn Auto-Tune On"}
+                </button>
+                <button
+                  type="button"
+                  className="rounded-full bg-gold px-3 py-1.5 text-sm font-semibold text-bg"
+                  disabled={auditBusy}
+                  onClick={() => {
+                    setAuditBusy(true);
+                    setAuditError("");
+                    setAuditNote("");
+                    void fetch("/api/admin/audit", {
+                      method: "POST",
+                      cache: "no-store",
+                      credentials: "include",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ full: true }),
+                    })
+                      .then(async (res) => {
+                        const data = (await res.json()) as { captured?: number; graded?: number; autoTune?: { reason?: string }; error?: string };
+                        if (!res.ok) throw new Error(data.error || "Could not run the private audit.");
+                        setAuditNote(`Saved ${data.captured ?? 0} upcoming games and graded ${data.graded ?? 0} finished games. ${data.autoTune?.reason ?? ""}`.trim());
+                        const home = await fetch("/api/admin/audit", { cache: "no-store", credentials: "include" });
+                        const payload = (await home.json()) as { autoTune?: AutoTuneView; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; summary?: AuditSummary | null };
+                        if (home.ok) {
+                          setAutoTune(payload.autoTune ?? null);
+                          setAskBenchmark(payload.askBenchmark ?? null);
+                          setTuning(payload.tuning ?? null);
+                          setTuningHistory(payload.tuningHistory ?? []);
+                          if (payload.summary) setAuditSummary(payload.summary);
+                        }
+                      })
+                      .catch((err) => setAuditError(err instanceof Error ? err.message : "Could not run the private audit."))
+                      .finally(() => setAuditBusy(false));
+                  }}
+                >
+                  {auditBusy ? "Running…" : "Run Audit & Auto-Tune Now"}
+                </button>
+              </div>
+              {(autoTune?.runs ?? []).length === 0 ? <p className="text-xs text-muted">No automated audit runs have been saved yet.</p> : null}
+              {(autoTune?.runs ?? []).slice(0, 6).map((run) => (
+                <details key={run.ranAt} className="rounded-xl bg-surface-2 p-2">
+                  <summary className="cursor-pointer text-xs font-semibold">{formatWhen(run.ranAt)}</summary>
+                  <p className="mt-1 text-[11px]">Saved {run.captured} upcoming games and graded {run.graded} finished games.</p>
+                  <p className="text-[11px]">Graded sample: {run.sampleProps} props.</p>
+                  <p className="text-[11px]">
+                    Statyx check: {run.statyx.available ? `in-house score miss ${formatMaybe(run.statyx.inhouseScoreMae)} · Statyx score miss ${formatMaybe(run.statyx.statyxScoreMae)}` : "Statyx ratings were not available."}
+                  </p>
+                  <p className="text-[11px]">
+                    Ask check: {run.statmuse.available ? `${run.statmuse.matched} of ${run.statmuse.total} questions lined up with StatMuse.` : "StatMuse was not available for this check."}
+                  </p>
+                  <p className="text-[11px] text-muted">{run.reason}</p>
+                  {run.changes.map((change) => (
+                    <p key={change} className="text-[11px]">{change}</p>
+                  ))}
+                </details>
+              ))}
+            </div>
+          ) : null}
+        </div>
 
         <div className="space-y-2 rounded-2xl border border-white/5 bg-surface p-3">
           <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setShadowOpen((open) => !open)}>
