@@ -1,7 +1,16 @@
 import type { LeagueId } from "./types";
 
+export const ASK_BENCHMARK_QUERIES: Array<{ league: LeagueId; question: string }> = [
+  { league: "nfl", question: "Jared Goff last 5 games" },
+  { league: "nfl", question: "Lions record" },
+  { league: "nba", question: "Celtics record" },
+  { league: "mlb", question: "Yankees record" },
+  { league: "ncaaf", question: "Alabama record" },
+];
+
 export const AUDIT_LEAGUES: LeagueId[] = ["nfl", "nba", "ncaaf", "mlb"];
-export const AUDIT_STAGE_BUDGET_MS = 6500;
+export const AUDIT_STAGE_BUDGET_MS = 5500;
+export const AUDIT_EXTERNAL_TIMEOUT_MS = 2500;
 
 export type AuditStageName = "ratings" | "capture" | "grade" | "summary" | "ask" | "tune";
 
@@ -12,24 +21,32 @@ export type AuditStep = {
   label: string;
 };
 
-export function auditStepPlan(full: boolean): AuditStep[] {
+export function auditStepPlan(full: boolean, league?: LeagueId): AuditStep[] {
+  const leagues = league && AUDIT_LEAGUES.includes(league) ? [league] : AUDIT_LEAGUES;
   const steps: AuditStep[] = [];
-  for (const league of AUDIT_LEAGUES) {
-    steps.push({ stage: "ratings", league, label: `Refreshing ${league.toUpperCase()} ratings` });
+  for (const item of leagues) {
+    steps.push({ stage: "ratings", league: item, label: `Refreshing ${item.toUpperCase()} ratings` });
   }
-  for (const league of AUDIT_LEAGUES) {
-    steps.push({ stage: "capture", league, label: `Saving ${league.toUpperCase()} snapshots` });
+  for (const item of leagues) {
+    steps.push({ stage: "capture", league: item, label: `Saving ${item.toUpperCase()} snapshots` });
   }
-  for (const league of AUDIT_LEAGUES) {
-    steps.push({ stage: "grade", league, label: `Grading finished ${league.toUpperCase()} games` });
+  for (const item of leagues) {
+    steps.push({ stage: "grade", league: item, label: `Grading finished ${item.toUpperCase()} games` });
   }
   steps.push({ stage: "summary", label: "Updating the private grade summary" });
   if (full) {
-    steps.push({ stage: "ask", index: 0, label: "Checking Ask question 1 of 4" });
-    steps.push({ stage: "ask", index: 1, label: "Checking Ask question 2 of 4" });
-    steps.push({ stage: "ask", index: 2, label: "Checking Ask question 3 of 4" });
-    steps.push({ stage: "ask", index: 3, label: "Checking Ask question 4 of 4" });
-    steps.push({ stage: "tune", label: "Applying capped auto-tune" });
+    const asks = ASK_BENCHMARK_QUERIES.map((query, index) => ({ query, index })).filter(
+      (row) => !league || row.query.league === league,
+    );
+    asks.forEach((row, order) => {
+      steps.push({
+        stage: "ask",
+        league: row.query.league,
+        index: row.index,
+        label: `Checking ${row.query.league.toUpperCase()} Ask question ${order + 1} of ${asks.length}`,
+      });
+    });
+    steps.push({ stage: "tune", label: league ? `Applying capped auto-tune after ${league.toUpperCase()}` : "Applying capped auto-tune" });
   }
   return steps;
 }

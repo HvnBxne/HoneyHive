@@ -1,13 +1,10 @@
-import { getBreakdowns } from "./breakdowns";
-import { buildGameOverview } from "./game-overview";
-import { getScoreboard } from "./espn";
-import { datesAround, gradeFinishedSnapshot, listGradedGames, readAuditSummary, saveAuditSummary, summarizeGradedProps, type GradedProp } from "./audit-grade";
-import { classifyCaptureWindow, listProjectionSnapshots, readProjectionSnapshot, snapshotDateForGame } from "./projection-snapshots";
-import { etDateStamp } from "./upcoming-slate";
+import { datesAround, listGradedGames, readAuditSummary, saveAuditSummary, summarizeGradedProps, type GradedProp } from "./audit-grade";
+import { listProjectionSnapshots } from "./projection-snapshots";
 import { readInhouseRatings, refreshInhouseRatings } from "./inhouse-ratings";
-import { captureShadowForSnapshot, gradeShadowGame, listShadowCompares, summarizeShadowGrades, type ShadowGrade } from "./shadow-compare";
+import { gradeShadowGame, listShadowCompares, summarizeShadowGrades, type ShadowGrade } from "./shadow-compare";
 import { readAskBenchmark, runAskBenchmarkStep } from "./ask-benchmark";
 import { applyAutoTunePass, loadAutoTuneView } from "./auto-tune";
+import { CAPTURE_BATCH_SIZE, GRADE_BATCH_SIZE, captureLeagueBatch, gradeLeagueBatch } from "./audit-capture";
 import { AUDIT_LEAGUES, auditStepPlan, withBudget, type AuditStageName } from "./audit-steps";
 import { listTuningHistory, loadTuning } from "./tuning";
 import { cloudStoreEnabled, redisCommand } from "./account-store";
@@ -26,6 +23,8 @@ export type AuditJobResult = {
   stage?: AuditStageName;
   league?: LeagueId;
   note?: string;
+  done?: boolean;
+  nextCursor?: number;
   autoTune?: {
     changed: boolean;
     reason: string;
@@ -34,18 +33,6 @@ export type AuditJobResult = {
 };
 
 let memoryCursor = 0;
-
-async function boardsForLeague(league: LeagueId) {
-  const stamps = [undefined, etDateStamp(0), etDateStamp(1), etDateStamp(-1), etDateStamp(-2), etDateStamp(-3)];
-  const boards = await Promise.all(stamps.map((stamp) => getScoreboard(league, stamp).catch(() => null)));
-  const games = boards.flatMap((board) => board?.games ?? []);
-  const seen = new Set<string>();
-  return games.filter((game) => {
-    if (seen.has(game.id)) return false;
-    seen.add(game.id);
-    return true;
-  });
-}
 
 async function rebuildSummary(leagues: LeagueId[]) {
   const props: Array<GradedProp & { league: string }> = [];
@@ -81,52 +68,6 @@ function emptyResult(full: boolean, stage?: AuditStageName, league?: LeagueId): 
   return { captured: 0, graded: 0, skipped: 0, leagues: league ? [league] : ACTIVE, windows: { early: 0, closing: 0 }, full, stage, league };
 }
 
-async function captureLeague(league: LeagueId) {
-  const games = await boardsForLeague(league);
-  const captureIds = games
-    .filter((game) => game.statusState === "pre" && !game.completed)
-    .filter((game) => {
-      const window = classifyCaptureWindow(game.startUtc);
-      return window === "early_24h" || window === "closing";
-    });
-  let early = 0;
-  let closing = 0;
-  if (captureIds.length) {
-    early = captureIds.filter((game) => classifyCaptureWindow(game.startUtc) === "early_24h").length;
-    closing = captureIds.filter((game) => classifyCaptureWindow(game.startUtc) === "closing").length;
-    await getBreakdowns({ league }).catch(() => null);
-    await buildGameOverview(league).catch(() => null);
-    for (const game of captureIds) {
-      const date = snapshotDateForGame(game.startUtc);
-      const snapshot = await readProjectionSnapshot(league, date, game.id).catch(() => null);
-      if (snapshot) await captureShadowForSnapshot(snapshot, game.home.abbr, game.away.abbr).catch(() => null);
-    }
-  }
-  return { captured: captureIds.length, early, closing, games };
-}
-
-async function gradeLeague(league: LeagueId, forceGrade = false) {
-  const games = await boardsForLeague(league);
-  let graded = 0;
-  let skipped = 0;
-  for (const game of games.filter((item) => item.completed || item.statusState === "post")) {
-    const date = snapshotDateForGame(game.startUtc);
-    const existing = await gradeFinishedSnapshot(league, date, game.id, forceGrade).catch(() => null);
-    if (existing) graded += 1;
-    else skipped += 1;
-  }
-  for (const date of datesAround(new Date(), 3)) {
-    const snapshots = await listProjectionSnapshots(league, date);
-    for (const snapshot of snapshots) {
-      const already = games.find((game) => game.id === snapshot.gameId);
-      if (already && (already.completed || already.statusState === "post")) continue;
-      const row = await gradeFinishedSnapshot(league, date, snapshot.gameId, forceGrade).catch(() => null);
-      if (row) graded += 1;
-    }
-  }
-  return { graded, skipped };
-}
-
 async function collectShadowSummary() {
   const shadowGrades: ShadowGrade[] = [];
   for (const league of ACTIVE) {
@@ -147,6 +88,7 @@ export async function runPrivateAuditStage(options: {
   full?: boolean;
   forceGrade?: boolean;
   trigger?: "cron" | "owner";
+  cursor?: number;
 }): Promise<AuditJobResult> {
   const full = Boolean(options.full);
   const league = options.league && ACTIVE.includes(options.league) ? options.league : undefined;
@@ -171,24 +113,45 @@ export async function runPrivateAuditStage(options: {
 
   if (options.stage === "capture") {
     if (!league) return { ...emptyResult(full, "capture"), note: "Pick a league for this snapshot step." };
-    const result = await withBudget(captureLeague(league), { captured: 0, early: 0, closing: 0, games: [] });
+    const cursor = Number.isFinite(options.index) ? Number(options.index) : 0;
+    const result = await withBudget(captureLeagueBatch(league, cursor), {
+      captured: 0,
+      early: 0,
+      closing: 0,
+      done: false,
+      nextCursor: cursor + CAPTURE_BATCH_SIZE,
+      total: 0,
+    });
     return {
       ...emptyResult(full, "capture", league),
       captured: result.captured,
       windows: { early: result.early, closing: result.closing },
+      done: result.done,
+      nextCursor: result.nextCursor,
       note: result.captured
-        ? `Saved ${result.captured} upcoming ${league.toUpperCase()} games.`
-        : `No new ${league.toUpperCase()} snapshots were saved in this step.`,
+        ? `Saved ${result.captured} upcoming ${league.toUpperCase()} games (${Math.min(result.nextCursor, result.total)} of ${result.total || result.nextCursor}).`
+        : result.done
+          ? `No new ${league.toUpperCase()} snapshots were needed in this step.`
+          : `${league.toUpperCase()} snapshots ran out of time and will continue on the next batch.`,
     };
   }
 
   if (options.stage === "grade") {
     if (!league) return { ...emptyResult(full, "grade"), note: "Pick a league for this grading step." };
-    const result = await withBudget(gradeLeague(league, Boolean(options.forceGrade)), { graded: 0, skipped: 0 });
+    const cursor = Number.isFinite(options.index) ? Number(options.index) : 0;
+    const result = await withBudget(gradeLeagueBatch(league, cursor, Boolean(options.forceGrade)), {
+      graded: 0,
+      skipped: 0,
+      done: false,
+      nextCursor: cursor + GRADE_BATCH_SIZE,
+      total: 0,
+    });
     return {
       ...emptyResult(full, "grade", league),
       graded: result.graded,
       skipped: result.skipped,
+      done: result.done,
+      nextCursor: result.nextCursor,
       note: `Graded ${result.graded} finished ${league.toUpperCase()} games.`,
     };
   }
@@ -201,7 +164,7 @@ export async function runPrivateAuditStage(options: {
   if (options.stage === "ask") {
     const index = Number.isFinite(options.index) ? Number(options.index) : 0;
     await withBudget(runAskBenchmarkStep(index).then(() => true), false);
-    return { ...emptyResult(true, "ask"), note: `Checked Ask question ${index + 1} of 4.` };
+    return { ...emptyResult(true, "ask"), note: `Checked Ask question ${index + 1}.` };
   }
 
   const summary = (await readAuditSummary()) ?? (await withBudget(rebuildSummary(ACTIVE), null));
@@ -262,13 +225,14 @@ export async function runPrivateAuditJob(options?: {
   stage?: AuditStageName;
   league?: LeagueId;
   index?: number;
+  cursor?: number;
 }): Promise<AuditJobResult> {
   const full = Boolean(options?.full);
   if (options?.stage) {
     return runPrivateAuditStage({
       stage: options.stage,
       league: options.league ?? options.leagues?.[0],
-      index: options.index,
+      index: options.cursor ?? options.index,
       full,
       forceGrade: options.forceGrade,
       trigger: options.trigger,

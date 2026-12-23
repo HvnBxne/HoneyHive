@@ -7,7 +7,7 @@ import type { LeagueId } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 10;
+export const maxDuration = 60;
 
 const STAGES: AuditStageName[] = ["ratings", "capture", "grade", "summary", "ask", "tune"];
 
@@ -24,7 +24,7 @@ async function run(request: Request) {
   const url = new URL(request.url);
   const leagueParam = url.searchParams.get("league");
   const stageParam = url.searchParams.get("stage");
-  const indexParam = url.searchParams.get("index");
+  const indexParam = url.searchParams.get("cursor") ?? url.searchParams.get("index");
   const league = leagueParam && isLeagueId(leagueParam) ? (leagueParam as LeagueId) : undefined;
   try {
     if (stageParam && STAGES.includes(stageParam as AuditStageName)) {
@@ -43,6 +43,8 @@ async function run(request: Request) {
         full: result.full,
         stage: result.stage,
         note: result.note,
+        done: result.done,
+        nextCursor: result.nextCursor,
       });
     }
     const result = await runPrivateAuditJob({

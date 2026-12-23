@@ -1,6 +1,7 @@
 import { cloudStoreEnabled, redisCommand } from "./account-store";
 import { askStatMuse } from "./statmuse";
 import { runHoneyHiveSearch } from "./search-engine";
+import { ASK_BENCHMARK_QUERIES } from "./audit-steps";
 import type { LeagueId } from "./types";
 
 export type AskBenchmarkRow = {
@@ -20,12 +21,7 @@ export type AskBenchmark = {
 const KEY = "hh:ask-benchmark";
 let memory: AskBenchmark | null = null;
 
-export const ASK_BENCHMARK_QUERIES: Array<{ league: LeagueId; question: string }> = [
-  { league: "nfl", question: "Jared Goff last 5 games" },
-  { league: "nfl", question: "Lions record" },
-  { league: "nba", question: "Celtics record" },
-  { league: "mlb", question: "Yankees record" },
-];
+export { ASK_BENCHMARK_QUERIES };
 
 function similar(left: string, right: string | null) {
   if (!right) return false;

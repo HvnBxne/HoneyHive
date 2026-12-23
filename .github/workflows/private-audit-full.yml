@@ -26,10 +26,26 @@ jobs:
               -H "Authorization: Bearer $CRON_SECRET" \
               -H "Content-Type: application/json"
           }
+          drain() {
+            local query="$1"
+            local cursor=0
+            local guard=0
+            while [ "$guard" -lt 40 ]; do
+              guard=$((guard + 1))
+              resp=$(post "${query}&cursor=${cursor}")
+              echo "$resp"
+              done=$(python3 -c "import json,sys; d=json.loads(sys.argv[1]); print('1' if d.get('done', True) else '0')" "$resp")
+              next=$(python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(d.get('nextCursor', 0))" "$resp")
+              if [ "$done" = "1" ]; then
+                break
+              fi
+              cursor="$next"
+            done
+          }
           for league in nfl nba ncaaf mlb; do
             post "stage=ratings&league=$league"
-            post "stage=capture&league=$league"
-            post "stage=grade&league=$league"
+            drain "stage=capture&league=$league"
+            drain "stage=grade&league=$league"
           done
           post "stage=summary"
           post "stage=ask&index=0"

@@ -11,7 +11,7 @@ import type { LeagueId } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 10;
+export const maxDuration = 60;
 
 const STAGES: AuditStageName[] = ["ratings", "capture", "grade", "summary", "ask", "tune"];
 
@@ -54,6 +54,7 @@ export async function POST(request: Request) {
       stage?: string;
       league?: string;
       index?: number;
+      cursor?: number;
     } | null;
     if (typeof body?.autoTuneEnabled === "boolean") {
       const settings = await saveAutoTuneSettings(body.autoTuneEnabled);
@@ -64,17 +65,17 @@ export async function POST(request: Request) {
       return jsonPrivate({ ok: true, tuning });
     }
     const full = body?.full !== false;
+    const league = body?.league && isLeagueId(body.league) ? (body.league as LeagueId) : undefined;
     if (!body?.stage) {
-      return jsonPrivate({ ok: true, plan: auditStepPlan(full), captured: 0, graded: 0 });
+      return jsonPrivate({ ok: true, plan: auditStepPlan(full, league), captured: 0, graded: 0 });
     }
     if (!STAGES.includes(body.stage as AuditStageName)) {
       return jsonPrivate({ error: "Use a known audit step." }, 400);
     }
-    const league = body.league && isLeagueId(body.league) ? (body.league as LeagueId) : undefined;
     const result = await runPrivateAuditStage({
       stage: body.stage as AuditStageName,
       league,
-      index: body.index,
+      index: body.cursor ?? body.index,
       full,
       trigger: "owner",
     });
