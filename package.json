@@ -10,7 +10,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --import ./scripts/ts-loader.mjs --test tests/audit.test.mjs tests/insight-ranks.test.mjs tests/week15-refresh.test.mjs tests/live-prop-board.test.mjs tests/arb-stake.test.mjs tests/private-audit.test.mjs tests/insights-hub.test.mjs tests/inhouse-engine.test.mjs",
+    "test": "node --experimental-strip-types --import ./scripts/ts-loader.mjs --test tests/audit.test.mjs tests/insight-ranks.test.mjs tests/week15-refresh.test.mjs tests/live-prop-board.test.mjs tests/arb-stake.test.mjs tests/private-audit.test.mjs tests/insights-hub.test.mjs tests/inhouse-engine.test.mjs tests/sport-nav.test.mjs",
     "refresh-snapshot": "node scripts/refresh-snapshot.mjs"
   },
   "dependencies": {

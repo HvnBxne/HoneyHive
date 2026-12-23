@@ -28,7 +28,7 @@ export function LivePicksLink({ league = "all" }: { league?: string }) {
 
   return (
     <Link
-      href={league === "all" ? "/live" : `/live?league=${league}`}
+      href={league === "all" ? "/live?league=nfl" : `/live?league=${league}`}
       className="inline-flex items-center gap-2 rounded-full border border-miss/40 bg-miss/10 px-3 py-1.5 text-xs font-bold text-miss"
     >
       <span className="live-pulse">●</span>

@@ -3,17 +3,18 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { BetSlipHint } from "@/components/BetSlipHint";
-import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
 import { noteSport } from "@/lib/traffic-client";
 import { LivePicksBoard } from "@/components/LivePicksPanel";
+import { SportPageTitle } from "@/components/SportPageTitle";
 import { api } from "@/lib/client";
+import { parseLeague } from "@/lib/leagues";
 import type { LivePicksPayload } from "@/lib/types";
 
 function LiveInner() {
   const params = useSearchParams();
   const focusEventId = params.get("eventId");
   const focusPlayer = params.get("player");
-  const [league, setLeague] = useState(params.get("league") || "all");
+  const league = parseLeague(params.get("league"));
   const [data, setData] = useState<LivePicksPayload | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -21,6 +22,7 @@ function LiveInner() {
 
   const load = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
+    else setLoading(true);
     try {
       const payload = await api<LivePicksPayload>(`/api/live-picks?league=${league}`);
       setData(payload);
@@ -47,6 +49,10 @@ function LiveInner() {
   }, [load]);
 
   useEffect(() => {
+    noteSport(league);
+  }, [league]);
+
+  useEffect(() => {
     if (!data || loading) return;
     const playerId = focusPlayer ? `live-prop-${focusPlayer.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` : "";
     const playerNodes = playerId ? [...document.querySelectorAll<HTMLElement>(`[data-live-prop="${playerId}"], #${CSS.escape(playerId)}`)] : [];
@@ -59,33 +65,10 @@ function LiveInner() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Live Picks</h1>
-        <p className="mt-1 text-sm text-muted">
-          Live leans for games in progress. Scores, clocks, and pace update automatically.
-        </p>
-      </div>
-      <FiltersMenu
-        summary={`Filters · ${league === "all" ? "All leagues" : league.toUpperCase()}`}
-        activeCount={Number(league !== "all")}
-        sections={[
-          {
-            id: "league",
-            label: "League",
-            value: league,
-            options: [{ id: "all", label: "All" }, ...LEAGUE_OPTIONS],
-            onChange: (id) => {
-              setLeague(id);
-              noteSport(id === "all" ? null : id);
-              setLoading(true);
-            },
-          },
-        ]}
-        onReset={() => {
-          setLeague("all");
-          noteSport(null);
-          setLoading(true);
-        }}
+      <SportPageTitle
+        league={league}
+        title="Live"
+        subtitle="Live leans for games in progress. Scores, clocks, and pace update automatically."
       />
       <BetSlipHint />
       <LivePicksBoard

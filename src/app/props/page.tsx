@@ -4,22 +4,23 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { BetSlipHint } from "@/components/BetSlipHint";
-import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
-import { TermLabel } from "@/components/InfoTip";
+import { FiltersMenu } from "@/components/FiltersMenu";
 import { PropBoardList } from "@/components/PropBoardList";
+import { SportPageTitle } from "@/components/SportPageTitle";
 import { api } from "@/lib/client";
 import { useLoad } from "@/lib/use-load";
 import { bookDisplayName, bookQuery, PREFERRED_BOOKS, savePreferredBook } from "@/lib/sportsbooks";
 import { noteSport } from "@/lib/traffic-client";
 import { usePreferredBook } from "@/lib/use-preferred-book";
 import { MissingBookNote } from "@/components/SportsbookFilter";
+import { parseLeague } from "@/lib/leagues";
 import { positionMatchesFilter } from "@/lib/player-stats";
 import { PROP_MARKETS, PROP_POSITIONS, PROP_SORTS, sortPropRows, type PropBoardRow, type PropSort } from "@/lib/prop-board";
 import type { Game, LeagueId } from "@/lib/types";
 
 function PropsInner() {
   const params = useSearchParams();
-  const [league, setLeague] = useState<LeagueId>((params.get("league") as LeagueId) || "nfl");
+  const league = parseLeague(params.get("league"));
   const [market, setMarket] = useState(PROP_MARKETS[league][0].key);
   const [q, setQ] = useState(params.get("q") || "");
   const [sort, setSort] = useState<PropSort>("default");
@@ -61,18 +62,14 @@ function PropsInner() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">
-          <TermLabel term="prop">Player Props</TermLabel>
-        </h1>
-        <p className="mt-1 text-sm text-muted">
-          Posted player lines with hit rates from recent games. Star a player to add them to your favorites.
-        </p>
-      </div>
+      <SportPageTitle
+        league={league}
+        title="Props"
+        subtitle="Posted player lines with hit rates from recent games. Star a player to add them to your favorites."
+      />
       <FiltersMenu
         summary={[
           "Filters",
-          league.toUpperCase(),
           PROP_MARKETS[league].find((item) => item.key === activeMarket)?.label,
           activePosition !== "All" ? activePosition : null,
           sort !== "default" ? PROP_SORTS.find((item) => item.key === sort)?.label : null,
@@ -82,7 +79,6 @@ function PropsInner() {
           .filter(Boolean)
           .join(" · ")}
         activeCount={
-          Number(league !== "nfl") +
           Number(activeMarket !== PROP_MARKETS[league][0].key) +
           Number(activePosition !== "All") +
           Number(sort !== "default") +
@@ -90,19 +86,6 @@ function PropsInner() {
           Number(Boolean(q.trim()))
         }
         sections={[
-          {
-            id: "league",
-            label: "League",
-            value: league,
-            options: LEAGUE_OPTIONS,
-            onChange: (id) => {
-              const next = id as LeagueId;
-              setLeague(next);
-              setMarket(PROP_MARKETS[next][0].key);
-              setPosition("All");
-              noteSport(next);
-            },
-          },
           {
             id: "stat",
             label: "Stat",
@@ -134,13 +117,11 @@ function PropsInner() {
         ]}
         search={{ value: q, onChange: setQ, placeholder: "Filter players or matchups" }}
         onReset={() => {
-          setLeague("nfl");
-          setMarket(PROP_MARKETS.nfl[0].key);
+          setMarket(PROP_MARKETS[league][0].key);
           setPosition("All");
           setSort("default");
           setQ("");
           savePreferredBook("all");
-          noteSport("nfl");
         }}
       />
       <BetSlipHint />

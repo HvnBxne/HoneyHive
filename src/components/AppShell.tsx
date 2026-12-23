@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { HoneyLogo } from "./Logo";
 import { AuthModal } from "./AuthModal";
@@ -15,30 +15,15 @@ import { ResearchModules } from "./ResearchModules";
 import { SearchChips } from "./SearchChips";
 import { TrafficPing } from "./TrafficPing";
 import { api, cls, formatWhen } from "@/lib/client";
+import { parseLeague, SPORT_MENU_ORDER, SPORT_PAGES, sportPageHref } from "@/lib/leagues";
 import { noteSport } from "@/lib/traffic-client";
-import type { SearchHit } from "@/lib/types";
+import type { LeagueId, SearchHit } from "@/lib/types";
 
-const NAV = [
+const ALL_SPORTS_NAV = [
   { href: "/insights", label: "Insights" },
-  { href: "/live", label: "Live" },
-  { href: "/breakdowns", label: "Game Breakdowns" },
-  { href: "/props", label: "Props" },
   { href: "/arbitrage", label: "Arbitrage" },
-  { href: "/splits", label: "Where's The Money?" },
-  { href: "/edge", label: "Real Value" },
-  { href: "/picks", label: "My Picks" },
   { href: "/peoples-picks", label: "People's Picks" },
-];
-
-const MOBILE_SECTIONS = [
-  { href: "/insights", label: "Insights" },
-  { href: "/breakdowns", label: "Game Breakdowns" },
-  { href: "/props", label: "Props" },
-  { href: "/arbitrage", label: "Arbitrage" },
-  { href: "/splits", label: "Where's The Money?" },
   { href: "/picks", label: "My Picks" },
-  { href: "/peoples-picks", label: "People's Picks" },
-  { href: "/live", label: "Live" },
   { href: "/edge", label: "Real Value" },
   { href: "/guide", label: "Terms Guide" },
 ];
@@ -48,12 +33,18 @@ function navActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+function sportPageActive(pathname: string, path: string) {
+  if (path === "/breakdowns") return pathname.startsWith("/breakdowns") || pathname.startsWith("/games/");
+  return pathname === path || pathname.startsWith(`${path}/`);
+}
+
 const MOBILE_TOP = "max(calc(env(safe-area-inset-top, 0px) + 14px), 54px)";
 const MOBILE_GLASS =
   "inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-[#14161b]/80 text-text shadow-lg backdrop-blur-md";
 
 function ShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const { user, openAuth, logout } = useAuth();
   const { legs, setOpen: setParlayOpen } = useParlay();
@@ -65,6 +56,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const [refreshing, setRefreshing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [openSport, setOpenSport] = useState<LeagueId | "none" | null>(null);
+  const [sportMenuKey, setSportMenuKey] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -114,6 +107,14 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 
   const visibleHits = q.trim().length < 2 ? [] : hits;
   const active = useMemo(() => pathname, [pathname]);
+  const activeLeague = parseLeague(searchParams.get("league"), "nfl");
+  const onSportPage = SPORT_PAGES.some((page) => sportPageActive(pathname, page.path));
+  const nextSportMenuKey = onSportPage ? `${pathname}:${activeLeague}` : "";
+  if (nextSportMenuKey !== sportMenuKey) {
+    setSportMenuKey(nextSportMenuKey);
+    setOpenSport(null);
+  }
+  const expandedSport = openSport === "none" ? null : (openSport ?? (onSportPage ? activeLeague : null));
 
   useEffect(() => {
     if (!searchOpen) return;
@@ -138,6 +139,12 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 
   function closeMenu() {
     setMenuOpen(false);
+  }
+
+  function toggleSport(league: LeagueId) {
+    setOpenSport(expandedSport === league ? "none" : league);
+    setAskLeague(league);
+    noteSport(league);
   }
 
   function openMobileSearch() {
@@ -175,7 +182,11 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           onClick={() => {
             setSearchOpen(false);
             setOpen(false);
-            setMenuOpen((value) => !value);
+            setMenuOpen((value) => {
+              const next = !value;
+              if (next) setOpenSport(null);
+              return next;
+            });
           }}
           className={`fixed left-3 z-50 ${MOBILE_GLASS}`}
           style={{ top: MOBILE_TOP }}
@@ -266,29 +277,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         )}
         {menuOpen && (
           <div className="fixed inset-x-3 z-50 max-h-[70vh] overflow-auto rounded-2xl border border-white/10 bg-[#14161b]/95 p-3 shadow-xl backdrop-blur-md" style={{ top: `calc(${MOBILE_TOP} + 48px)` }}>
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Sports</div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {(["nfl", "nba", "mlb", "ncaaf"] as const).map((league) => (
-                  <button
-                    key={league}
-                    type="button"
-                    onClick={() => {
-                      setAskLeague(league);
-                      noteSport(league);
-                      closeMenu();
-                    }}
-                    className={cls(
-                      "rounded-full px-3 py-1.5 text-xs font-semibold uppercase",
-                      askLeague === league ? "bg-gold text-bg" : "bg-surface-2 text-muted",
-                    )}
-                  >
-                    {league}
-                  </button>
-                ))}
-              </div>
-              <div className="mt-3 text-[10px] font-semibold uppercase tracking-wide text-muted">Sections</div>
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">All Sports</div>
               <div className="mt-2 grid grid-cols-2 gap-1.5">
-                {MOBILE_SECTIONS.map((item) => (
+                {ALL_SPORTS_NAV.map((item) => (
                   <Link
                     key={item.href}
                     href={item.href}
@@ -301,6 +292,52 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                     {item.label}
                   </Link>
                 ))}
+              </div>
+              <div className="mt-3 text-[10px] font-semibold uppercase tracking-wide text-muted">Sports</div>
+              <div className="mt-2 space-y-1.5">
+                {SPORT_MENU_ORDER.map((league) => {
+                  const expanded = expandedSport === league;
+                  return (
+                    <div key={league} className="rounded-xl bg-surface-2">
+                      <button
+                        type="button"
+                        aria-expanded={expanded}
+                        onClick={() => toggleSport(league)}
+                        className={cls(
+                          "flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold uppercase",
+                          onSportPage && activeLeague === league ? "bg-gold text-bg" : "text-text",
+                        )}
+                      >
+                        {league}
+                        <span aria-hidden className={`text-xs ${expanded ? "rotate-180" : ""}`}>
+                          ▾
+                        </span>
+                      </button>
+                      {expanded ? (
+                        <div className="grid gap-1 px-2 pb-2">
+                          {SPORT_PAGES.map((page) => (
+                            <Link
+                              key={`${league}-${page.path}`}
+                              href={sportPageHref(page.path, league)}
+                              onClick={() => {
+                                noteSport(league);
+                                closeMenu();
+                              }}
+                              className={cls(
+                                "rounded-lg px-3 py-2 text-sm font-semibold",
+                                onSportPage && activeLeague === league && sportPageActive(active, page.path)
+                                  ? "bg-gold text-bg"
+                                  : "bg-surface text-text",
+                              )}
+                            >
+                              {page.label}
+                            </Link>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
               <div className="mt-3 grid grid-cols-2 gap-1.5">
                 <Link
@@ -448,7 +485,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       <div className="relative z-10 mx-auto grid w-full max-w-[1440px] gap-5 px-3 py-4 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] sm:px-6 md:grid-cols-[188px_minmax(0,1fr)_280px] md:pb-10">
         <aside className="hidden md:block">
           <nav className="sticky top-28 space-y-1">
-            {NAV.map((item) => (
+            <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">All Sports</div>
+            {ALL_SPORTS_NAV.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
@@ -457,9 +495,47 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                 {item.label}
               </Link>
             ))}
-            <Link href="/guide" className={cls("block rounded-xl px-3 py-2 text-sm", active.startsWith("/guide") ? "bg-gold text-bg" : "text-muted hover:bg-surface hover:text-text")}>
-              Terms Guide
-            </Link>
+            <div className="px-3 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wide text-muted">Sports</div>
+            {SPORT_MENU_ORDER.map((league) => {
+              const expanded = expandedSport === league;
+              return (
+                <div key={league}>
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    onClick={() => toggleSport(league)}
+                    className={cls(
+                      "flex w-full items-center justify-between rounded-xl px-3 py-2 text-sm font-semibold uppercase",
+                      onSportPage && activeLeague === league ? "bg-gold text-bg" : "text-muted hover:bg-surface hover:text-text",
+                    )}
+                  >
+                    {league}
+                    <span aria-hidden className={`text-xs ${expanded ? "rotate-180" : ""}`}>
+                      ▾
+                    </span>
+                  </button>
+                  {expanded ? (
+                    <div className="mb-1 ml-2 space-y-0.5 border-l border-white/10 pl-2">
+                      {SPORT_PAGES.map((page) => (
+                        <Link
+                          key={`${league}-${page.path}`}
+                          href={sportPageHref(page.path, league)}
+                          onClick={() => noteSport(league)}
+                          className={cls(
+                            "block rounded-lg px-2 py-1.5 text-sm leading-snug",
+                            onSportPage && activeLeague === league && sportPageActive(active, page.path)
+                              ? "bg-gold text-bg"
+                              : "text-muted hover:bg-surface hover:text-text",
+                          )}
+                        >
+                          {page.label}
+                        </Link>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
             <div className="px-1 pt-2">
               <ParlayNavButton />
             </div>
@@ -523,7 +599,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <AuthProvider>
       <ParlayProvider>
-        <ShellInner>{children}</ShellInner>
+        <Suspense fallback={null}>
+          <ShellInner>{children}</ShellInner>
+        </Suspense>
       </ParlayProvider>
     </AuthProvider>
   );

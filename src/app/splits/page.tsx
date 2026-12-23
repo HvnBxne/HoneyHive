@@ -1,20 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { ProvenanceBadge } from "@/components/Badges";
-import { FiltersMenu, LEAGUE_OPTIONS } from "@/components/FiltersMenu";
+import { FiltersMenu } from "@/components/FiltersMenu";
 import { noteSport } from "@/lib/traffic-client";
-import { TermLabel } from "@/components/InfoTip";
+import { SportPageTitle } from "@/components/SportPageTitle";
 import { SplitPanel } from "@/components/SplitPanel";
 import { api } from "@/lib/client";
+import { parseLeague } from "@/lib/leagues";
 import { useLoad } from "@/lib/use-load";
 import type { Game, SplitGame, SplitSignal } from "@/lib/types";
 
 type Row = { split: SplitGame; game: Game | null; signals: SplitSignal[] };
 
-export default function SplitsPage() {
-  const [league, setLeague] = useState("nfl");
+function SplitsInner() {
+  const params = useSearchParams();
+  const league = parseLeague(params.get("league"));
   const [source, setSource] = useState("auto");
   useEffect(() => {
     noteSport(league);
@@ -33,30 +36,17 @@ export default function SplitsPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">
-          <TermLabel term="splits">Where&apos;s The Money?</TermLabel>
-        </h1>
-        <p className="mt-1 text-sm text-muted">
-          How the public is split on the spread, total, and moneyline. Bets % is people; Money % is dollars. HoneyHive never averages different sources together.
-        </p>
-      </div>
+      <SportPageTitle
+        league={league}
+        title="Where's The Money?"
+        subtitle="How the public is split on the spread, total, and moneyline. Bets % is people; Money % is dollars. HoneyHive never averages different sources together."
+      />
       <FiltersMenu
-        summary={["Filters", league.toUpperCase(), source === "auto" ? null : source === "ActionNetwork" ? "Action Network" : source === "DraftKingsNetwork" ? "DraftKings Network" : "ScoresAndOdds"]
+        summary={["Filters", source === "auto" ? null : source === "ActionNetwork" ? "Action Network" : source === "DraftKingsNetwork" ? "DraftKings Network" : "ScoresAndOdds"]
           .filter(Boolean)
           .join(" · ")}
-        activeCount={Number(league !== "nfl") + Number(source !== "auto")}
+        activeCount={Number(source !== "auto")}
         sections={[
-          {
-            id: "league",
-            label: "League",
-            value: league,
-            options: LEAGUE_OPTIONS,
-            onChange: (id) => {
-              setLeague(id);
-              noteSport(id);
-            },
-          },
           {
             id: "source",
             label: "Source",
@@ -71,14 +61,12 @@ export default function SplitsPage() {
           },
         ]}
         onReset={() => {
-          setLeague("nfl");
           setSource("auto");
-          noteSport("nfl");
         }}
       />
       {meta.offseason && league === "mlb" && (
         <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
-          MLB is in the offseason. Live public splits are not posted. Use Games and Props to research last season.
+          MLB is in the offseason. Live public splits are not posted. Use Game Breakdowns and Props to research last season.
         </div>
       )}
       {meta.source && (
@@ -110,5 +98,13 @@ export default function SplitsPage() {
         <div className="rounded-2xl bg-surface p-6 text-sm text-muted">No public splits are posted for this league right now.</div>
       )}
     </div>
+  );
+}
+
+export default function SplitsPage() {
+  return (
+    <Suspense fallback={<div className="text-sm text-muted">Loading public splits…</div>}>
+      <SplitsInner />
+    </Suspense>
   );
 }

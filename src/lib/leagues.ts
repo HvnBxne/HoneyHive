@@ -87,6 +87,19 @@ export function parseLeague(value: string | null | undefined, fallback: LeagueId
   return isLeagueId(value) ? value : fallback;
 }
 
+export const SPORT_MENU_ORDER: LeagueId[] = ["nfl", "nba", "mlb", "ncaaf"];
+
+export const SPORT_PAGES = [
+  { path: "/breakdowns", label: "Game Breakdowns" },
+  { path: "/props", label: "Props" },
+  { path: "/splits", label: "Where's The Money?" },
+  { path: "/live", label: "Live" },
+] as const;
+
+export function sportPageHref(path: (typeof SPORT_PAGES)[number]["path"], league: LeagueId) {
+  return `${path}?league=${league}`;
+}
+
 export const MARKET_STAT: Record<string, string> = {
   "passing yards": "passingYards",
   "passing-yards": "passingYards",
