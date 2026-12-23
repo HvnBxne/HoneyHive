@@ -45,7 +45,7 @@ function EdgeInner() {
       <BetSlipHint />
       {league === "mlb" && (
         <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
-          MLB live moneylines are paused for the offseason. Research last-season logs from Props.
+          MLB live moneylines are paused for the offseason. Research last-season logs from Lines.
         </div>
       )}
       {loading && <div className="text-sm text-muted">Loading value edges…</div>}

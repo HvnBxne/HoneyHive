@@ -5,6 +5,7 @@ export const TRAFFIC_TABS = [
   "Games",
   "Game Breakdowns",
   "Props",
+  "Lines",
   "Splits",
   "Where's The Money?",
   "Live",

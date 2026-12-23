@@ -66,7 +66,7 @@ function SplitsInner() {
       />
       {meta.offseason && league === "mlb" && (
         <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
-          MLB is in the offseason. Live public splits are not posted. Use Game Breakdowns and Props to research last season.
+          MLB is in the offseason. Live public splits are not posted. Use Game Breakdowns and Lines to research last season.
         </div>
       )}
       {meta.source && (

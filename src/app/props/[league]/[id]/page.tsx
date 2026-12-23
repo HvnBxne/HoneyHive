@@ -212,7 +212,7 @@ function PropDetailInner() {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <Link href={`/props?league=${params.league}`} className="shrink-0 text-sm text-gold">
-          ← Props
+          ← Lines
         </Link>
         <SportsbookFilter />
       </div>

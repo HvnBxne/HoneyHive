@@ -91,7 +91,7 @@ export const SPORT_MENU_ORDER: LeagueId[] = ["nfl", "nba", "mlb", "ncaaf"];
 
 export const SPORT_PAGES = [
   { path: "/breakdowns", label: "Game Breakdowns" },
-  { path: "/props", label: "Props" },
+  { path: "/props", label: "Lines" },
   { path: "/splits", label: "Where's The Money?" },
   { path: "/live", label: "Live" },
   { path: "/edge", label: "Real Value" },

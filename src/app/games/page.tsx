@@ -111,7 +111,7 @@ function GamesInner() {
       <BetSlipHint />
       {offseason && league === "mlb" && (
         <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
-          MLB is in the offseason. Live odds and splits are paused. Below is the most recent completed week so you can still research teams and results. Player game logs remain available from Props search.
+          MLB is in the offseason. Live odds and splits are paused. Below is the most recent completed week so you can still research teams and results. Player game logs remain available from Lines search.
         </div>
       )}
       {loading && <div className="text-sm text-muted">Loading games…</div>}

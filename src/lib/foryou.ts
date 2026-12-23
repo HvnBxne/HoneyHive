@@ -141,7 +141,7 @@ async function cardsForPlayer(player: FavoritePlayer): Promise<InsightCard[]> {
           id: `${player.league}-${player.name}-prop`,
           league: player.league,
           title: `${player.name} ${fullPropMarket(row.market, row.marketKey)}`,
-          body: `${player.name} has a posted ${fullPropMarket(row.market, row.marketKey)} line of ${row.over.line ?? row.under.line ?? "—"}. Open Props to see recent hit rates.`,
+          body: `${player.name} has a posted ${fullPropMarket(row.market, row.marketKey)} line of ${row.over.line ?? row.under.line ?? "—"}. Open Lines to see recent hit rates.`,
           href: `/props?league=${player.league}&q=${encodeURIComponent(player.name)}`,
           tags: ["prop"],
           provenance: row.provenance,

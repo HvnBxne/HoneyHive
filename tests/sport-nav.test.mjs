@@ -6,7 +6,7 @@ test("sport menu links lock each page to the chosen league", () => {
   assert.deepEqual(SPORT_MENU_ORDER, ["nfl", "nba", "mlb", "ncaaf"]);
   assert.deepEqual(
     SPORT_PAGES.map((page) => page.label),
-    ["Game Breakdowns", "Props", "Where's The Money?", "Live", "Real Value"],
+    ["Game Breakdowns", "Lines", "Where's The Money?", "Live", "Real Value"],
   );
   assert.equal(sportPageHref("/breakdowns", "nfl"), "/breakdowns?league=nfl");
   assert.equal(sportPageHref("/props", "nba"), "/props?league=nba");
