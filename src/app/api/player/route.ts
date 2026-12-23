@@ -5,7 +5,8 @@ import { computeHitRates, normalizeTeamAbbr, seriesStats, valuesFor } from "@/li
 import { LEAGUE_MAP, MARKET_STAT, parseLeague } from "@/lib/leagues";
 import { fallbackAllowed } from "@/lib/model";
 import { loadMergedLeagueInjuries } from "@/lib/league-injuries";
-import { getStatyxSlate, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "@/lib/statyx";
+import { getModelRatingsSlate } from "@/lib/data-engine";
+import { statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "@/lib/statyx";
 import { findGameFromMatchup } from "@/lib/pick-legs";
 import { filterPropForBook, parseBookParam } from "@/lib/sportsbooks";
 import { oppositeQuote, offerQuoteFromRow, PROP_MODEL_VERSION } from "@/lib/prop-quotes";
@@ -86,7 +87,7 @@ export async function GET(request: NextRequest) {
     const [mergedInjuries, teams, statyx] = await Promise.all([
       loadMergedLeagueInjuries(league).catch(() => []),
       getTeams(league).catch(() => []),
-      getStatyxSlate(league),
+      getModelRatingsSlate(league),
     ]);
     const teamRef = teams.find((team) => team.abbr === log.player.team);
     const matchedGame =

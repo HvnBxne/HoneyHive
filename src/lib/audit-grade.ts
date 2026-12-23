@@ -73,6 +73,14 @@ export type GradedGame = {
   windowUsed: string | null;
   props: GradedProp[];
   summary: GradeSummary;
+  shadow?: {
+    liveScoreMae: number | null;
+    inhouseScoreMae: number | null;
+    statyxScoreMae: number | null;
+    livePropMae: number | null;
+    inhousePropMae: number | null;
+    statyxPropMae: number | null;
+  } | null;
 };
 
 const gradeMemory = new Map<string, GradedGame>();
@@ -358,7 +366,10 @@ export async function gradeFinishedSnapshot(league: LeagueId, date: string, game
   const box = await loadGradeBox(league, gameId);
   if (!box.completed && box.statusState !== "post") return existing;
   if (box.homeScore == null || box.awayScore == null) return existing;
-  return writeGrade(gradeSnapshotAgainstBox(snapshot, box));
+  const graded = gradeSnapshotAgainstBox(snapshot, box);
+  const { gradeShadowGame } = await import("./shadow-compare");
+  graded.shadow = await gradeShadowGame(league, date, gameId).catch(() => null);
+  return writeGrade(graded);
 }
 
 export async function gradeLeagueDate(league: LeagueId, date: string, force = false) {

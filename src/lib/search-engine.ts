@@ -16,7 +16,8 @@ import { evaluateResearchLine, evaluateRowSides, offerFromRow } from "./prop-eva
 import { fallbackAllowed } from "./model/evaluate";
 import { availabilityNote, filterAvailablePropRows, injuryBlocksPick, injuryForPlayer } from "./model/injuries";
 import { loadMergedLeagueInjuries } from "./league-injuries";
-import { getStatyxSlate, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "./statyx";
+import { getModelRatingsSlate } from "./data-engine";
+import { statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "./statyx";
 import { filterPropForBook, parseBookParam } from "./sportsbooks";
 import { buildResearch } from "./research";
 import { searchAll } from "./search";
@@ -241,7 +242,7 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
   if (!unavailable && !hypothetical && live && liveLine != null) {
     const [board, statyx] = await Promise.all([
       getBoardWithLines(league).catch(() => null),
-      getStatyxSlate(league),
+      getModelRatingsSlate(league),
     ]);
     const matchedGame = findGameFromMatchup(board?.games ?? [], live.matchup);
     const stubGame = matchedGame ?? {
@@ -651,7 +652,7 @@ async function answerProps(league: LeagueId, question: string, hits: AskAnswer["
   const [board, mergedInjuries, statyx] = await Promise.all([
     getBoardWithLines(league).catch(() => null),
     loadMergedLeagueInjuries(league).catch(() => []),
-    getStatyxSlate(league),
+    getModelRatingsSlate(league),
   ]);
   const sample = filterAvailablePropRows(indexed, mergedInjuries).slice(0, 10);
   const scored = [];
