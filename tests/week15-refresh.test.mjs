@@ -154,7 +154,7 @@ test("model and blended hit probabilities stay in percent units", () => {
   assert.ok(under > 1 && under <= 95);
   assert.equal(Math.round((over + under) * 10) / 10, 100);
   const blended = blendedHitProbability(60, 40);
-  assert.equal(blended, 52);
+  assert.equal(blended, 47);
   assert.ok(blended > 1);
 });
 

@@ -202,7 +202,7 @@ test("quote pairing uses the same book and threshold", () => {
   const paired = evaluateQuotedSide(88.8, -113, -111, 0.08);
   assert.equal(paired.reference, "paired");
   assert.equal(Math.round(paired.fairP * 1e6) / 1e4, 50.2106);
-  assert.equal(paired.probability, 58.2);
+  assert.equal(paired.probability, 55.2);
 
   const row = propRow(
     { line: 29.5, odds: -113, book: "DraftKings" },
@@ -227,7 +227,7 @@ test("quote pairing uses the same book and threshold", () => {
   const estimate = evaluateQuotedSide(88.8, -113, null, 0.08);
   assert.equal(estimate.reference, "single_price_estimate");
   assert.equal(estimate.vigAssumption, 0.04);
-  assert.equal(estimate.probability, 59);
+  assert.equal(estimate.probability, 56);
 
   assert.equal(evaluateQuotedSide(88.8, null, -111, 0.08).reference, "none");
   assert.equal(evaluateQuotedSide(88.8, 0, -111, 0.08).reference, "none");
@@ -260,14 +260,14 @@ test("pushes, zeroes, negatives, aliases, and unequal lines", () => {
     { line: 29.5, odds: -113, book: "DraftKings" },
     { line: 31.5, odds: -115, book: "DraftKings" },
   );
-  assert.equal(pairedOtherOdds(unequal, "over"), -115);
+  assert.equal(pairedOtherOdds(unequal, "over"), null);
   assert.equal(oppositeQuote(quotesFromRow(unequal), quotesFromRow(unequal).find((quote) => quote.side === "over")), null);
   const splitBooks = propRow(
     { line: 29.5, odds: -113, book: "DraftKings" },
     { line: 31.5, odds: -108, book: "FanDuel" },
   );
-  assert.equal(pairedOtherOdds(splitBooks, "over"), -108);
-  assert.equal(pairedOtherOdds(splitBooks, "under"), -113);
+  assert.equal(pairedOtherOdds(splitBooks, "over"), null);
+  assert.equal(pairedOtherOdds(splitBooks, "under"), null);
 
   const bothPush = windowHits([10, 20, 30], 20, "under", 10);
   assert.equal(bothPush.hits, 1);
@@ -431,23 +431,23 @@ test("raw-row quote pairing stays independent of sportsbook filters", () => {
     const paired = snapshotModel(rows, book, 88.8);
     assert.equal(paired.other, -111);
     assert.equal(Math.round(paired.anchored.fairP * 1e6) / 1e4, 50.2106);
-    assert.equal(paired.anchored.probability, 58.2);
+    assert.equal(paired.anchored.probability, 55.2);
     assert.equal(paired.anchored.reference, "paired");
   }
   const reversed = snapshotModel([mgm, under, over], "all", 88.8);
-  assert.equal(reversed.anchored.probability, 58.2);
+  assert.equal(reversed.anchored.probability, 55.2);
   const warm = snapshotModel(rows, "draftkings", 88.8);
   assert.equal(warm.anchored.probability, snapshotModel(rows, "draftkings", 88.8).anchored.probability);
 
   const noUnder = snapshotModel([over, mgm], "all", 88.8);
   const noUnderDk = snapshotModel([over, mgm], "draftkings", 88.8);
-  assert.equal(noUnder.other, -115);
-  assert.equal(noUnder.anchored.reference, "paired");
-  assert.equal(noUnderDk.other, -115);
-  assert.equal(noUnderDk.anchored.reference, "paired");
+  assert.equal(noUnder.other, null);
+  assert.equal(noUnder.anchored.reference, "single_price_estimate");
+  assert.equal(noUnderDk.other, null);
+  assert.equal(noUnderDk.anchored.reference, "single_price_estimate");
 
   const likely = evaluateQuotedSide(67.6, -113, -113, 0.08);
-  assert.equal(likely.probability, 58);
+  assert.equal(likely.probability, 55);
   assert.equal(likely.reference, "paired");
 
   const otherEvent = rawOffer("other-event", empty, { line: 29.5, odds: -111, book: "DraftKings" }, { eventId: "other" });
@@ -459,9 +459,9 @@ test("raw-row quote pairing stays independent of sportsbook filters", () => {
     assert.equal(snapshotModel([over, bad], "all", 88.8).other, null);
   }
   assert.equal(snapshotModel([over, otherBook], "all", 88.8).other, -111);
-  assert.equal(snapshotModel([over, otherLine], "all", 88.8).other, -111);
+  assert.equal(snapshotModel([over, otherLine], "all", 88.8).other, null);
   assert.equal(snapshotModel([over, otherBook], "all", 88.8).anchored.reference, "paired");
-  assert.equal(snapshotModel([over, otherLine], "all", 88.8).anchored.reference, "paired");
+  assert.equal(snapshotModel([over, otherLine], "all", 88.8).anchored.reference, "single_price_estimate");
 });
 
 test("Ask HoneyHive parsing, routing, and merge guards", () => {
@@ -1004,8 +1004,8 @@ test("split-line unders use the under line and stay market-anchored", () => {
   });
   assert.equal(sides.under?.hitRates.season.hits, 3);
   assert.equal(sides.over?.hitRates.season.hits, 0);
-  assert.equal(sides.under?.pairedOdds, -110);
-  assert.equal(sides.under?.marketReference, "paired");
+  assert.equal(sides.under?.pairedOdds, null);
+  assert.equal(sides.under?.marketReference, "single_price_estimate");
 });
 
 test("neutral sites drop the home-field bump", () => {

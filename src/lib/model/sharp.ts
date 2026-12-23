@@ -133,7 +133,8 @@ export function marketAnchor(
   }
   const paired = otherOk;
   const fairP = paired ? noVigPair(sideOdds, otherOdds).fairA : clamp(americanToImplied(sideOdds) / 1.04, 0.05, 0.95);
-  const blended = fairP + clamp(pModel - fairP, -cap, cap);
+  const shrinkCap = Math.min(Math.abs(cap) || 0.05, 0.05);
+  const blended = fairP + clamp((pModel - fairP) * 0.35, -shrinkCap, shrinkCap);
   return {
     probability: round1(clamp(blended, 0.05, 0.95) * 100),
     fairP,
