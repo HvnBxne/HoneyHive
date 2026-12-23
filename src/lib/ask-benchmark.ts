@@ -34,22 +34,7 @@ function similar(left: string, right: string | null) {
   return a.includes(b.slice(0, 24)) || b.includes(a.slice(0, 24));
 }
 
-export async function runAskBenchmark() {
-  const rows: AskBenchmarkRow[] = [];
-  let statmuseAvailable = false;
-  for (const item of ASK_BENCHMARK_QUERIES) {
-    const inhouse = await runHoneyHiveSearch(item.league, item.question).catch(() => null);
-    const statmuse = await askStatMuse(item.league, item.question).catch(() => null);
-    if (statmuse) statmuseAvailable = true;
-    rows.push({
-      league: item.league,
-      question: item.question,
-      inhouseAnswer: inhouse?.answer ?? "In-house Ask did not return an answer.",
-      statmuseAnswer: statmuse?.answer ?? null,
-      matched: similar(inhouse?.answer ?? "", statmuse?.answer ?? null),
-    });
-  }
-  const result: AskBenchmark = { comparedAt: new Date().toISOString(), statmuseAvailable, rows };
+async function saveAskBenchmark(result: AskBenchmark) {
   memory = result;
   if (cloudStoreEnabled()) {
     try {
@@ -59,6 +44,35 @@ export async function runAskBenchmark() {
     }
   }
   return result;
+}
+
+export async function runAskBenchmarkStep(index: number) {
+  const item = ASK_BENCHMARK_QUERIES[index];
+  if (!item) return readAskBenchmark();
+  const current = (await readAskBenchmark()) ?? { comparedAt: new Date().toISOString(), statmuseAvailable: false, rows: [] };
+  const inhouse = await runHoneyHiveSearch(item.league, item.question).catch(() => null);
+  const statmuse = await askStatMuse(item.league, item.question).catch(() => null);
+  const row: AskBenchmarkRow = {
+    league: item.league,
+    question: item.question,
+    inhouseAnswer: inhouse?.answer ?? "In-house Ask did not return an answer.",
+    statmuseAnswer: statmuse?.answer ?? null,
+    matched: similar(inhouse?.answer ?? "", statmuse?.answer ?? null),
+  };
+  const rows = [...current.rows.filter((entry) => entry.question !== item.question), row];
+  return saveAskBenchmark({
+    comparedAt: new Date().toISOString(),
+    statmuseAvailable: current.statmuseAvailable || Boolean(statmuse),
+    rows,
+  });
+}
+
+export async function runAskBenchmark() {
+  let result: AskBenchmark | null = null;
+  for (let index = 0; index < ASK_BENCHMARK_QUERIES.length; index += 1) {
+    result = await runAskBenchmarkStep(index);
+  }
+  return result ?? { comparedAt: new Date().toISOString(), statmuseAvailable: false, rows: [] };
 }
 
 export async function readAskBenchmark() {

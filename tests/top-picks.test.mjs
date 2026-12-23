@@ -52,7 +52,7 @@ test("non-JSON API bodies never surface the raw WebKit parse error", async () =>
   });
   await assert.rejects(() => readApiJson(timeoutPage), (err) => {
     assert.equal(err instanceof Error, true);
-    assert.equal(err.message, "Request failed (504)");
+    assert.equal(err.message, "The request took too long. Try again.");
     assert.doesNotMatch(err.message, /did not match the expected pattern/i);
     return true;
   });
