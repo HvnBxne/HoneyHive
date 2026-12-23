@@ -7,6 +7,7 @@ import { getProps } from "./props";
 import {
   activeTeamPlayers,
   assignActiveStarters,
+  depthSlotsFromCharts,
   buildNextUpcomingGame,
   compareSeasons,
   gameLogColumns,
@@ -241,16 +242,9 @@ async function loadDepthCharts(league: LeagueId, teamId: string): Promise<DepthS
   const meta = LEAGUE_MAP[league];
   try {
     const data = await fetchJson<{
-      depthchart?: { positions?: Record<string, { athletes?: { id?: string }[] }> }[];
+      depthchart?: { name?: string; positions?: Record<string, { athletes?: { id?: string }[] }> }[];
     }>(`https://site.api.espn.com/apis/site/v2/sports/${meta.espnSport}/${meta.espnLeague}/teams/${teamId}/depthcharts`);
-    const slots: DepthSlot[] = [];
-    for (const chart of data.depthchart ?? []) {
-      for (const [slot, node] of Object.entries(chart.positions ?? {})) {
-        const athleteIds = (node.athletes ?? []).map((athlete) => String(athlete.id ?? "")).filter(Boolean);
-        if (athleteIds.length) slots.push({ slot, athleteIds });
-      }
-    }
-    return slots;
+    return depthSlotsFromCharts(data.depthchart);
   } catch {
     return [];
   }

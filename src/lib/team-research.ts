@@ -437,6 +437,23 @@ export type DepthSlot = {
   athleteIds: string[];
 };
 
+export type DepthChart = {
+  name?: string;
+  positions?: Record<string, { athletes?: { id?: string }[] }>;
+};
+
+export function depthSlotsFromCharts(charts: DepthChart[] | undefined): DepthSlot[] {
+  const slots: DepthSlot[] = [];
+  for (const chart of charts ?? []) {
+    if (/special/i.test(chart.name ?? "")) continue;
+    for (const [slot, node] of Object.entries(chart.positions ?? {})) {
+      const athleteIds = (node.athletes ?? []).map((athlete) => String(athlete.id ?? "")).filter(Boolean);
+      if (athleteIds.length) slots.push({ slot, athleteIds });
+    }
+  }
+  return slots;
+}
+
 export function assignActiveStarters(players: RosterPlayer[], slots: DepthSlot[]) {
   const activeIds = new Set(players.filter((player) => isActiveTeamPlayer(player)).map((player) => player.id));
   const starterSlots = new Map<string, string>();

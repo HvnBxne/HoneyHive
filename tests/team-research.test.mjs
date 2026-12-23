@@ -4,6 +4,7 @@ import {
   activeTeamPlayers,
   assignActiveStarters,
   buildNextUpcomingGame,
+  depthSlotsFromCharts,
   compareSeasons,
   filterTeams,
   gameLogColumns,
@@ -196,6 +197,25 @@ test("starter labels follow the first active depth-chart player and stay off whe
   assert.deepEqual(
     grouped.find((group) => group.id === "QB")?.players.map((item) => item.id),
     ["qb2", "qb3"],
+  );
+  const slots = depthSlotsFromCharts([
+    { name: "3WR 1TE", positions: { wr3: { athletes: [{ id: "wr3" }, { id: "pr" }] } } },
+    { name: "Special Teams", positions: { pr: { athletes: [{ id: "pr" }] } } },
+  ]);
+  assert.deepEqual(slots, [{ slot: "wr3", athleteIds: ["wr3", "pr"] }]);
+  const receivers = assignActiveStarters(
+    [
+      player("wr3", "WR", "offense", { jersey: "0" }),
+      player("pr", "WR", "offense", { jersey: "19" }),
+    ],
+    slots,
+  );
+  assert.deepEqual(
+    receivers.map((item) => [item.id, Boolean(item.starter), item.slot ?? null]),
+    [
+      ["wr3", true, "WR3"],
+      ["pr", false, null],
+    ],
   );
 });
 
