@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
+import { readApiJson } from "@/lib/api-json";
+import { auditStepPlan, todayEtDate, type AuditStep } from "@/lib/audit-steps";
 import { formatWhen } from "@/lib/client";
 
 type AdminUser = {
@@ -300,6 +302,21 @@ function lastActive(user: AdminUser) {
   return stamps.sort().at(-1) ?? null;
 }
 
+async function adminFetch(path: string, init?: RequestInit) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9000);
+  try {
+    return await fetch(path, { ...init, cache: "no-store", credentials: "include", signal: controller.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error("The owner request took too long. Try again.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function OwnerPanel({ compact = false }: { compact?: boolean }) {
   const { isAdmin, adminConfigured, ownerLogin, logout, ready } = useAuth();
   const [username, setUsername] = useState("");
@@ -311,7 +328,7 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
   const [traffic, setTraffic] = useState<TrafficSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [auditLeague, setAuditLeague] = useState("nfl");
-  const [auditDate, setAuditDate] = useState("");
+  const [auditDate, setAuditDate] = useState(todayEtDate);
   const [auditRows, setAuditRows] = useState<AuditSnapshot[]>([]);
   const [auditGrades, setAuditGrades] = useState<AuditGrade[]>([]);
   const [auditSummary, setAuditSummary] = useState<AuditSummary | null>(null);
@@ -333,13 +350,13 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
     setError("");
     try {
       const [usersRes, trafficRes, auditRes] = await Promise.all([
-        fetch("/api/admin/users", { cache: "no-store", credentials: "include" }),
-        fetch("/api/admin/traffic", { cache: "no-store", credentials: "include" }),
-        fetch("/api/admin/audit", { cache: "no-store", credentials: "include" }),
+        adminFetch("/api/admin/users"),
+        adminFetch("/api/admin/traffic"),
+        adminFetch("/api/admin/audit"),
       ]);
-      const usersData = (await usersRes.json()) as AdminDirectory;
-      const trafficData = (await trafficRes.json()) as TrafficSummary;
-      const auditData = (await auditRes.json()) as { autoTune?: AutoTuneView; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; summary?: AuditSummary | null; error?: string };
+      const usersData = await readApiJson<AdminDirectory>(usersRes, "Could not load accounts.");
+      const trafficData = await readApiJson<TrafficSummary>(trafficRes, "Could not load site traffic.");
+      const auditData = await readApiJson<{ autoTune?: AutoTuneView; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; summary?: AuditSummary | null; error?: string }>(auditRes, "Could not load the private audit.");
       if (!usersRes.ok) throw new Error(usersData.error || "Could not load accounts.");
       if (!trafficRes.ok) throw new Error(trafficData.error || "Could not load site traffic.");
       if (!auditRes.ok) throw new Error(auditData.error || "Could not load the private audit.");
@@ -361,18 +378,18 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
     if (!ready || !isAdmin) return;
     let cancelled = false;
     void Promise.all([
-      fetch("/api/admin/users", { cache: "no-store", credentials: "include" }).then(async (res) => {
-        const data = (await res.json()) as AdminDirectory;
+      adminFetch("/api/admin/users").then(async (res) => {
+        const data = await readApiJson<AdminDirectory>(res, "Could not load accounts.");
         if (!res.ok) throw new Error(data.error || "Could not load accounts.");
         return data;
       }),
-      fetch("/api/admin/traffic", { cache: "no-store", credentials: "include" }).then(async (res) => {
-        const data = (await res.json()) as TrafficSummary;
+      adminFetch("/api/admin/traffic").then(async (res) => {
+        const data = await readApiJson<TrafficSummary>(res, "Could not load site traffic.");
         if (!res.ok) throw new Error(data.error || "Could not load site traffic.");
         return data;
       }),
-      fetch("/api/admin/audit", { cache: "no-store", credentials: "include" }).then(async (res) => {
-        const data = (await res.json()) as { autoTune?: AutoTuneView; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; summary?: AuditSummary | null; error?: string };
+      adminFetch("/api/admin/audit").then(async (res) => {
+        const data = await readApiJson<{ autoTune?: AutoTuneView; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; summary?: AuditSummary | null; error?: string }>(res, "Could not load the private audit.");
         if (!res.ok) throw new Error(data.error || "Could not load the private audit.");
         return data;
       }),
@@ -405,6 +422,74 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
       [user.username, user.email, user.displayName].some((value) => value?.toLowerCase().includes(needle)),
     );
   }, [directory, query]);
+
+  async function reloadAuditHome() {
+    const home = await adminFetch("/api/admin/audit");
+    const payload = await readApiJson<{ autoTune?: AutoTuneView; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; summary?: AuditSummary | null; error?: string }>(home, "Could not load the private audit.");
+    if (!home.ok) throw new Error(payload.error || "Could not load the private audit.");
+    setAutoTune(payload.autoTune ?? null);
+    setAskBenchmark(payload.askBenchmark ?? null);
+    setTuning(payload.tuning ?? null);
+    setTuningHistory(payload.tuningHistory ?? []);
+    if (payload.summary) setAuditSummary(payload.summary);
+  }
+
+  async function reloadAuditDate() {
+    const date = auditDate || todayEtDate();
+    if (!auditDate) setAuditDate(date);
+    const reload = await adminFetch(`/api/admin/audit?league=${auditLeague}&date=${date}`);
+    const payload = await readApiJson<{ snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; shadows?: ShadowCompare[]; shadowSummary?: ShadowSummary | null; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; autoTune?: AutoTuneView; error?: string }>(reload, "Could not load snapshots.");
+    if (!reload.ok) throw new Error(payload.error || "Could not load snapshots.");
+    setAuditRows(payload.snapshots ?? []);
+    setAuditGrades(payload.grades ?? []);
+    setAuditSummary(payload.summary ?? null);
+    setAuditShadows(payload.shadows ?? []);
+    setShadowSummary(payload.shadowSummary ?? null);
+    setAskBenchmark(payload.askBenchmark ?? null);
+    setTuning(payload.tuning ?? null);
+    setTuningHistory(payload.tuningHistory ?? []);
+    setAutoTune(payload.autoTune ?? null);
+  }
+
+  async function runAuditSteps(full: boolean) {
+    setAuditBusy(true);
+    setAuditError("");
+    setAuditNote("");
+    let captured = 0;
+    let graded = 0;
+    let lastNote = "";
+    try {
+      const start = await adminFetch("/api/admin/audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ full }),
+      });
+      const started = await readApiJson<{ plan?: AuditStep[]; error?: string }>(start, "Could not start the private audit.");
+      if (!start.ok) throw new Error(started.error || "Could not start the private audit.");
+      const plan = started.plan?.length ? started.plan : auditStepPlan(full);
+      for (let index = 0; index < plan.length; index += 1) {
+        const step = plan[index];
+        setAuditNote(`Step ${index + 1} of ${plan.length}: ${step.label}...`);
+        const res = await adminFetch("/api/admin/audit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ full, stage: step.stage, league: step.league, index: step.index }),
+        });
+        const data = await readApiJson<{ captured?: number; graded?: number; note?: string; autoTune?: { reason?: string }; error?: string }>(res, "The owner refresh took too long. Try again.");
+        if (!res.ok) throw new Error(data.error || "Could not refresh snapshots.");
+        captured += data.captured ?? 0;
+        graded += data.graded ?? 0;
+        lastNote = data.autoTune?.reason || data.note || lastNote;
+      }
+      setAuditNote(`Saved ${captured} upcoming games and graded ${graded} finished games. ${lastNote}`.trim());
+      await reloadAuditHome();
+      await reloadAuditDate();
+    } catch (err) {
+      setAuditError(err instanceof Error ? err.message : "Could not refresh snapshots.");
+    } finally {
+      setAuditBusy(false);
+    }
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -634,26 +719,8 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
             type="button"
             className="rounded-full bg-surface-2 px-3 py-1.5 text-sm"
             onClick={() => {
-              if (!auditDate) {
-                setAuditError("Pick a date to load snapshots.");
-                return;
-              }
               setAuditError("");
-              void fetch(`/api/admin/audit?league=${auditLeague}&date=${auditDate}`, { cache: "no-store", credentials: "include" })
-                .then(async (res) => {
-                  const data = (await res.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; shadows?: ShadowCompare[]; shadowSummary?: ShadowSummary | null; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; autoTune?: AutoTuneView; error?: string };
-                  if (!res.ok) throw new Error(data.error || "Could not load snapshots.");
-                  setAuditRows(data.snapshots ?? []);
-                  setAuditGrades(data.grades ?? []);
-                  setAuditSummary(data.summary ?? null);
-                  setAuditShadows(data.shadows ?? []);
-                  setShadowSummary(data.shadowSummary ?? null);
-                  setAskBenchmark(data.askBenchmark ?? null);
-                  setTuning(data.tuning ?? null);
-                  setTuningHistory(data.tuningHistory ?? []);
-                  setAutoTune(data.autoTune ?? null);
-                })
-                .catch((err) => setAuditError(err instanceof Error ? err.message : "Could not load snapshots."));
+              void reloadAuditDate().catch((err) => setAuditError(err instanceof Error ? err.message : "Could not load snapshots."));
             }}
           >
             Load snapshots
@@ -663,32 +730,7 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
             className="rounded-full bg-gold px-3 py-1.5 text-sm font-semibold text-bg"
             disabled={auditBusy}
             onClick={() => {
-              setAuditBusy(true);
-              setAuditError("");
-              setAuditNote("");
-              void fetch("/api/admin/audit", { method: "POST", cache: "no-store", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ full: true }) })
-                .then(async (res) => {
-                  const data = (await res.json()) as { captured?: number; graded?: number; autoTune?: { reason?: string }; error?: string };
-                  if (!res.ok) throw new Error(data.error || "Could not refresh snapshots.");
-                  setAuditNote(`Saved ${data.captured ?? 0} upcoming games and graded ${data.graded ?? 0} finished games. ${data.autoTune?.reason ?? ""}`.trim());
-                  if (auditDate) {
-                    const reload = await fetch(`/api/admin/audit?league=${auditLeague}&date=${auditDate}`, { cache: "no-store", credentials: "include" });
-                    const payload = (await reload.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; shadows?: ShadowCompare[]; shadowSummary?: ShadowSummary | null; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; autoTune?: AutoTuneView };
-                    if (reload.ok) {
-                      setAuditRows(payload.snapshots ?? []);
-                      setAuditGrades(payload.grades ?? []);
-                      setAuditSummary(payload.summary ?? null);
-                      setAuditShadows(payload.shadows ?? []);
-                      setShadowSummary(payload.shadowSummary ?? null);
-                      setAskBenchmark(payload.askBenchmark ?? null);
-                      setTuning(payload.tuning ?? null);
-                      setTuningHistory(payload.tuningHistory ?? []);
-                      setAutoTune(payload.autoTune ?? null);
-                    }
-                  }
-                })
-                .catch((err) => setAuditError(err instanceof Error ? err.message : "Could not refresh snapshots."))
-                .finally(() => setAuditBusy(false));
+              void runAuditSteps(false);
             }}
           >
             {auditBusy ? "Refreshing…" : "Refresh snapshots and grades"}
@@ -715,15 +757,13 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
                   className="rounded-full bg-surface-2 px-3 py-1.5 text-sm"
                   onClick={() => {
                     const next = !(autoTune?.enabled ?? true);
-                    void fetch("/api/admin/audit", {
+                    void adminFetch("/api/admin/audit", {
                       method: "POST",
-                      cache: "no-store",
-                      credentials: "include",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ autoTuneEnabled: next }),
                     })
                       .then(async (res) => {
-                        const data = (await res.json()) as { autoTune?: { enabled?: boolean }; error?: string };
+                        const data = await readApiJson<{ autoTune?: { enabled?: boolean }; error?: string }>(res, "Could not update auto-tune.");
                         if (!res.ok) throw new Error(data.error || "Could not update auto-tune.");
                         setAutoTune((current) => (current ? { ...current, enabled: Boolean(data.autoTune?.enabled) } : current));
                         setAuditNote(next ? "Auto-tune is On." : "Auto-tune is Off.");
@@ -738,32 +778,7 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
                   className="rounded-full bg-gold px-3 py-1.5 text-sm font-semibold text-bg"
                   disabled={auditBusy}
                   onClick={() => {
-                    setAuditBusy(true);
-                    setAuditError("");
-                    setAuditNote("");
-                    void fetch("/api/admin/audit", {
-                      method: "POST",
-                      cache: "no-store",
-                      credentials: "include",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ full: true }),
-                    })
-                      .then(async (res) => {
-                        const data = (await res.json()) as { captured?: number; graded?: number; autoTune?: { reason?: string }; error?: string };
-                        if (!res.ok) throw new Error(data.error || "Could not run the private audit.");
-                        setAuditNote(`Saved ${data.captured ?? 0} upcoming games and graded ${data.graded ?? 0} finished games. ${data.autoTune?.reason ?? ""}`.trim());
-                        const home = await fetch("/api/admin/audit", { cache: "no-store", credentials: "include" });
-                        const payload = (await home.json()) as { autoTune?: AutoTuneView; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; summary?: AuditSummary | null };
-                        if (home.ok) {
-                          setAutoTune(payload.autoTune ?? null);
-                          setAskBenchmark(payload.askBenchmark ?? null);
-                          setTuning(payload.tuning ?? null);
-                          setTuningHistory(payload.tuningHistory ?? []);
-                          if (payload.summary) setAuditSummary(payload.summary);
-                        }
-                      })
-                      .catch((err) => setAuditError(err instanceof Error ? err.message : "Could not run the private audit."))
-                      .finally(() => setAuditBusy(false));
+                    void runAuditSteps(true);
                   }}
                 >
                   {auditBusy ? "Running…" : "Run Audit & Auto-Tune Now"}
