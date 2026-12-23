@@ -3,8 +3,9 @@ import { jsonError, jsonOk } from "@/lib/api-response";
 import { getPlayerGameLog, getPlayerPosition, getScoreboard, getTeams } from "@/lib/espn";
 import { computeHitRates, normalizeTeamAbbr, seriesStats, valuesFor } from "@/lib/hit-rates";
 import { LEAGUE_MAP, MARKET_STAT, parseLeague } from "@/lib/leagues";
-import { fallbackAllowed, getLeagueInjuries } from "@/lib/model";
-import { getStatyxSlate, mergeStatyxInjuries, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "@/lib/statyx";
+import { fallbackAllowed } from "@/lib/model";
+import { loadMergedLeagueInjuries } from "@/lib/league-injuries";
+import { getStatyxSlate, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "@/lib/statyx";
 import { findGameFromMatchup } from "@/lib/pick-legs";
 import { filterPropForBook, parseBookParam } from "@/lib/sportsbooks";
 import { oppositeQuote, offerQuoteFromRow, PROP_MODEL_VERSION } from "@/lib/prop-quotes";
@@ -82,12 +83,11 @@ export async function GET(request: NextRequest) {
       const board = await getScoreboard(league).catch(() => null);
       boardGames = board?.games ?? [];
     }
-    const [injuries, teams, statyx] = await Promise.all([
-      getLeagueInjuries(league).catch(() => []),
+    const [mergedInjuries, teams, statyx] = await Promise.all([
+      loadMergedLeagueInjuries(league).catch(() => []),
       getTeams(league).catch(() => []),
       getStatyxSlate(league),
     ]);
-    const mergedInjuries = mergeStatyxInjuries(injuries, statyx.injuries);
     const teamRef = teams.find((team) => team.abbr === log.player.team);
     const matchedGame =
       findGameFromMatchup(boardGames, liveProp?.matchup) ??

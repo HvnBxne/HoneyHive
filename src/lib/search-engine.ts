@@ -14,8 +14,9 @@ import { askCacheKey, HYPOTHETICAL_THRESHOLD, parsePlayerPropQuery, resolveTeamT
 import { attachIndexQuotes, buildQuoteIndex, PROP_MODEL_VERSION } from "./prop-quotes";
 import { evaluateResearchLine, evaluateRowSides, offerFromRow } from "./prop-evaluation";
 import { fallbackAllowed } from "./model/evaluate";
-import { getLeagueInjuries } from "./model/injuries";
-import { getStatyxSlate, mergeStatyxInjuries, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "./statyx";
+import { availabilityNote, filterAvailablePropRows, injuryBlocksPick, injuryForPlayer } from "./model/injuries";
+import { loadMergedLeagueInjuries } from "./league-injuries";
+import { getStatyxSlate, statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor } from "./statyx";
 import { filterPropForBook, parseBookParam } from "./sportsbooks";
 import { buildResearch } from "./research";
 import { searchAll } from "./search";
@@ -234,10 +235,12 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
   const rates = line == null ? null : computeHitRates(scoped, resolvedStat, line, askedSide, opponentAbbr || undefined);
   let modelHit: number | null = null;
   let usedBook = liveSide?.book ?? null;
-  if (!hypothetical && live && liveLine != null) {
-    const [board, injuries, statyx] = await Promise.all([
+  const mergedInjuries = await loadMergedLeagueInjuries(league).catch(() => []);
+  const injuryFlag = injuryForPlayer({ name: playerName, playerId, teamAbbr: log.player.team }, mergedInjuries);
+  const unavailable = injuryBlocksPick(injuryFlag);
+  if (!unavailable && !hypothetical && live && liveLine != null) {
+    const [board, statyx] = await Promise.all([
       getBoardWithLines(league).catch(() => null),
-      getLeagueInjuries(league).catch(() => []),
       getStatyxSlate(league),
     ]);
     const matchedGame = findGameFromMatchup(board?.games ?? [], live.matchup);
@@ -264,12 +267,12 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
         marketKey: live.marketKey,
         playerName,
         game: stubGame,
-        injuries: mergeStatyxInjuries(injuries, statyx.injuries),
+        injuries: mergedInjuries,
         opponentAllowed: opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, position ?? log.player.position, live.marketKey) : null,
         leagueAvgAllowed: statyxLeagueAllowed(statyx, live.marketKey, position ?? log.player.position) ?? fallbackAllowed(league),
         opponentAbbr: opponentAbbr || undefined,
         teamHint: log.player.team,
-        usageFactor: statyxUsageFactor(statyx, playerName, live.marketKey, mergeStatyxInjuries(injuries, statyx.injuries), log.player.team),
+        usageFactor: statyxUsageFactor(statyx, playerName, live.marketKey, mergedInjuries, log.player.team),
         snapshotId: index.snapshotId,
         modelVersion: PROP_MODEL_VERSION,
       },
@@ -279,7 +282,7 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
     const offer = offerFromRow({ ...live, espnPlayerId: playerId, eventId: live.eventId || matchedGame?.id }, askedSide, board?.games);
     modelHit = offer ? sides[askedSide]?.model?.hitProbability ?? null : null;
     usedBook = offer?.book ?? usedBook;
-  } else if (hypothetical && line != null) {
+  } else if (!unavailable && hypothetical && line != null) {
     const research = evaluateResearchLine(
       {
         league,
@@ -301,7 +304,7 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
           away: { id: "", abbr: "", name: "", shortName: "" },
           provenance: { kind: "MODEL", source: "HoneyHive" },
         },
-        injuries: [],
+        injuries: mergedInjuries,
         opponentAllowed: null,
         leagueAvgAllowed: fallbackAllowed(league),
         opponentAbbr: opponentAbbr || undefined,
@@ -328,8 +331,11 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
         : ` Head-to-head vs ${opponentAbbr}: ${rates?.h2h.hits ?? 0}/${rates?.h2h.total ?? 0} decided.`
     : "";
   const lastFiveText = lastFive.n ? ` Last 5 total ${fmt(lastFive.total)} and average ${fmt(lastFive.average ?? 0)}.` : "";
+  const availabilityText = unavailable ? ` ${availabilityNote(injuryFlag)}` : "";
   const lineText =
-    line == null
+    unavailable
+      ? `${availabilityNote(injuryFlag)} Recent game logs are still shown for research.`
+      : line == null
       ? "No live prop line is posted right now."
         : hypothetical
         ? `Research only. ${HYPOTHETICAL_THRESHOLD}: ${askedSide} ${line} ${stat.label} is not a live posted price, so there is no live price or priced edge. ${playerName} hit that side in ${rates?.l10.hits ?? 0} of ${rates?.l10.total ?? 0} decided games (${sampleLabel}).${modelHit == null ? "" : ` The research hit chance is ${fmt(modelHit)}%.`}${h2hText}`
@@ -340,7 +346,7 @@ async function answerPlayer(league: LeagueId, question: string, hits: AskAnswer[
     "ESPN game log",
     avg == null
       ? `${playerName} does not have a recent ${stat.label} game log yet.`
-              : `${playerName} has ${fmt(table.values.reduce((acc, value) => acc + value, 0))} ${stat.label} and averaged ${fmt(avg)} ${stat.label}${splitLabel} over ${windowLabel}.${lastFiveText}${seasonText} ${lineText}`,
+              : `${playerName} has ${fmt(table.values.reduce((acc, value) => acc + value, 0))} ${stat.label} and averaged ${fmt(avg)} ${stat.label}${splitLabel} over ${windowLabel}.${lastFiveText}${seasonText} ${lineText}${unavailable ? "" : availabilityText}`,
     {
       emblem: {
         name: playerName,
@@ -642,13 +648,13 @@ async function answerProps(league: LeagueId, question: string, hits: AskAnswer["
   );
   const index = buildQuoteIndex(identifiedBoard);
   const indexed = attachIndexQuotes(identifiedBoard, index);
-  const sample = indexed.slice(0, 10);
-  const scored = [];
-  const [board, injuries, statyx] = await Promise.all([
+  const [board, mergedInjuries, statyx] = await Promise.all([
     getBoardWithLines(league).catch(() => null),
-    getLeagueInjuries(league).catch(() => []),
+    loadMergedLeagueInjuries(league).catch(() => []),
     getStatyxSlate(league),
   ]);
+  const sample = filterAvailablePropRows(indexed, mergedInjuries).slice(0, 10);
+  const scored = [];
   for (const row of sample) {
     const playerId = row.espnPlayerId ?? (await findPlayerId(league, row.playerName).catch(() => null));
     const sideKey = /\bunder\b/.test(text) ? "under" : "over";
@@ -680,11 +686,11 @@ async function answerProps(league: LeagueId, question: string, hits: AskAnswer["
         marketKey: row.marketKey,
         playerName: row.playerName,
         game: stubGame,
-        injuries: mergeStatyxInjuries(injuries, statyx.injuries),
+        injuries: mergedInjuries,
         opponentAllowed: null,
         leagueAvgAllowed: statyxLeagueAllowed(statyx, row.marketKey, row.position) ?? fallbackAllowed(league),
         teamHint: row.teamHint ?? undefined,
-        usageFactor: statyxUsageFactor(statyx, row.playerName, row.marketKey, mergeStatyxInjuries(injuries, statyx.injuries), row.teamHint),
+        usageFactor: statyxUsageFactor(statyx, row.playerName, row.marketKey, mergedInjuries, row.teamHint),
         snapshotId: index.snapshotId,
         modelVersion: PROP_MODEL_VERSION,
       },

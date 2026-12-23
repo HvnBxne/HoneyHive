@@ -5,7 +5,16 @@ import { statyxLeagueAllowed, statyxOpponentAllowed, statyxUsageFactor, type Sta
 import { noVigPair } from "./odds";
 import { filterAvailablePropRows } from "./model/injuries";
 import { findGameFromMatchup } from "./pick-legs";
-import { readProjectionSnapshot, saveProjectionSnapshot, shouldSavePregameSnapshot, snapshotDateForGame } from "./projection-snapshots";
+import {
+  activeDataSources,
+  classifyCaptureWindow,
+  marketFromGame,
+  queueProjectionSnapshot,
+  shouldSavePregameSnapshot,
+  snapshotDateForGame,
+  splitsFromGame,
+} from "./projection-snapshots";
+import { statyxConfigured } from "./statyx";
 import { looksLikeAltPropLine, shortPropMarket, signedLine } from "./pick-label";
 import { attachIndexQuotes, buildQuoteIndex, compactDigest, PROP_MODEL_VERSION } from "./prop-quotes";
 import { evaluateRowSides, resolvePropStat } from "./prop-evaluation";
@@ -676,33 +685,44 @@ async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Pro
     leftovers.push(...ranked.slice(4));
     if (shouldSavePregameSnapshot(game.statusState, game.completed, game.startUtc)) {
       const date = snapshotDateForGame(game.startUtc);
-      const existing = await readProjectionSnapshot(game.league, date, game.id).catch(() => null);
       const projection = cards[cards.length - 1]?.projection;
-      await saveProjectionSnapshot({
+      queueProjectionSnapshot({
         league: game.league,
         date,
         gameId: game.id,
         startUtc: game.startUtc,
-        savedAt: nowIso(),
+        window: classifyCaptureWindow(game.startUtc),
+        model: "insights",
+        modelVersion: cards[cards.length - 1]?.context?.modelVersion ?? "insights-v1",
+        sources: activeDataSources({
+          espn: true,
+          statyx: statyxConfigured(),
+          splitsSource: split?.source ?? null,
+          propsSource: props[0]?.provenance.source ?? "ScoresAndOdds",
+        }),
+        market: marketFromGame(game),
+        splits: splitsFromGame(split),
         projection: {
-          awayScore: existing?.projection.awayScore ?? projection?.displayAway ?? projection?.awayMean ?? null,
-          homeScore: existing?.projection.homeScore ?? projection?.displayHome ?? projection?.homeMean ?? null,
-          total: existing?.projection.total ?? projection?.totalMean ?? null,
-          spreadHome: existing?.projection.spreadHome ?? null,
+          awayScore: projection?.displayAway ?? projection?.awayMean ?? null,
+          homeScore: projection?.displayHome ?? projection?.homeMean ?? null,
+          total: projection?.totalMean ?? null,
+          spreadHome: game.odds?.spreadHome?.line ?? null,
         },
-        props: existing?.props?.length
-          ? existing.props
-          : ranked
-              .filter((pick) => pick.kind === "prop")
-              .map((pick) => ({
-                playerName: pick.playerName ?? pick.selection,
-                marketKey: pick.statType ?? "prop",
-                line: pick.line ?? null,
-                projection: pick.projection?.mean ?? null,
-                hitChance: pick.projection?.hitProbability ?? pick.hitRate.pct,
-                lean: pick.side === "under" ? "under" : pick.side === "over" ? "over" : null,
-              })),
-      }).catch(() => null);
+        props: ranked
+          .filter((pick) => pick.kind === "prop")
+          .map((pick) => ({
+            playerName: pick.playerName ?? pick.selection,
+            playerId: pick.playerId,
+            marketKey: pick.statType ?? "prop",
+            line: pick.line ?? null,
+            overOdds: pick.side === "over" ? pick.odds : null,
+            underOdds: pick.side === "under" ? pick.odds : null,
+            book: null,
+            projection: pick.projection?.mean ?? null,
+            hitChance: pick.projection?.hitProbability ?? pick.hitRate.pct,
+            lean: pick.side === "under" ? "under" : pick.side === "over" ? "over" : null,
+          })),
+      });
     }
   }
   return { cards, leftovers, results };
