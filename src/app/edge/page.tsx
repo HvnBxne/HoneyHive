@@ -1,46 +1,51 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { LeaguePills, ProvenanceBadge } from "@/components/Badges";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect } from "react";
+import { ProvenanceBadge } from "@/components/Badges";
 import { BetSlipHint } from "@/components/BetSlipHint";
 import { ParlayButton } from "@/components/ParlayButton";
 import { PregameLock } from "@/components/PregameLock";
 import { TermLabel } from "@/components/InfoTip";
 import { MissingBookNote, SportsbookFilter } from "@/components/SportsbookFilter";
+import { SportPageTitle } from "@/components/SportPageTitle";
 import { api } from "@/lib/client";
 import { lockedGameForMatchup } from "@/lib/game-lock";
 import { formatOdds } from "@/lib/http";
+import { parseLeague } from "@/lib/leagues";
 import { eventIdFromHref } from "@/lib/pick-legs";
+import { noteSport } from "@/lib/traffic-client";
 import { useLoad } from "@/lib/use-load";
 import { bookDisplayName, bookQuery, savePreferredBook } from "@/lib/sportsbooks";
 import { usePreferredBook } from "@/lib/use-preferred-book";
 import type { EdgeRow, Game } from "@/lib/types";
 
-export default function EdgePage() {
-  const [league, setLeague] = useState("nfl");
+function EdgeInner() {
+  const params = useSearchParams();
+  const league = parseLeague(params.get("league"));
   const book = usePreferredBook();
   const { data, loading } = useLoad(`edge:${league}:${book}`, () => api<{ rows: EdgeRow[] }>(`/api/edge?league=${league}${bookQuery(book)}`));
   const board = useLoad(`edge-locks:${league}:${book}`, () => api<{ games: Game[] }>(`/api/scoreboard?league=${league}&splits=0${bookQuery(book)}`));
   const rows = data?.rows ?? [];
   const games = board.data?.games ?? [];
 
+  useEffect(() => {
+    noteSport(league);
+  }, [league]);
+
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">
-          Real Value
-        </h1>
-        <p className="mt-1 text-sm text-muted">
-          True Fair Odds come from the DraftKings moneyline after the sportsbook fee is removed. Value Edge is how much better the listed price is than those true fair odds. HoneyHive math only. No bets are placed.
-        </p>
-      </div>
-      <LeaguePills value={league} onChange={setLeague} />
+      <SportPageTitle
+        league={league}
+        title="Real Value"
+        subtitle="True Fair Odds come from the DraftKings moneyline after the sportsbook fee is removed. Value Edge is how much better the listed price is than those true fair odds. HoneyHive math only. No bets are placed."
+      />
       <SportsbookFilter />
       <BetSlipHint />
       {league === "mlb" && (
         <div className="rounded-2xl border border-gold/30 bg-gold/10 p-4 text-sm">
-          MLB live moneylines are paused for the offseason. Switch leagues or research last-season logs from Props.
+          MLB live moneylines are paused for the offseason. Research last-season logs from Props.
         </div>
       )}
       {loading && <div className="text-sm text-muted">Loading value edges…</div>}
@@ -121,5 +126,13 @@ export default function EdgePage() {
         <MissingBookNote bookName={bookDisplayName(book)} noun="value-edge picks" onShowAll={() => savePreferredBook("all")} />
       )}
     </div>
+  );
+}
+
+export default function EdgePage() {
+  return (
+    <Suspense fallback={<div className="text-sm text-muted">Loading value edges…</div>}>
+      <EdgeInner />
+    </Suspense>
   );
 }

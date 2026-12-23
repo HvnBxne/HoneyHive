@@ -94,6 +94,7 @@ export const SPORT_PAGES = [
   { path: "/props", label: "Props" },
   { path: "/splits", label: "Where's The Money?" },
   { path: "/live", label: "Live" },
+  { path: "/edge", label: "Real Value" },
 ] as const;
 
 export function sportPageHref(path: (typeof SPORT_PAGES)[number]["path"], league: LeagueId) {

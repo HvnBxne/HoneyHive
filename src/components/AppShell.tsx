@@ -24,7 +24,6 @@ const ALL_SPORTS_NAV = [
   { href: "/arbitrage", label: "Arbitrage" },
   { href: "/peoples-picks", label: "People's Picks" },
   { href: "/picks", label: "My Picks" },
-  { href: "/edge", label: "Real Value" },
   { href: "/guide", label: "Terms Guide" },
 ];
 
