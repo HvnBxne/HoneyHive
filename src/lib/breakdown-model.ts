@@ -16,6 +16,17 @@ export function coachingHomeBump(game: { league: LeagueId; neutral?: boolean }, 
   return homeEdge(game.league) * (marketApplied ? 0.15 : 1);
 }
 
+export function applySymmetricHomeBump(away: number, home: number, bump: number) {
+  return { away: away - bump / 2, home: home + bump / 2 };
+}
+
+export function totalDriftCap(league: LeagueId) {
+  if (league === "nba") return 4.5;
+  if (league === "mlb") return 1;
+  if (league === "ncaaf") return 4.5;
+  return 2.5;
+}
+
 export function propShift(
   row: { marketKey: string },
   team: { pace: number | null; passRate: number | null; pointsFor: number | null } | undefined,

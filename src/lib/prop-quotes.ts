@@ -270,6 +270,7 @@ function oppositeSideQuote(quotes: PropQuote[], offer: PropQuote) {
       quote.period === offer.period &&
       quote.settlementRules === offer.settlementRules &&
       quote.side !== offer.side &&
+      sameThreshold(quote.threshold, offer.threshold) &&
       finiteOdds(quote.odds),
   );
   matches.sort(
@@ -286,7 +287,9 @@ export function pairedQuote(row: PropRow, side: Side, index?: QuoteIndex, games?
   const offer = offerQuoteFromRow(row, side, games);
   if (!offer) return null;
   const quotes = index?.quotes ?? quotesFromRow(row, games);
-  return oppositeQuote(quotes, offer) ?? oppositeSideQuote(quotes, offer);
+  const paired = oppositeQuote(quotes, offer) ?? oppositeSideQuote(quotes, offer);
+  if (!paired || !sameThreshold(paired.threshold, offer.threshold)) return null;
+  return paired;
 }
 
 export function evaluateQuotedSide(modelPct: number, sideOdds: number | null | undefined, otherOdds: number | null | undefined, cap = 0.08): MarketAnchor {

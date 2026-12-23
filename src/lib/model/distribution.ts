@@ -74,7 +74,7 @@ export function modelHitProbability(dist: OutcomeDistribution, line: number, sid
 
 export function blendedHitProbability(empiricalPct: number | null, modelPct: number) {
   if (empiricalPct == null) return modelPct;
-  return Math.round((empiricalPct * 0.6 + modelPct * 0.4) * 10) / 10;
+  return Math.round((empiricalPct * 0.35 + modelPct * 0.65) * 10) / 10;
 }
 
 export function shiftDistribution(dist: OutcomeDistribution, delta: number): OutcomeDistribution {
