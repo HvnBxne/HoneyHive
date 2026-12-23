@@ -49,6 +49,9 @@ function PlayerNode({
         ) : null}
       </span>
       <span className="w-full truncate text-[10px] font-semibold leading-tight text-text">{player.shortName}</span>
+      {player.starter ? (
+        <span className="rounded-full bg-gold px-1 text-[8px] font-bold uppercase leading-3 text-bg">Starter</span>
+      ) : null}
       <span className="text-[9px] font-semibold uppercase tracking-wide text-honey">
         {player.slot || player.position || "—"}
       </span>

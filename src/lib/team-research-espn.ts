@@ -6,6 +6,7 @@ import { getLeagueInjuries, injuryForPlayer } from "./model/injuries";
 import { getProps } from "./props";
 import {
   activeTeamPlayers,
+  assignActiveStarters,
   buildNextUpcomingGame,
   compareSeasons,
   gameLogColumns,
@@ -13,6 +14,7 @@ import {
   primarySeasonCategory,
   seasonStatKeys,
   type NextGameOpponent,
+  type DepthSlot,
   type NextUpcomingGame,
   type PostedStatLine,
   type ResearchGame,
@@ -235,22 +237,22 @@ async function loadRosterPlayers(league: LeagueId, teamId: string) {
   return players;
 }
 
-async function loadDepthStarters(league: LeagueId, teamId: string) {
+async function loadDepthCharts(league: LeagueId, teamId: string): Promise<DepthSlot[]> {
   const meta = LEAGUE_MAP[league];
   try {
     const data = await fetchJson<{
       depthchart?: { positions?: Record<string, { athletes?: { id?: string }[] }> }[];
     }>(`https://site.api.espn.com/apis/site/v2/sports/${meta.espnSport}/${meta.espnLeague}/teams/${teamId}/depthcharts`);
-    const starters = new Map<string, string>();
+    const slots: DepthSlot[] = [];
     for (const chart of data.depthchart ?? []) {
       for (const [slot, node] of Object.entries(chart.positions ?? {})) {
-        const athlete = node.athletes?.[0];
-        if (athlete?.id && !starters.has(String(athlete.id))) starters.set(String(athlete.id), slot.toUpperCase());
+        const athleteIds = (node.athletes ?? []).map((athlete) => String(athlete.id ?? "")).filter(Boolean);
+        if (athleteIds.length) slots.push({ slot, athleteIds });
       }
     }
-    return starters;
+    return slots;
   } catch {
-    return new Map<string, string>();
+    return [];
   }
 }
 
@@ -491,11 +493,11 @@ async function loadNextUpcomingGame(league: LeagueId, teamId: string): Promise<N
 export async function getTeamResearch(league: LeagueId, teamId: string) {
   if (!/^\d+$/.test(teamId)) throw new Error("Unknown team");
   const research = await cached(`team-research:${league}:${teamId}`, TEAM_TTL, async () => {
-    const [directory, roster, stats, starters, standings, branding, injuries] = await Promise.all([
+    const [directory, roster, stats, depthSlots, standings, branding, injuries] = await Promise.all([
       getTeamDirectory(league),
       loadRosterPlayers(league, teamId),
       loadTeamStatistics(league, teamId),
-      loadDepthStarters(league, teamId),
+      loadDepthCharts(league, teamId),
       loadStandings(league).catch(() => [] as StandingsEntry[]),
       loadTeamBranding(league, teamId).catch(() => ({
         color: undefined,
@@ -508,17 +510,14 @@ export async function getTeamResearch(league: LeagueId, teamId: string) {
     const team = directory.find((item) => item.id === teamId);
     if (!team) throw new Error("Unknown team");
     const standing = standings.find((entry) => String(entry.team?.id ?? "") === teamId);
-    const players = activeTeamPlayers(
-      roster
-        .map((player) => {
-          const slot = starters.get(player.id);
-          const flagged = slot ? { ...player, starter: true, slot } : player;
-          const report = injuryForPlayer({ name: flagged.name, playerId: flagged.id, teamAbbr: team.abbr }, injuries);
-          const injury = report?.status && !/^active$/i.test(report.status) ? report.status : flagged.injury;
-          return injury && !/^active$/i.test(injury) ? { ...flagged, injury } : { ...flagged, injury: undefined };
-        })
-        .filter((player) => activeTeamPlayers([player]).length > 0),
+    const active = activeTeamPlayers(
+      roster.map((player) => {
+        const report = injuryForPlayer({ name: player.name, playerId: player.id, teamAbbr: team.abbr }, injuries);
+        const injury = report?.status && !/^active$/i.test(report.status) ? report.status : player.injury;
+        return injury && !/^active$/i.test(injury) ? { ...player, injury } : { ...player, injury: undefined };
+      }),
     );
+    const players = assignActiveStarters(active, depthSlots);
     const cards = teamStatCards(league, stats.own, stats.opponent, standing);
     return {
       league,

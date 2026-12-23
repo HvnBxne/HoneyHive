@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   activeTeamPlayers,
+  assignActiveStarters,
   buildNextUpcomingGame,
   compareSeasons,
   filterTeams,
@@ -173,6 +174,29 @@ test("teams roster keeps only active players", () => {
   );
   assert.equal(isActiveTeamPlayer(players[1]), true);
   assert.equal(isActiveTeamPlayer(players[2]), false);
+});
+
+test("starter labels follow the first active depth-chart player and stay off when no chart exists", () => {
+  const players = [
+    player("qb1", "QB", "offense", { injury: "Out", jersey: "17" }),
+    player("qb2", "QB", "offense", { jersey: "12" }),
+    player("qb3", "QB", "offense", { jersey: "6" }),
+  ];
+  const assigned = assignActiveStarters(activeTeamPlayers(players), [{ slot: "qb", athleteIds: ["qb1", "qb2", "qb3"] }]);
+  assert.deepEqual(
+    assigned.map((item) => [item.id, Boolean(item.starter), item.slot ?? null]),
+    [
+      ["qb2", true, "QB"],
+      ["qb3", false, null],
+    ],
+  );
+  const unlabeled = assignActiveStarters(activeTeamPlayers(players), []);
+  assert.equal(unlabeled.every((item) => !item.starter), true);
+  const grouped = groupTeamPlayers("nfl", assigned, "offense");
+  assert.deepEqual(
+    grouped.find((group) => group.id === "QB")?.players.map((item) => item.id),
+    ["qb2", "qb3"],
+  );
 });
 
 test("head-to-head window keeps this season and last season games against the upcoming opponent", () => {

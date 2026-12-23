@@ -432,6 +432,25 @@ export function activeTeamPlayers<T extends Pick<RosterPlayer, "injury" | "group
   return players.filter((player) => isActiveTeamPlayer(player));
 }
 
+export type DepthSlot = {
+  slot: string;
+  athleteIds: string[];
+};
+
+export function assignActiveStarters(players: RosterPlayer[], slots: DepthSlot[]) {
+  const activeIds = new Set(players.filter((player) => isActiveTeamPlayer(player)).map((player) => player.id));
+  const starterSlots = new Map<string, string>();
+  for (const slot of slots) {
+    const starterId = slot.athleteIds.find((id) => activeIds.has(id));
+    if (starterId && !starterSlots.has(starterId)) starterSlots.set(starterId, slot.slot.toUpperCase());
+  }
+  return players.map((player) => {
+    const slot = starterSlots.get(player.id);
+    if (!slot) return { ...player, starter: false, slot: undefined };
+    return { ...player, starter: true, slot };
+  });
+}
+
 export function gamesAgainstOpponent<T extends { opponentAbbr?: string }>(games: T[], opponentAbbr?: string | null) {
   const needle = normalizeTeamAbbr(opponentAbbr);
   if (!needle) return [];

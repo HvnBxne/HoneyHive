@@ -79,12 +79,14 @@ export function PlayerResearchSheet({
   playerId,
   team,
   opponentAbbr,
+  starter,
   onClose,
 }: {
   league: LeagueId;
   playerId: string;
   team?: string;
   opponentAbbr?: string | null;
+  starter?: boolean;
   onClose: () => void;
 }) {
   const [windowSize, setWindowSize] = useState<ResearchWindow>(5);
@@ -140,7 +142,12 @@ export function PlayerResearchSheet({
             <div className="flex items-center gap-3">
               <PlayerHeadshot name={data.player.name} league={league} playerId={data.player.id} headshot={data.player.headshot} size={44} />
               <div className="min-w-0">
-                <div className="truncate text-lg font-semibold">{data.player.name}</div>
+                <div className="flex items-center gap-2">
+                  <div className="truncate text-lg font-semibold">{data.player.name}</div>
+                  {starter ? (
+                    <span className="shrink-0 rounded-full bg-gold px-2 py-0.5 text-[10px] font-bold uppercase text-bg">Starter</span>
+                  ) : null}
+                </div>
                 <div className="text-sm text-muted">
                   {[data.player.team, data.player.position, data.player.jersey ? `#${data.player.jersey}` : ""]
                     .filter(Boolean)

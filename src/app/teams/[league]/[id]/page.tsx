@@ -143,6 +143,7 @@ function TeamResearchBody({ league, teamId }: { league: LeagueId; teamId: string
           playerId={playerId}
           team={data?.team.abbr}
           opponentAbbr={data?.nextGame?.opponent.abbr}
+          starter={Boolean(data?.players.find((player) => player.id === playerId)?.starter)}
           onClose={() => setPlayerId(null)}
         />
       ) : null}
