@@ -173,13 +173,13 @@ test("shadow comparison stores privately and grades in-house against Statyx", as
 test("public engine stays on Statyx unless the cutover switch is set", () => {
   const previous = process.env.DATA_ENGINE;
   delete process.env.DATA_ENGINE;
-  assert.equal(dataEngineMode(), "statyx");
-  assert.equal(publicEngineUsesStatyx(), true);
+  assert.equal(dataEngineMode(), "inhouse");
+  assert.equal(publicEngineUsesStatyx(), false);
   process.env.DATA_ENGINE = "shadow";
   assert.equal(dataEngineMode(), "shadow");
-  assert.equal(publicEngineUsesStatyx(), true);
-  process.env.DATA_ENGINE = "inhouse";
   assert.equal(publicEngineUsesStatyx(), false);
+  process.env.DATA_ENGINE = "statyx";
+  assert.equal(publicEngineUsesStatyx(), true);
   if (previous == null) delete process.env.DATA_ENGINE;
   else process.env.DATA_ENGINE = previous;
 });

@@ -14,7 +14,6 @@ import { compactDigest } from "./prop-quotes";
 import { buildInsightsLeagueContext } from "./insights-context";
 import type { PreferredBookId } from "./sportsbooks";
 import { filterAvailablePropRows, getLeagueInjuries, teamInjuryFlags, type InjuryFlag } from "./model/injuries";
-import { noVigPair } from "./odds";
 import { pairedOtherOdds } from "./prop-quotes";
 import { findGameFromMatchup } from "./pick-legs";
 import { getSplits, matchSplitToGame } from "./splits";
@@ -27,7 +26,9 @@ import {
   snapshotDateForGame,
   splitsFromGame,
 } from "./projection-snapshots";
-import { coachingHomeBump, propShift, splitPropLean } from "./breakdown-model";
+import { applySymmetricHomeBump, coachingHomeBump, propShift, splitPropLean, totalDriftCap } from "./breakdown-model";
+import { marketAnchor } from "./model/sharp";
+import { currentTuning } from "./tuning";
 import { inferPositionFromMarket } from "./player-stats";
 import { getProps } from "./props";
 import { getModelRatingsSlate } from "./data-engine";
@@ -394,11 +395,15 @@ function projectGame(game: Game, awayStanding: Standing | undefined, homeStandin
   let away = market?.away ?? seasonAway;
   let home = market?.home ?? seasonHome;
   const hasSeason = seasonAway != null && seasonHome != null;
+  let totalAway = away;
+  let totalHome = home;
   if (market && hasSeason) {
     away = market.away * 0.62 + seasonAway * 0.38;
     home = market.home * 0.62 + seasonHome * 0.38;
+    totalAway = market.away * 0.7 + seasonAway * 0.3;
+    totalHome = market.home * 0.7 + seasonHome * 0.3;
   }
-  if (away == null || home == null) {
+  if (away == null || home == null || totalAway == null || totalHome == null) {
     return {
       awayScore: null,
       homeScore: null,
@@ -410,20 +415,29 @@ function projectGame(game: Game, awayStanding: Standing | undefined, homeStandin
       fallback: "unavailable",
     };
   }
-  home += coachingHomeBump(game, Boolean(market));
+  const bumped = applySymmetricHomeBump(away, home, coachingHomeBump(game, Boolean(market)));
+  away = bumped.away;
+  home = bumped.home;
   const awayDna = dnaShift(game.league, awayShape, awayShape, homeShape, homeShape, avgs);
   const homeDna = dnaShift(game.league, homeShape, homeShape, awayShape, awayShape, avgs);
   away = Math.max(0, away + awayDna.own - homeDna.own * 0.35 + (awayDna.total + homeDna.total) / 4);
   home = Math.max(0, home + homeDna.own - awayDna.own * 0.35 + (awayDna.total + homeDna.total) / 4);
-  const total = away + home;
-  const spreadHome = away - home;
   const margin = home - away;
+  let total = totalAway + totalHome;
+  if (market?.total != null || (market?.away != null && market?.home != null)) {
+    const marketTotal = market.total ?? market.away + market.home;
+    const driftCap = totalDriftCap(game.league, currentTuning().model);
+    total = marketTotal + Math.max(-driftCap, Math.min(driftCap, total - marketTotal));
+  }
+  home = (total + margin) / 2;
+  away = (total - margin) / 2;
+  const spreadHome = away - home;
   const winHome = 1 / (1 + Math.exp(-margin / winScale(game.league)));
   const awayNotes = awayDna.notes.slice(0, 2).join(" and ");
   const homeNotes = homeDna.notes.slice(0, 2).join(" and ");
   const coachBit = [awayNotes ? `${game.away.abbr} ${awayNotes}` : "", homeNotes ? `${game.home.abbr} ${homeNotes}` : ""].filter(Boolean).join("; ");
   const weightBit = market && hasSeason
-    ? "Market contribution is 62% and seasonal contribution is 38%, then home-field and style adjustments are applied."
+    ? "Spreads stay 62% market and 38% season, totals stay closer to the market, then home-field and style adjustments are applied."
     : market
       ? "Seasonal scoring was unavailable, so the projection used the market scores plus home-field and style adjustments."
       : "Market scores were unavailable, so the projection used seasonal scoring plus home-field and style adjustments.";
@@ -449,12 +463,7 @@ function hitChance(projection: number, line: number, side: "over" | "under") {
 }
 
 function anchoredHitChance(heuristic: number, sideOdds: number | null, otherOdds: number | null) {
-  if (sideOdds == null || otherOdds == null || !Number.isFinite(sideOdds) || !Number.isFinite(otherOdds) || sideOdds === 0 || otherOdds === 0) {
-    return heuristic;
-  }
-  const fair = noVigPair(sideOdds, otherOdds).fairA * 100;
-  const blended = fair + clamp(heuristic - fair, -8, 8);
-  return Math.round(clamp(blended, 12, 88) * 10) / 10;
+  return marketAnchor(heuristic, sideOdds, otherOdds, 0.05).probability;
 }
 
 function anytimeProp(row: PropRow) {
@@ -559,7 +568,7 @@ function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>,
       chance = anchoredHitChance(
         heuristic,
         side === "over" ? row.over.odds : row.under.odds,
-        pairedOtherOdds(row, side) ?? (side === "over" ? row.under.odds : row.over.odds),
+        pairedOtherOdds(row, side) ?? (row.over.line != null && row.under.line != null && row.over.line === row.under.line ? (side === "over" ? row.under.odds : row.over.odds) : null),
       );
     }
     const indexed = players[normalizeName(row.playerName)];
@@ -813,8 +822,9 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
     const projection = projectGame(game, awayStanding, homeStanding, awayShape, homeShape, avgs);
     const injuriesForGame = injuryContext(game, mergedInjuries, props.rows, usage, awayShape, homeShape, statyx);
     if (projection.awayScore != null && projection.homeScore != null) {
-      const awayShift = statyxScoreShift(statyx, game.away.abbr, game.home.abbr);
-      const homeShift = statyxScoreShift(statyx, game.home.abbr, game.away.abbr);
+      const cap = currentTuning().model.teamDefenseCap;
+      const awayShift = Math.max(-cap, Math.min(cap, statyxScoreShift(statyx, game.away.abbr, game.home.abbr)));
+      const homeShift = Math.max(-cap, Math.min(cap, statyxScoreShift(statyx, game.home.abbr, game.away.abbr)));
       projection.awayScore = round1(Math.max(0, projection.awayScore + injuriesForGame.awayDelta + awayShift));
       projection.homeScore = round1(Math.max(0, projection.homeScore + injuriesForGame.homeDelta + homeShift));
       const total = round1(projection.awayScore + projection.homeScore);

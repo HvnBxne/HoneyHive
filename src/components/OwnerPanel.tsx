@@ -231,6 +231,27 @@ type ShadowSummary = {
   statyxPropMae: number | null;
 };
 
+type AskBenchmark = {
+  comparedAt: string;
+  statmuseAvailable: boolean;
+  rows: Array<{ league: string; question: string; inhouseAnswer: string; statmuseAnswer: string | null; matched: boolean }>;
+};
+
+type TuningView = {
+  version: number;
+  updatedAt: string;
+  reason: string;
+  model: {
+    marketShrink: number;
+    marketCap: number;
+    matchupShift: number;
+    usageScale: number;
+    teamDefenseCap: number;
+    totalDriftNfl: number;
+    totalDriftNba: number;
+  };
+};
+
 function factorLabel(kind: string) {
   if (kind === "depth") return "Depth chart";
   if (kind === "usage") return "Player workload";
@@ -278,6 +299,10 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
   const [auditShadows, setAuditShadows] = useState<ShadowCompare[]>([]);
   const [shadowSummary, setShadowSummary] = useState<ShadowSummary | null>(null);
   const [shadowOpen, setShadowOpen] = useState(true);
+  const [askBenchmark, setAskBenchmark] = useState<AskBenchmark | null>(null);
+  const [tuning, setTuning] = useState<TuningView | null>(null);
+  const [tuningHistory, setTuningHistory] = useState<TuningView[]>([]);
+  const [tuningOpen, setTuningOpen] = useState(true);
   const [auditError, setAuditError] = useState("");
   const [auditBusy, setAuditBusy] = useState(false);
   const [auditNote, setAuditNote] = useState("");
@@ -577,13 +602,16 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
               setAuditError("");
               void fetch(`/api/admin/audit?league=${auditLeague}&date=${auditDate}`, { cache: "no-store", credentials: "include" })
                 .then(async (res) => {
-                  const data = (await res.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; shadows?: ShadowCompare[]; shadowSummary?: ShadowSummary | null; error?: string };
+                  const data = (await res.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; shadows?: ShadowCompare[]; shadowSummary?: ShadowSummary | null; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[]; error?: string };
                   if (!res.ok) throw new Error(data.error || "Could not load snapshots.");
                   setAuditRows(data.snapshots ?? []);
                   setAuditGrades(data.grades ?? []);
                   setAuditSummary(data.summary ?? null);
                   setAuditShadows(data.shadows ?? []);
                   setShadowSummary(data.shadowSummary ?? null);
+                  setAskBenchmark(data.askBenchmark ?? null);
+                  setTuning(data.tuning ?? null);
+                  setTuningHistory(data.tuningHistory ?? []);
                 })
                 .catch((err) => setAuditError(err instanceof Error ? err.message : "Could not load snapshots."));
             }}
@@ -605,13 +633,16 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
                   setAuditNote(`Saved ${data.captured ?? 0} upcoming games and graded ${data.graded ?? 0} finished games.`);
                   if (auditDate) {
                     const reload = await fetch(`/api/admin/audit?league=${auditLeague}&date=${auditDate}`, { cache: "no-store", credentials: "include" });
-                    const payload = (await reload.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; shadows?: ShadowCompare[]; shadowSummary?: ShadowSummary | null };
+                    const payload = (await reload.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; shadows?: ShadowCompare[]; shadowSummary?: ShadowSummary | null; askBenchmark?: AskBenchmark | null; tuning?: TuningView | null; tuningHistory?: TuningView[] };
                     if (reload.ok) {
                       setAuditRows(payload.snapshots ?? []);
                       setAuditGrades(payload.grades ?? []);
                       setAuditSummary(payload.summary ?? null);
                       setAuditShadows(payload.shadows ?? []);
                       setShadowSummary(payload.shadowSummary ?? null);
+                      setAskBenchmark(payload.askBenchmark ?? null);
+                      setTuning(payload.tuning ?? null);
+                      setTuningHistory(payload.tuningHistory ?? []);
                     }
                   }
                 })
@@ -630,7 +661,7 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
             <h3 className="text-sm font-semibold">In-House vs. Statyx Comparison</h3>
             <span className="text-xs text-muted">{shadowOpen ? "Hide" : "Show"}</span>
           </button>
-          <p className="text-xs text-muted">Private check of the new in-house ratings against Statyx. Live picks still use the current model.</p>
+          <p className="text-xs text-muted">Private check of the in-house ratings against Statyx. Live picks now use the in-house ratings.</p>
           {shadowOpen ? (
             <div className="space-y-2">
               {shadowSummary ? (
@@ -661,6 +692,46 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
                     </p>
                   ))}
                 </details>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="space-y-2 rounded-2xl border border-white/5 bg-surface p-3">
+          <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setTuningOpen((open) => !open)}>
+            <h3 className="text-sm font-semibold">Private Ask check and tuning</h3>
+            <span className="text-xs text-muted">{tuningOpen ? "Hide" : "Show"}</span>
+          </button>
+          <p className="text-xs text-muted">These notes stay on this owner page only. Public Ask uses HoneyHive answers.</p>
+          {tuningOpen ? (
+            <div className="space-y-2">
+              {askBenchmark ? (
+                <div className="space-y-1">
+                  <p className="text-xs">Last Ask check: {formatWhen(askBenchmark.comparedAt)}</p>
+                  {askBenchmark.rows.map((row) => (
+                    <details key={`${row.league}-${row.question}`} className="rounded-xl bg-surface-2 p-2">
+                      <summary className="cursor-pointer text-xs font-semibold">{row.question}</summary>
+                      <p className="mt-1 text-[11px]">HoneyHive: {row.inhouseAnswer}</p>
+                      <p className="text-[11px] text-muted">StatMuse: {row.statmuseAnswer ?? "Not available for this check."}</p>
+                    </details>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-muted">Refresh snapshots to run the private Ask check.</p>
+              )}
+              {tuning ? (
+                <div className="text-xs">
+                  <p>Current tuning version {tuning.version}</p>
+                  <p className="text-muted">{tuning.reason}</p>
+                  <p>Market pull {tuning.model.marketShrink} · max move {tuning.model.marketCap}</p>
+                  <p>Matchup shift {tuning.model.matchupShift} · workload scale {tuning.model.usageScale}</p>
+                  <p>Team defense cap {tuning.model.teamDefenseCap} · NFL total drift {tuning.model.totalDriftNfl} · NBA total drift {tuning.model.totalDriftNba}</p>
+                </div>
+              ) : null}
+              {tuningHistory.slice(0, 5).map((row) => (
+                <p key={`${row.version}-${row.updatedAt}`} className="text-[11px] text-muted">
+                  Version {row.version} · {formatWhen(row.updatedAt)} · {row.reason}
+                </p>
               ))}
             </div>
           ) : null}

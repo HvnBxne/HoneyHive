@@ -4,6 +4,7 @@ import type { Game, LeagueId, SplitGame, SplitSignal } from "../types";
 import type { InjuryFlag } from "./injuries";
 import type { TeamProfile } from "./profile";
 import { clamp, round1, shrinkMean, sportSD } from "./sharp-math";
+import { currentTuning } from "../tuning";
 
 export type SharpNote = { weight: number; text: string };
 
@@ -133,7 +134,9 @@ export function marketAnchor(
   }
   const paired = otherOk;
   const fairP = paired ? noVigPair(sideOdds, otherOdds).fairA : clamp(americanToImplied(sideOdds) / 1.04, 0.05, 0.95);
-  const blended = fairP + clamp(pModel - fairP, -cap, cap);
+  const tuning = currentTuning();
+  const shrinkCap = Math.min(Math.abs(cap) || tuning.model.marketCap, tuning.model.marketCap, 0.05);
+  const blended = fairP + clamp((pModel - fairP) * tuning.model.marketShrink, -shrinkCap, shrinkCap);
   return {
     probability: round1(clamp(blended, 0.05, 0.95) * 100),
     fairP,

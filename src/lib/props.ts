@@ -143,13 +143,40 @@ function pickSide(current: PropSide, next: PropSide, lockedLine: number | null) 
   return sideScore(next) > sideScore(current) ? next : current;
 }
 
+function bookCount(row: PropRow) {
+  return Object.keys(row.bookLines ?? {}).length || 1;
+}
+
+function vigBalance(row: PropRow) {
+  const over = row.over.odds;
+  const under = row.under.odds;
+  if (over == null && under == null) return 999;
+  return Math.abs((over ?? -110) + 110) + Math.abs((under ?? -110) + 110);
+}
+
+function betterMainLine(current: PropRow, next: PropRow) {
+  const books = bookCount(next) - bookCount(current);
+  if (books !== 0) return books > 0 ? next : current;
+  return vigBalance(next) < vigBalance(current) ? next : current;
+}
+
+function collapseMainLines(rows: PropRow[]) {
+  const best = new Map<string, PropRow>();
+  for (const row of rows) {
+    const key = `${row.league}:${normalizeName(row.playerName)}:${row.marketKey}:${(row.matchup ?? "").toLowerCase()}`;
+    const prev = best.get(key);
+    best.set(key, prev ? betterMainLine(prev, row) : row);
+  }
+  return [...best.values()];
+}
+
 function dedupePrimary(rows: PropRow[]) {
   const seen = new Map<string, PropRow>();
   for (const row of rows) {
     const key = `${row.league}:${row.matchup ?? ""}:${normalizeName(row.playerName)}:${row.marketKey}:${row.over.line ?? row.under.line ?? ""}`;
     if (!seen.has(key)) seen.set(key, row);
   }
-  return [...seen.values()];
+  return collapseMainLines([...seen.values()]);
 }
 
 export function uniquePropRows(rows: PropRow[]) {
@@ -161,7 +188,7 @@ export function uniquePropRows(rows: PropRow[]) {
     seen.add(key);
     unique.push(row);
   }
-  return unique;
+  return collapseMainLines(unique);
 }
 
 function mergePropRows(primary: PropRow[], extra: PropRow[]) {
@@ -189,7 +216,7 @@ function mergePropRows(primary: PropRow[], extra: PropRow[]) {
       provenance: prev.provenance.source === "ScoresAndOdds" ? prev.provenance : row.provenance.source === "ScoresAndOdds" ? row.provenance : prev.provenance,
     });
   }
-  return attachIndexQuotes([...merged.values()], index);
+  return attachIndexQuotes(collapseMainLines([...merged.values()]), index);
 }
 
 async function withActionNetwork(league: LeagueId, marketKey: string, marketLabel: string, saoRows: PropRow[]) {

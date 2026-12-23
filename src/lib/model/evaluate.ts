@@ -1,4 +1,5 @@
 import { average } from "../http";
+import { currentTuning } from "../tuning";
 import type { Game, GameLogEntry, GameProjection, LeagueId, PickProjection, PropModelView, SplitGame, SplitSignal } from "../types";
 import type { TeamResult } from "../team-results";
 import { compositeScore, workloadFloor } from "./composite";
@@ -320,18 +321,25 @@ export function scorePropModel(input: {
     const pitcher = input.league === "mlb" && /strikeout|pitch|earned|innings/i.test(input.marketKey);
     dist = shrinkDistribution(dist, recent, average(seasonValues), pitcher ? 10 : propShrinkK(input.marketKey));
     const outs = teammateOutCount(input.playerName, input.injuries, input.teamHint);
-    const bump = propUsageBump(input.league, outs);
+    const specificUsage = input.usageFactor != null && Number.isFinite(input.usageFactor) && input.usageFactor !== 1;
+    const bump = specificUsage ? 0 : propUsageBump(input.league, outs);
     if (bump) {
       dist = scaleDistribution(dist, 1 + bump);
       if (input.side === "over") {
         notes.push({ weight: bump * 20, text: "A key teammate is out, so this player should get more chances." });
       }
     }
-    if (input.usageFactor != null && Number.isFinite(input.usageFactor) && input.usageFactor !== 1) {
-      dist = scaleDistribution(dist, input.usageFactor);
+    if (specificUsage) {
+      dist = scaleDistribution(dist, 1 + ((input.usageFactor as number) - 1) * currentTuning().model.usageScale);
+    }
+    if (input.opponentAllowed != null && input.leagueAvgAllowed > 0) {
+      const cap = currentTuning().model.matchupShift;
+      const defenseShift = Math.max(-cap, Math.min(cap, input.opponentAllowed / input.leagueAvgAllowed - 1));
+      if (defenseShift) dist = scaleDistribution(dist, 1 + defenseShift);
     }
   }
-  const modelPct = dist ? modelHitProbability(dist, input.line, input.side) : input.empiricalPct ?? 50;
+  const hitDist = dist && Number.isFinite(input.line) ? recenterDistribution(dist, dist.mean * 0.7 + input.line * 0.3) : dist;
+  const modelPct = hitDist ? modelHitProbability(hitDist, input.line, input.side) : input.empiricalPct ?? 50;
   const blended = blendedHitProbability(input.empiricalPct, modelPct);
   const anchored = marketAnchor(blended, input.sideOdds, input.otherOdds, 0.08);
   const scored = compositeScore({

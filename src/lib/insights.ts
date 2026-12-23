@@ -10,9 +10,29 @@ import { fullPropMarket } from "./pick-label";
 import { findGameFromMatchup } from "./pick-legs";
 import { getProps } from "./props";
 import { deriveSignals, getSplits, matchSplitToGame } from "./splits";
-import type { EdgeRow, InsightCard, LeagueId } from "./types";
+import type { EdgeRow, InsightCard, LeagueId, SplitSignal } from "./types";
 
 const ACTIVE: LeagueId[] = ["nfl", "nba", "ncaaf", "mlb"];
+
+function moneylineOddsForLabel(game: { home: { abbr: string; name: string; shortName: string }; away: { abbr: string; name: string; shortName: string }; odds?: { mlHome?: { odds?: number | null }; mlAway?: { odds?: number | null } } | null }, label: string) {
+  const needle = label.toLowerCase();
+  if ([game.home.abbr, game.home.name, game.home.shortName].some((value) => value && needle.includes(value.toLowerCase()))) {
+    return game.odds?.mlHome?.odds ?? null;
+  }
+  if ([game.away.abbr, game.away.name, game.away.shortName].some((value) => value && needle.includes(value.toLowerCase()))) {
+    return game.odds?.mlAway?.odds ?? null;
+  }
+  return null;
+}
+
+export function pickInsightSignal(game: { home: { abbr: string; name: string; shortName: string }; away: { abbr: string; name: string; shortName: string }; odds?: { mlHome?: { odds?: number | null }; mlAway?: { odds?: number | null } } | null }, signals: SplitSignal[]) {
+  const usable = signals.filter((signal) => {
+    if (signal.type !== "SHARP_DIVERGENCE" || signal.market !== "moneyline") return true;
+    const odds = moneylineOddsForLabel(game, signal.side ?? "");
+    return odds == null || odds <= 180;
+  });
+  return usable.find((s) => s.type === "SHARP_DIVERGENCE") ?? usable.find((s) => s.type === "REVERSE_LINE_MOVE") ?? usable[0];
+}
 
 async function insightsForLeague(lg: LeagueId): Promise<InsightCard[]> {
   const cards: InsightCard[] = [];
@@ -35,7 +55,7 @@ async function insightsForLeague(lg: LeagueId): Promise<InsightCard[]> {
   for (const game of board.games.slice(0, 12)) {
     const split = matchSplitToGame(game, splits.games);
     const signals = deriveSignals(game, split);
-    const featured = signals.find((s) => s.type === "SHARP_DIVERGENCE") ?? signals.find((s) => s.type === "REVERSE_LINE_MOVE") ?? signals[0];
+    const featured = pickInsightSignal(game, signals);
     if (featured) {
       cards.push({
         id: `${game.id}-${featured.type}-${featured.market}`,
@@ -61,7 +81,7 @@ async function insightsForLeague(lg: LeagueId): Promise<InsightCard[]> {
           id: `${game.id}-move`,
           league: lg,
           title: `Line move: ${game.away.abbr} spread`,
-          body: `${game.away.abbr} opened ${open > 0 ? "+" : ""}${open} and is now ${close > 0 ? "+" : ""}${close} (${game.odds.provider}).`,
+          body: `${game.away.abbr} opened ${open > 0 ? "+" : ""}${open} and is now ${close > 0 ? "+" : ""}${close} (${game.odds.provider}). The current line already reflects that move, so this is context rather than a fresh edge.`,
           href: `/games/${lg}/${game.id}`,
           tags: ["line-move"],
           provenance: { kind: "LIVE", source: "ESPN / DraftKings", fetchedAt: board.fetchedAt },

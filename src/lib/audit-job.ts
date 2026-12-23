@@ -6,6 +6,8 @@ import { classifyCaptureWindow, listProjectionSnapshots, readProjectionSnapshot,
 import { etDateStamp } from "./upcoming-slate";
 import { refreshAllInhouseRatings } from "./inhouse-ratings";
 import { captureShadowForSnapshot, gradeShadowGame, listShadowCompares, summarizeShadowGrades, type ShadowGrade } from "./shadow-compare";
+import { readAskBenchmark, runAskBenchmark } from "./ask-benchmark";
+import { listTuningHistory, loadTuning } from "./tuning";
 import type { LeagueId } from "./types";
 
 const ACTIVE: LeagueId[] = ["nfl", "nba", "ncaaf", "mlb"];
@@ -62,7 +64,9 @@ async function rebuildSummary(leagues: LeagueId[]) {
 
 export async function runPrivateAuditJob(options?: { leagues?: LeagueId[]; forceGrade?: boolean }): Promise<AuditJobResult> {
   const leagues = options?.leagues?.length ? options.leagues : ACTIVE;
+  await loadTuning().catch(() => null);
   await refreshAllInhouseRatings(leagues);
+  await runAskBenchmark().catch(() => null);
   let captured = 0;
   let graded = 0;
   let skipped = 0;
@@ -127,5 +131,10 @@ export async function loadPrivateAuditView(league: LeagueId, date: string) {
       if (row) shadowGrades.push(row);
     }
   }
-  return { snapshots, grades, summary, shadows, shadowSummary: summarizeShadowGrades(shadowGrades) };
+  const [askBenchmark, tuning, tuningHistory] = await Promise.all([
+    readAskBenchmark(),
+    loadTuning(),
+    listTuningHistory(),
+  ]);
+  return { snapshots, grades, summary, shadows, shadowSummary: summarizeShadowGrades(shadowGrades), askBenchmark, tuning, tuningHistory };
 }
