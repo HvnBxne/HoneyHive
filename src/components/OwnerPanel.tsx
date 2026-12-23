@@ -52,6 +52,44 @@ function formatCount(value: number | undefined) {
   return typeof value === "number" ? value.toLocaleString("en-US") : "—";
 }
 
+function AuditRateList({ title, rows }: { title: string; rows: RateRow[] }) {
+  return (
+    <div>
+      <p className="text-xs font-semibold">{title}</p>
+      {rows.length === 0 ? <p className="text-xs text-muted">No graded props yet.</p> : null}
+      {rows.map((row) => (
+        <p key={row.key} className="text-xs">
+          {row.key}: {formatRate(row.hitRate)} · miss {formatMaybe(row.mae)} · closing value {formatMaybe(row.clv)} · {row.total} props
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function SideBySideProps({ breakdowns, insights }: { breakdowns: AuditProp[]; insights: AuditProp[] }) {
+  const keys = [...new Set([...breakdowns, ...insights].map((prop) => `${prop.playerName}:${prop.marketKey}`))];
+  if (!keys.length) return <p className="text-[11px] text-muted">No player props were saved for this look.</p>;
+  return (
+    <div className="mt-2 space-y-2">
+      {keys.map((key) => {
+        const left = breakdowns.find((prop) => `${prop.playerName}:${prop.marketKey}` === key);
+        const right = insights.find((prop) => `${prop.playerName}:${prop.marketKey}` === key);
+        const sample = left ?? right;
+        return (
+          <div key={key} className="rounded-lg border border-white/5 p-2 text-[11px]">
+            <p className="font-semibold">{sample?.playerName}</p>
+            <p className="text-muted">
+              {sample?.marketKey} · line {formatMaybe(sample?.line)} · {sample?.book ?? "Book not listed"} {sample?.overOdds ?? "—"}/{sample?.underOdds ?? "—"}
+            </p>
+            <p>Breakdowns: proj {formatMaybe(left?.projection)} · chance {formatRate(left?.hitChance)} · {left?.lean ?? "no lean"}</p>
+            <p>Insights: proj {formatMaybe(right?.projection)} · chance {formatRate(right?.hitChance)} · {right?.lean ?? "no lean"}</p>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function TrafficChart({ series }: { series: TrafficDay[] }) {
   const max = Math.max(1, ...series.map((day) => Math.max(day.views, day.uniqueVisitors)));
   return (
@@ -104,6 +142,89 @@ function TrafficBreakdown({ title, rows }: { title: string; rows: Array<{ name: 
   );
 }
 
+type AuditProp = {
+  playerName: string;
+  marketKey: string;
+  line: number | null;
+  overOdds?: number | null;
+  underOdds?: number | null;
+  book?: string | null;
+  projection: number | null;
+  hitChance: number | null;
+  lean: "over" | "under" | null;
+};
+
+type AuditSlice = {
+  modelVersion: string;
+  projection: { awayScore: number | null; homeScore: number | null; total: number | null; spreadHome: number | null };
+  props: AuditProp[];
+};
+
+type AuditCapture = {
+  window: string;
+  savedAt: string;
+  sources: string[];
+  market: {
+    sportsbook: string | null;
+    spreadHome: number | null;
+    total: number | null;
+    overOdds: number | null;
+    underOdds: number | null;
+  };
+  splits: { source: string; homeBetsPct: number | null; homeMoneyPct: number | null; overBetsPct: number | null; overMoneyPct: number | null } | null;
+  breakdowns: AuditSlice | null;
+  insights: AuditSlice | null;
+};
+
+type AuditSnapshot = {
+  gameId: string;
+  startUtc: string;
+  savedAt: string;
+  projection: { awayScore: number | null; homeScore: number | null; total: number | null };
+  props: AuditProp[];
+  captures?: { early_24h?: AuditCapture; closing?: AuditCapture; pageview?: AuditCapture };
+};
+
+type RateRow = { key: string; hits: number; total: number; hitRate: number | null; mae: number | null; clv: number | null };
+
+type AuditSummary = {
+  graded: number;
+  hits: number;
+  hitRate: number | null;
+  mae: number | null;
+  clv: number | null;
+  clvCount: number;
+  byLeague: RateRow[];
+  byStatType: RateRow[];
+  byEdge: RateRow[];
+  bySide: RateRow[];
+  calibration: Array<{ key: string; predicted: number | null; actual: number | null; total: number }>;
+};
+
+type AuditGrade = {
+  gameId: string;
+  homeScore: number | null;
+  awayScore: number | null;
+  windowUsed: string | null;
+  summary: AuditSummary;
+  props: Array<{ playerName: string; marketKey: string; lean: string | null; result: string; actual: number | null; projection: number | null }>;
+};
+
+function windowLabel(window: string | null | undefined) {
+  if (window === "early_24h") return "About a day before kickoff";
+  if (window === "closing") return "Closing look before start";
+  if (window === "pageview") return "Saved while the page was open";
+  return "Saved look";
+}
+
+function formatRate(value: number | null | undefined) {
+  return value == null ? "—" : `${value}%`;
+}
+
+function formatMaybe(value: number | null | undefined) {
+  return value == null ? "—" : String(value);
+}
+
 function lastActive(user: AdminUser) {
   const stamps = [user.lastLoginAt, user.lastSyncedAt].filter((value): value is string => Boolean(value));
   if (!stamps.length) return null;
@@ -122,8 +243,12 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
   const [loading, setLoading] = useState(false);
   const [auditLeague, setAuditLeague] = useState("nfl");
   const [auditDate, setAuditDate] = useState("");
-  const [auditRows, setAuditRows] = useState<Array<{ gameId: string; startUtc: string; projection: { awayScore: number | null; homeScore: number | null; total: number | null }; props: unknown[] }>>([]);
+  const [auditRows, setAuditRows] = useState<AuditSnapshot[]>([]);
+  const [auditGrades, setAuditGrades] = useState<AuditGrade[]>([]);
+  const [auditSummary, setAuditSummary] = useState<AuditSummary | null>(null);
   const [auditError, setAuditError] = useState("");
+  const [auditBusy, setAuditBusy] = useState(false);
+  const [auditNote, setAuditNote] = useState("");
 
   const loadPanel = useCallback(async () => {
     setLoading(true);
@@ -420,26 +545,125 @@ export function OwnerPanel({ compact = false }: { compact?: boolean }) {
               setAuditError("");
               void fetch(`/api/admin/audit?league=${auditLeague}&date=${auditDate}`, { cache: "no-store", credentials: "include" })
                 .then(async (res) => {
-                  const data = (await res.json()) as { snapshots?: typeof auditRows; error?: string };
+                  const data = (await res.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null; error?: string };
                   if (!res.ok) throw new Error(data.error || "Could not load snapshots.");
                   setAuditRows(data.snapshots ?? []);
+                  setAuditGrades(data.grades ?? []);
+                  setAuditSummary(data.summary ?? null);
                 })
                 .catch((err) => setAuditError(err instanceof Error ? err.message : "Could not load snapshots."));
             }}
           >
             Load snapshots
           </button>
+          <button
+            type="button"
+            className="rounded-full bg-gold px-3 py-1.5 text-sm font-semibold text-bg"
+            disabled={auditBusy}
+            onClick={() => {
+              setAuditBusy(true);
+              setAuditError("");
+              setAuditNote("");
+              void fetch("/api/admin/audit", { method: "POST", cache: "no-store", credentials: "include" })
+                .then(async (res) => {
+                  const data = (await res.json()) as { captured?: number; graded?: number; error?: string };
+                  if (!res.ok) throw new Error(data.error || "Could not refresh snapshots.");
+                  setAuditNote(`Saved ${data.captured ?? 0} upcoming games and graded ${data.graded ?? 0} finished games.`);
+                  if (auditDate) {
+                    const reload = await fetch(`/api/admin/audit?league=${auditLeague}&date=${auditDate}`, { cache: "no-store", credentials: "include" });
+                    const payload = (await reload.json()) as { snapshots?: AuditSnapshot[]; grades?: AuditGrade[]; summary?: AuditSummary | null };
+                    if (reload.ok) {
+                      setAuditRows(payload.snapshots ?? []);
+                      setAuditGrades(payload.grades ?? []);
+                      setAuditSummary(payload.summary ?? null);
+                    }
+                  }
+                })
+                .catch((err) => setAuditError(err instanceof Error ? err.message : "Could not refresh snapshots."))
+                .finally(() => setAuditBusy(false));
+            }}
+          >
+            {auditBusy ? "Refreshing…" : "Refresh snapshots and grades"}
+          </button>
         </div>
         {auditError ? <p className="text-sm text-miss">{auditError}</p> : null}
-        {auditRows.map((row) => (
-          <article key={row.gameId} className="rounded-2xl border border-white/5 bg-surface p-3 text-sm">
-            <p className="font-semibold">{row.gameId}</p>
-            <p className="text-xs text-muted">{row.startUtc}</p>
-            <p className="mt-1 text-xs">
-              Away {row.projection.awayScore ?? "—"} · Home {row.projection.homeScore ?? "—"} · Total {row.projection.total ?? "—"} · {row.props.length} props
-            </p>
-          </article>
-        ))}
+        {auditNote ? <p className="text-sm text-honey">{auditNote}</p> : null}
+
+        {auditSummary ? (
+          <div className="space-y-2 rounded-2xl border border-white/5 bg-surface p-3">
+            <h3 className="text-sm font-semibold">Private graded results</h3>
+            <p className="text-xs text-muted">These results stay on this owner page only.</p>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <p className="text-xs text-muted">Hit rate</p>
+                <p className="text-lg font-semibold text-honey">{formatRate(auditSummary.hitRate)}</p>
+                <p className="text-[11px] text-muted">{auditSummary.hits} of {auditSummary.graded} decided props</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted">Average projection miss</p>
+                <p className="text-lg font-semibold text-honey">{formatMaybe(auditSummary.mae)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted">Closing-line value</p>
+                <p className="text-lg font-semibold text-honey">{formatMaybe(auditSummary.clv)}</p>
+                <p className="text-[11px] text-muted">{auditSummary.clvCount} props with early and closing lines</p>
+              </div>
+            </div>
+            <AuditRateList title="By league" rows={auditSummary.byLeague} />
+            <AuditRateList title="By stat type" rows={auditSummary.byStatType} />
+            <AuditRateList title="By Over / Under" rows={auditSummary.bySide} />
+            <AuditRateList title="By edge size" rows={auditSummary.byEdge} />
+            <div>
+              <p className="text-xs font-semibold">Predicted chance vs actual hits</p>
+              {auditSummary.calibration.length === 0 ? <p className="text-xs text-muted">No graded props yet.</p> : null}
+              {auditSummary.calibration.map((row) => (
+                <p key={row.key} className="text-xs">
+                  {row.key}: predicted {formatRate(row.predicted)} · actual {formatRate(row.actual)} · {row.total} props
+                </p>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {auditRows.map((row) => {
+          const grade = auditGrades.find((item) => item.gameId === row.gameId);
+          const captures = [row.captures?.early_24h, row.captures?.closing, row.captures?.pageview].filter(Boolean) as AuditCapture[];
+          return (
+            <article key={row.gameId} className="space-y-2 rounded-2xl border border-white/5 bg-surface p-3 text-sm">
+              <p className="font-semibold">{row.gameId}</p>
+              <p className="text-xs text-muted">{formatWhen(row.startUtc)}</p>
+              <p className="text-xs">
+                Away {row.projection.awayScore ?? "—"} · Home {row.projection.homeScore ?? "—"} · Total {row.projection.total ?? "—"} · {row.props.length} props
+              </p>
+              {grade ? (
+                <p className="text-xs text-honey">
+                  Final {grade.awayScore ?? "—"}-{grade.homeScore ?? "—"} · Hit rate {formatRate(grade.summary.hitRate)} · Graded from {windowLabel(grade.windowUsed)}
+                </p>
+              ) : (
+                <p className="text-xs text-muted">This game has not been graded yet.</p>
+              )}
+              {captures.map((capture) => (
+                <div key={`${row.gameId}-${capture.window}`} className="rounded-xl bg-surface-2 p-2">
+                  <p className="text-xs font-semibold">{windowLabel(capture.window)}</p>
+                  <p className="text-[11px] text-muted">Saved {formatWhen(capture.savedAt)}</p>
+                  <p className="text-[11px]">
+                    Line {capture.market.sportsbook ?? "—"} · Spread {formatMaybe(capture.market.spreadHome)} · Total {formatMaybe(capture.market.total)}
+                  </p>
+                  <p className="text-[11px] text-muted">Sources: {capture.sources.length ? capture.sources.join(", ") : "Not recorded"}</p>
+                  {capture.splits ? (
+                    <p className="text-[11px] text-muted">
+                      Splits from {capture.splits.source}: home bets {formatMaybe(capture.splits.homeBetsPct)} · home money {formatMaybe(capture.splits.homeMoneyPct)}
+                    </p>
+                  ) : null}
+                  <p className="mt-1 text-[11px]">
+                    Breakdowns {formatMaybe(capture.breakdowns?.projection.awayScore)}-{formatMaybe(capture.breakdowns?.projection.homeScore)} · Insights {formatMaybe(capture.insights?.projection.awayScore)}-{formatMaybe(capture.insights?.projection.homeScore)}
+                  </p>
+                  <SideBySideProps breakdowns={capture.breakdowns?.props ?? []} insights={capture.insights?.props ?? []} />
+                </div>
+              ))}
+            </article>
+          );
+        })}
       </div>
     </div>
   );

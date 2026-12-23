@@ -1,0 +1,24 @@
+name: Private snapshot and grade refresh
+
+on:
+  schedule:
+    - cron: "15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refresh private snapshots and grades
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET is not set, so the private refresh was skipped."
+            exit 0
+          fi
+          BASE="${SITE_URL:-https://honey-hive-opal.vercel.app}"
+          curl -fsS -X POST "$BASE/api/cron/audit" \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            -H "Content-Type: application/json"

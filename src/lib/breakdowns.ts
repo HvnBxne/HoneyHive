@@ -17,13 +17,23 @@ import { filterAvailablePropRows, getLeagueInjuries, teamInjuryFlags, type Injur
 import { noVigPair } from "./odds";
 import { pairedOtherOdds } from "./prop-quotes";
 import { findGameFromMatchup } from "./pick-legs";
-import { saveProjectionSnapshot, shouldSavePregameSnapshot, snapshotDateForGame } from "./projection-snapshots";
+import { getSplits, matchSplitToGame } from "./splits";
+import {
+  activeDataSources,
+  classifyCaptureWindow,
+  marketFromGame,
+  queueProjectionSnapshot,
+  shouldSavePregameSnapshot,
+  snapshotDateForGame,
+  splitsFromGame,
+} from "./projection-snapshots";
 import { coachingHomeBump, propShift, splitPropLean } from "./breakdown-model";
 import { inferPositionFromMarket } from "./player-stats";
 import { getProps } from "./props";
 import {
   getStatyxSlate,
   mergeStatyxInjuries,
+  statyxConfigured,
   statyxDefenseNote,
   statyxDepthFor,
   statyxLeagueAllowed,
@@ -780,6 +790,7 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
     getStatyxSlate(league),
   ]);
   const insights = await buildInsightsLeagueContext(league, bookId);
+  const splitsPayload = await getSplits(league).catch(() => ({ games: [] }));
   const mergedInjuries = insights.mergedInjuries.length ? insights.mergedInjuries : mergeStatyxInjuries(injuries, statyx.injuries);
   const usage = await loadUsage(league, props.rows).catch(() => ({ leaders: new Map<string, Set<string>>(), props: new Set<string>() }));
   const avgs = leagueAverages(standings, shapes);
@@ -896,12 +907,23 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
     built.map(async (item, index) => {
       const game = games[index];
       if (!game || !shouldSavePregameSnapshot(game.statusState, game.completed, game.startUtc)) return;
-      await saveProjectionSnapshot({
+      const split = matchSplitToGame(game, splitsPayload.games) ?? null;
+      queueProjectionSnapshot({
         league,
         date: snapshotDateForGame(game.startUtc),
         gameId: game.id,
         startUtc: game.startUtc,
-        savedAt: nowIso(),
+        window: classifyCaptureWindow(game.startUtc),
+        model: "breakdowns",
+        modelVersion: item.context.modelVersion,
+        sources: activeDataSources({
+          espn: true,
+          statyx: statyxConfigured(),
+          splitsSource: split?.source ?? null,
+          propsSource: props.rows[0]?.provenance.source ?? "ScoresAndOdds",
+        }),
+        market: marketFromGame(game),
+        splits: splitsFromGame(split),
         projection: {
           awayScore: item.projection.awayScore,
           homeScore: item.projection.homeScore,
@@ -910,13 +932,17 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
         },
         props: item.props.map((prop) => ({
           playerName: prop.playerName,
+          playerId: prop.playerId,
           marketKey: prop.marketKey,
           line: prop.line,
+          overOdds: prop.overOdds,
+          underOdds: prop.underOdds,
+          book: prop.book,
           projection: prop.projection,
           hitChance: prop.hitChance,
           lean: prop.lean,
         })),
-      }).catch(() => null);
+      });
     }),
   );
   return built;

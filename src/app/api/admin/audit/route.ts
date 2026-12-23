@@ -1,10 +1,13 @@
 import { jsonPrivate } from "@/lib/api-response";
 import { resolveAdminSession } from "@/lib/admin-auth";
+import { loadPrivateAuditView, runPrivateAuditJob } from "@/lib/audit-job";
 import { isLeagueId } from "@/lib/leagues";
-import { listProjectionSnapshots, readProjectionSnapshot } from "@/lib/projection-snapshots";
+import { readProjectionSnapshot } from "@/lib/projection-snapshots";
+import { readGradedGame } from "@/lib/audit-grade";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function GET(request: Request) {
   const admin = await resolveAdminSession(request);
@@ -20,10 +23,23 @@ export async function GET(request: Request) {
   try {
     if (gameId) {
       const snapshot = await readProjectionSnapshot(league, date, gameId);
-      return jsonPrivate({ league, date, snapshots: snapshot ? [snapshot] : [] });
+      const grade = await readGradedGame(league, date, gameId);
+      return jsonPrivate({ league, date, snapshots: snapshot ? [snapshot] : [], grades: grade ? [grade] : [] });
     }
-    return jsonPrivate({ league, date, snapshots: await listProjectionSnapshots(league, date) });
+    return jsonPrivate({ league, date, ...(await loadPrivateAuditView(league, date)) });
   } catch (err) {
     return jsonPrivate({ error: err instanceof Error ? err.message : "Could not load projection snapshots." }, 502);
+  }
+}
+
+export async function POST(request: Request) {
+  const admin = await resolveAdminSession(request);
+  if (!admin.session) return jsonPrivate({ error: "Sign in as the owner to refresh private snapshots." }, 401);
+  if (!admin.isAdmin) return jsonPrivate({ error: "This account cannot open the owner panel." }, 403);
+  try {
+    const result = await runPrivateAuditJob();
+    return jsonPrivate({ ok: true, ...result });
+  } catch (err) {
+    return jsonPrivate({ error: err instanceof Error ? err.message : "Could not refresh private snapshots." }, 502);
   }
 }

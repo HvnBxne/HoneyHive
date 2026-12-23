@@ -1030,6 +1030,7 @@ test("pregame snapshots stay private and keyed by league date and game", async (
   const saved = await readProjectionSnapshot("nfl", "2026-12-25", "401");
   assert.equal(saved?.projection.total, 44);
   assert.equal(saved?.props[0]?.playerName, "Active Back");
+  assert.equal(saved?.schemaVersion, 2);
 });
 
 test("NBA Out and Doubtful players stay off props across leagues", () => {
