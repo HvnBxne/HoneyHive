@@ -27,7 +27,7 @@ export function ProvenanceBadge({ provenance }: { provenance?: Provenance | null
         title={provenance.note || `${provenance.kind} · ${provenance.source}`}
         className={cls("inline-flex max-w-full items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide", styles)}
       >
-        {provenance.kind}
+        {provenance.kind === "LIVE" ? "Live" : provenance.kind === "MODEL" ? "Model" : "You"}
         <span className="ml-1 truncate font-normal opacity-80">{provenance.source}</span>
       </span>
       <InfoTip term={provenanceTerm(provenance.kind)} compact />

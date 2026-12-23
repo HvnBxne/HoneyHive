@@ -86,7 +86,7 @@ export default function InsightsPage() {
       <div>
         <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Picks & Insights</h1>
         <p className="mt-1 text-sm text-muted">
-          Plain-English research cards for this week&apos;s upcoming games, using live lines, public betting splits, projections, and player hit rates. No wagering.
+          Research cards for this week&apos;s upcoming games, with lines, splits, projections, and hit rates.
         </p>
         <p className="mt-2 text-xs text-muted">
           <TermLabel term="bigMoney" compact /> · <TermLabel term="lineAgainstCrowd" compact /> · <TermLabel term="hitRate" compact />
@@ -170,9 +170,6 @@ export default function InsightsPage() {
           </div>
         </div>
       )}
-      <div className="md:hidden">
-        <ResearchModules league={league} hideHighlights />
-      </div>
       {(mode === "all" || (user && hasFavorites(favorites))) && (
         <>
           <InsightRankSections
@@ -192,7 +189,7 @@ export default function InsightsPage() {
           />
         </>
       )}
-      {loading && <div className="text-sm text-muted">Loading live research…</div>}
+      {loading && <div className="text-sm text-muted">Loading insights…</div>}
       {error && <div className="rounded-xl bg-miss/10 p-3 text-sm text-miss">{error}</div>}
       <div className="grid gap-3 md:grid-cols-2">
         {cards.map((card) => {
@@ -230,6 +227,9 @@ export default function InsightsPage() {
       {!loading && mode === "for-you" && user && hasFavorites(favorites) && !cards.length && !error && (
         <div className="rounded-2xl bg-surface p-6 text-sm text-muted">No personalized cards are ready yet. Try All Insights, or add another favorite team.</div>
       )}
+      <div className="md:hidden">
+        <ResearchModules league={league} hideHighlights />
+      </div>
     </div>
   );
 }

@@ -32,7 +32,7 @@ export default function EdgePage() {
           <TermLabel term="valueEdge">Value Edge Finder</TermLabel>
         </h1>
         <p className="mt-1 text-sm text-muted">
-          True Fair Odds come from the DraftKings moneyline after the sportsbook fee is removed. Value Edge is how much better the listed price is than those true fair odds. MODEL math only — no bet placement.
+          True Fair Odds come from the DraftKings moneyline after the sportsbook fee is removed. Value Edge is how much better the listed price is than those true fair odds. HoneyHive math only. No bets are placed.
         </p>
       </div>
       <LeaguePills value={league} onChange={setLeague} />
@@ -43,7 +43,7 @@ export default function EdgePage() {
           MLB live moneylines are paused for the offseason. Switch leagues or research last-season logs from Props.
         </div>
       )}
-      {loading && <div className="text-sm text-muted">Computing true fair odds…</div>}
+      {loading && <div className="text-sm text-muted">Loading value edges…</div>}
       <p className="text-xs text-muted md:hidden">Swipe the table sideways to see implied chance, true fair chance, and value edge.</p>
       <div className="overflow-x-auto rounded-2xl border border-white/5">
         <table className="min-w-full text-left text-sm">

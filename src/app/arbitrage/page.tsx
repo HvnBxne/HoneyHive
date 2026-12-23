@@ -227,7 +227,7 @@ export default function ArbitragePage() {
           <p>
             Scanned {data.scanned.books} sportsbooks across {data.scanned.games} games & {data.scanned.props} player props.
           </p>
-          {data.scanned.bookNames?.length ? <p>Sportsbooks swept: {data.scanned.bookNames.join(", ")}.</p> : null}
+          {data.scanned.bookNames?.length ? <p>Sportsbooks checked: {data.scanned.bookNames.join(", ")}.</p> : null}
           <p>Sources: {(data.scanned.sources ?? []).join(", ")}. Updated {formatEtTime(data.updatedAt)}.</p>
         </div>
       ) : null}

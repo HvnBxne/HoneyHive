@@ -72,7 +72,7 @@ export default function AccountPage() {
         {cloudEnabled ? (
           <p className="text-xs text-honey">Cloud Sync Active. Sign in on any device with the same email or username.</p>
         ) : (
-          <p className="text-xs text-muted">Connect a free Upstash Redis store in Vercel Storage to sync sign-ins across devices.</p>
+          <p className="text-xs text-muted">Cloud sync is not connected yet. Favorites and picks stay on this device.</p>
         )}
         <div className="rounded-2xl border border-white/5 bg-surface p-4">
           <h2 className="font-semibold">Preferences</h2>
@@ -103,12 +103,12 @@ export default function AccountPage() {
             Signed in as {user.displayName}.{" "}
             {cloudEnabled
               ? "Favorites, My Picks, Watchlist, and your sportsbook sync to this account on every device."
-              : "Favorites, My Picks, and Watchlist stay with this account on this browser/device."}
+              : "Favorites, My Picks, and Watchlist stay with this account on this device."}
           </p>
           {cloudEnabled ? (
             <p className="mt-2 text-xs font-semibold text-honey">Cloud Sync Active</p>
           ) : (
-            <p className="mt-2 text-xs text-muted">Connect a free Upstash Redis store in Vercel Storage to sync sign-ins across devices.</p>
+            <p className="mt-2 text-xs text-muted">Cloud sync is not connected yet. Favorites and picks stay on this device.</p>
           )}
         </div>
         <button type="button" onClick={logout} className="rounded-full bg-surface-2 px-3 py-1.5 text-sm">

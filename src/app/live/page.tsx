@@ -62,7 +62,7 @@ function LiveInner() {
       <div>
         <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Live Picks</h1>
         <p className="mt-1 text-sm text-muted">
-          Best live research leans for games in progress. Scores, clocks, and pace update automatically. HoneyHive does not place wagers.
+          Live leans for games in progress. Scores, clocks, and pace update automatically.
         </p>
       </div>
       <FiltersMenu

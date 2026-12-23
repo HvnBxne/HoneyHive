@@ -38,7 +38,7 @@ export default function SplitsPage() {
           <TermLabel term="splits">Public Betting Splits</TermLabel>
         </h1>
         <p className="mt-1 text-sm text-muted">
-          % of Bets versus % of Money on the spread, total, and moneyline. Bets % = how many people picked this side. Money % = share of total dollars placed on this side. Sources measure different groups of bets, so HoneyHive never averages them.
+          How the public is split on the spread, total, and moneyline. Bets % is people; Money % is dollars. HoneyHive never averages different sources together.
         </p>
       </div>
       <FiltersMenu

@@ -45,7 +45,7 @@ export function AuthModal() {
             <p className="mt-1 text-xs text-muted">
               {cloudEnabled
                 ? "Sign in to keep favorites, picks, and your sportsbook on every phone and computer."
-                : "Accounts are saved on this browser/device. Connect cloud sync to use the same sign-in on another phone or computer."}
+                : "Accounts are saved on this device. Sign in on another phone or computer after cloud sync is connected."}
             </p>
           </div>
           <button type="button" className="text-sm text-muted" onClick={closeAuth}>

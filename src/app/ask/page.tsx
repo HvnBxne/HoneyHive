@@ -13,6 +13,7 @@ import { StatTable } from "@/components/StatTable";
 import { api } from "@/lib/client";
 import { lockedGameForMatchup } from "@/lib/game-lock";
 import { MARKET_STAT } from "@/lib/leagues";
+import { fullPropMarket } from "@/lib/pick-label";
 import { useLoad } from "@/lib/use-load";
 import type { AskAnswer } from "@/lib/ask-types";
 import type { Game, PropRow } from "@/lib/types";
@@ -51,7 +52,7 @@ function AskInner() {
     <div className="space-y-4">
       <div>
         <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Ask</h1>
-        <p className="mt-1 text-sm text-muted">Ask in plain English about a player, team, matchup, leaders, or prop hit chances. HoneyHive answers from its own live search, and adds StatMuse when that key is set.</p>
+        <p className="mt-1 text-sm text-muted">Ask about a player, team, matchup, or prop. HoneyHive answers in plain English.</p>
       </div>
       <SearchChips league={league} />
       {!question && <div className="rounded-2xl border border-white/10 bg-surface p-4 text-sm text-muted">Type a question in the ask bar, or tap an example.</div>}
@@ -63,7 +64,7 @@ function AskInner() {
           <HeroAnswer answer={data} />
           {askHasLegs ? (
             <div className="rounded-2xl border border-white/5 bg-surface p-3">
-              <div className="text-xs font-semibold uppercase tracking-wider text-muted">Addable lines</div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-muted">Lines you can add</div>
               {askGame ? (
                 <div className="mt-2">
                   <div className="text-sm font-semibold">
@@ -75,7 +76,7 @@ function AskInner() {
               {askPropRows.map((row) => {
                 return (
                   <div key={row.id} className="mt-2">
-                    <div className="text-sm font-semibold">{row.playerName} · {row.market}</div>
+                    <div className="text-sm font-semibold">{row.playerName} · {fullPropMarket(row.market, row.marketKey)}</div>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {row.over.line != null && row.over.odds != null ? (
                         <ParlayButton
@@ -84,9 +85,9 @@ function AskInner() {
                             id: `ask:${row.id}:over`,
                             league: row.league,
                             kind: "prop",
-                            title: `${row.playerName} ${row.market}`,
+                            title: `${row.playerName} ${fullPropMarket(row.market, row.marketKey)}`,
                             matchup: row.matchup ?? row.playerName,
-                            selection: row.marketKey === "touchdowns" ? "Anytime TD" : `Over ${row.over.line} ${row.market}`,
+                            selection: row.marketKey === "touchdowns" ? "Anytime TD" : `Over ${row.over.line} ${fullPropMarket(row.market, row.marketKey)}`,
                             line: row.over.line,
                             odds: row.over.odds,
                             book: row.over.book,
@@ -106,9 +107,9 @@ function AskInner() {
                             id: `ask:${row.id}:under`,
                             league: row.league,
                             kind: "prop",
-                            title: `${row.playerName} ${row.market}`,
+                            title: `${row.playerName} ${fullPropMarket(row.market, row.marketKey)}`,
                             matchup: row.matchup ?? row.playerName,
-                            selection: `Under ${row.under.line} ${row.market}`,
+                            selection: `Under ${row.under.line} ${fullPropMarket(row.market, row.marketKey)}`,
                             line: row.under.line,
                             odds: row.under.odds,
                             book: row.under.book,

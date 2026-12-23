@@ -151,7 +151,7 @@ export function ParlayDrawer() {
               </button>
             )}
             <div className="mt-4 grid gap-2 rounded-2xl bg-surface-2 p-3 text-sm">
-              <div>Combined Parlay Odds: {combined.american != null ? `${formatOdds(combined.american)} · ${combined.decimal?.toFixed(2)} decimal` : "Add priced legs"}</div>
+              <div>Combined Parlay Odds: {combined.american != null ? `${formatOdds(combined.american)} · ${combined.decimal?.toFixed(2)} decimal` : "Add priced picks"}</div>
               <div>Implied Win Chance: {combined.implied != null ? `${(combined.implied * 100).toFixed(1)}%` : "—"}</div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">

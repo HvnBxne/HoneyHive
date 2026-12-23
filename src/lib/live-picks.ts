@@ -4,7 +4,7 @@ import { cached, fetchJson, normalizeName, nowIso } from "./http";
 import { LEAGUE_MAP, MARKET_STAT } from "./leagues";
 import { enrichGameLines } from "./lines";
 import { findGameFromMatchup } from "./pick-legs";
-import { shortPropMarket } from "./pick-label";
+import { fullPropMarket, shortPropMarket } from "./pick-label";
 import { dedupeLivePropPicks } from "./live-prop-board";
 import { getProps, uniquePropRows } from "./props";
 import { canonicalSportsbookId } from "./sportsbooks";
@@ -281,8 +281,8 @@ function propPicks(game: Game, rows: PropRow[], players: LiveSummary["players"],
       const book = side === "over" ? row.over.book : row.under.book;
       const progress =
         actual == null
-          ? `${row.playerName} has a posted live ${row.market} line of ${sideLine}.`
-          : `${row.playerName} has ${actual} ${row.market} so far, ${gap > 0 ? "ahead of" : "behind"} the pace needed for ${sideLine}.`;
+          ? `${row.playerName} has a posted live ${fullPropMarket(row.market, row.marketKey)} line of ${sideLine}.`
+          : `${row.playerName} has ${actual} ${fullPropMarket(row.market, row.marketKey)} so far, ${gap > 0 ? "ahead of" : "behind"} the pace needed for ${sideLine}.`;
       picks.push(
         basePick(game, {
           id: `live:${game.id}:prop:${normalizeName(row.playerName)}:${stat}:${side}:${sideLine}:${canonicalSportsbookId(book) || "book"}`,

@@ -14,7 +14,7 @@ import { TeamScoreboard } from "./TeamScoreboard";
 import { formatWhen } from "@/lib/client";
 import { americanToImplied, formatOdds } from "@/lib/http";
 import { findGameFromMatchup } from "@/lib/pick-legs";
-import { shortPropMarket, signedLine } from "@/lib/pick-label";
+import { fullPropMarket, shortPropMarket, signedLine } from "@/lib/pick-label";
 import { propSideView, type SidedPropRow } from "@/lib/prop-side";
 import { uniqueSignals } from "@/lib/signal-utils";
 import type { ParlayLeg } from "@/lib/parlay";
@@ -193,7 +193,7 @@ function propWhy(row: PropHitRow, side: "over" | "under", line: number) {
     if (side === "over") return `${row.playerName} cleared ${line} in ${window.hits} of the last ${window.total} games.`;
     return `${row.playerName} stayed under ${line} in ${window.hits} of the last ${window.total} games.`;
   }
-  return `${row.playerName} has a posted ${row.market} line of ${line}.`;
+  return `${row.playerName} has a posted ${fullPropMarket(row.market, row.marketKey)} line of ${line}.`;
 }
 
 function propLegs(game: Game, rows: PropHitRow[]): LegCard[] {
@@ -221,7 +221,7 @@ function propLegs(game: Game, rows: PropHitRow[]): LegCard[] {
           id: `${game.id}:prop:${row.id}:${side.side}`,
           league: game.league,
           kind: "prop",
-          title: `${row.playerName} ${row.market}`,
+          title: `${row.playerName} ${fullPropMarket(row.market, row.marketKey)}`,
           matchup,
           selection: title,
           line: side.line,
@@ -386,9 +386,9 @@ export function GameSlateCard({
   return (
     <article className={`rounded-2xl border bg-surface p-3 ${live ? "border-miss/40" : "border-white/5"}`}>
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Link href={`/games/${game.league}/${game.id}`} className="whitespace-nowrap text-base font-semibold tracking-tight hover:text-gold">
+            <Link href={`/games/${game.league}/${game.id}`} className="text-base font-semibold tracking-tight hover:text-gold">
               {game.away.abbr} @ {game.home.abbr}
             </Link>
             {live ? <LiveBadge /> : null}
@@ -396,7 +396,9 @@ export function GameSlateCard({
           </div>
           <div className="mt-0.5 text-xs font-medium tabular-nums text-muted">{status}</div>
         </div>
-        <LineSourceBadge label={game.odds?.lineLabel ?? game.odds?.provider ?? game.provenance.source} />
+        <div className="shrink-0">
+          <LineSourceBadge label={game.odds?.lineLabel ?? game.odds?.provider ?? game.provenance.source} />
+        </div>
       </div>
       <TeamScoreboard game={game} />
       <LineSummary game={game} compact />
@@ -435,7 +437,7 @@ export function GameSlateCard({
             </div>
           ))}
           {!legsLoading && !visibleLegs.length && !(live && livePicks.some((pick) => pick.kind === "prop")) && !final ? (
-            <div className="text-xs text-muted">No addable lines are posted for this game right now.</div>
+            <div className="text-xs text-muted">No posted lines are available for this game right now.</div>
           ) : null}
           {!!game.signals?.length && (
             <div className="flex flex-wrap items-center gap-2">

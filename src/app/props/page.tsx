@@ -66,7 +66,7 @@ function PropsInner() {
           <TermLabel term="prop">Player Props</TermLabel>
         </h1>
         <p className="mt-1 text-sm text-muted">
-          Live player lines with hit rates from recent games: Last 5, Last 10, Last 20, Season, and Head-to-Head. Star a player to add them to your favorites.
+          Posted player lines with hit rates from recent games. Star a player to add them to your favorites.
         </p>
       </div>
       <FiltersMenu
@@ -162,7 +162,7 @@ function PropsInner() {
       {!loading && !unavailable && (
         <p className="text-sm text-muted">
           Showing {sortedRows.length} prop{sortedRows.length === 1 ? "" : "s"}
-          {book !== "all" ? ` with a posted ${bookDisplayName(book)} line` : " for the current slate"}.
+          {book !== "all" ? ` with a posted ${bookDisplayName(book)} line` : " for this week's games"}.
         </p>
       )}
       {unavailable && <div className="rounded-xl bg-surface p-3 text-sm text-muted">{unavailable}</div>}

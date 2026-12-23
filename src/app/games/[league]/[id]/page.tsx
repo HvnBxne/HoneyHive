@@ -169,7 +169,7 @@ function GameDetailInner() {
       <div className="grid gap-3 md:grid-cols-2">
         <div className="rounded-2xl border border-white/5 bg-surface p-4">
           <h2 className="mb-2 font-semibold">Injuries</h2>
-          {!data.summary?.injuries?.length && <p className="text-sm text-muted">No injury report on this summary.</p>}
+          {!data.summary?.injuries?.length && <p className="text-sm text-muted">No injury report is posted for this game.</p>}
           {data.summary?.injuries?.map((block) => (
             <div key={block.team} className="mb-3">
               <div className="text-sm font-medium">{block.team}</div>

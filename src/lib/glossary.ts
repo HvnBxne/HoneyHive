@@ -84,15 +84,15 @@ export const TERMS = {
     text: "A line on one player's stat, such as passing yards or points, rather than which team wins.",
   },
   live: {
-    label: "LIVE",
+    label: "Live",
     text: "This number was pulled from a live public source just now.",
   },
   model: {
-    label: "MODEL",
+    label: "Model",
     text: "This number is HoneyHive's own math, not a sportsbook price.",
   },
   user: {
-    label: "USER",
+    label: "You",
     text: "This is a note or pick you entered yourself.",
   },
   units: {
@@ -145,15 +145,15 @@ export const TERMS = {
   },
   modelRange: {
     label: "Middle 80% range",
-    text: "The P10–P90 range. About 8 out of 10 recent-style outcomes land between these two numbers. It is a range, not a promise.",
+    text: "About 8 out of 10 recent-style outcomes land between these two numbers. It is a range, not a promise.",
   },
   modelHitChance: {
     label: "Model hit chance",
-    text: "HoneyHive's estimated chance this line hits, blending the recent hit rate with the projected range. This is a MODEL number, not a sportsbook price.",
+    text: "HoneyHive's estimated chance this line hits, blending the recent hit rate with the projected range. This is a model number, not a sportsbook price.",
   },
   trackRecord: {
     label: "Model Track Record",
-    text: "How the projection has done on finished games. LIVE means graded picks. MODEL means a simulation from past final scores. Pending means there is not enough history yet.",
+    text: "How the projection has done on finished games. Live means graded picks. Model means a simulation from past final scores. Pending means there is not enough history yet.",
   },
 } as const;
 

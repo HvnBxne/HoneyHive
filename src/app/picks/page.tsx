@@ -210,8 +210,8 @@ export default function PicksPage() {
       <div>
         <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">My Picks</h1>
         <p className="mt-1 text-sm text-muted">
-          Personal research tracker. Units are for accuracy math only — HoneyHive does not place wagers. Picks stay in this browser
-          {user ? ` with ${user.displayName}'s account` : ""}. Finished games can be graded automatically from public scores.
+          Track your research picks. Units measure results only, and HoneyHive does not place wagers. Picks stay in this browser
+          {user ? ` with ${user.displayName}'s account` : ""}. Finished games can be graded from public scores.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">

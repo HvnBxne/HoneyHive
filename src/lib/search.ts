@@ -1,6 +1,7 @@
 import { gameSearchBlob, getMlbResearchSlate, getScoreboard, getTeams, searchPlayers } from "./espn";
 import { LEAGUES } from "./leagues";
 import { normalizeName } from "./http";
+import { fullPropMarket } from "./pick-label";
 import { getProps, uniquePropRows } from "./props";
 import type { LeagueId, SearchHit } from "./types";
 
@@ -96,8 +97,8 @@ export async function searchAll(query: string, league?: LeagueId): Promise<Searc
               type: "prop",
               league: meta.id,
               id: prop.id,
-              title: `${prop.playerName} ${prop.market}`,
-              subtitle: `${prop.matchup ?? meta.label} · o${prop.over.line ?? "—"} / u${prop.under.line ?? "—"}`,
+              title: `${prop.playerName} ${fullPropMarket(prop.market, prop.marketKey)}`,
+              subtitle: `${prop.matchup ?? meta.label} · Over ${prop.over.line ?? "—"} / Under ${prop.under.line ?? "—"}`,
               href: `/props?league=${meta.id}&q=${encodeURIComponent(prop.playerName)}`,
               headshot: matched?.headshot ?? prop.headshot,
             });

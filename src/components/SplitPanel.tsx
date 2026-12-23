@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { SplitGame, SplitMarket, SplitSignal } from "@/lib/types";
 import { ProvenanceBadge, SignalBadgeTip } from "./Badges";
 import { InfoTip, TermLabel } from "./InfoTip";
+import { marketLabel } from "@/lib/glossary";
 import { uniqueSignals } from "@/lib/signal-utils";
 import { cls } from "@/lib/client";
 import type { TermId } from "@/lib/glossary";
@@ -47,7 +48,7 @@ function MarketBlock({ market }: { market: SplitMarket }) {
   return (
     <div className="space-y-3 rounded-xl bg-surface-2 p-3">
       <div className="text-xs font-semibold uppercase tracking-wide text-muted">
-        <TermLabel term={marketTerm}>{market.market}</TermLabel>
+        <TermLabel term={marketTerm}>{marketLabel(market.market)}</TermLabel>
       </div>
       <div className="text-[11px] text-muted">
         <TermLabel term="betsPct">% of Bets</TermLabel>

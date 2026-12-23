@@ -5,6 +5,8 @@ import { cached, normalizeName } from "./http";
 import { LEAGUE_MAP } from "./leagues";
 import { getBoardWithLines } from "./lines";
 import { projectGame } from "./model/evaluate";
+import { marketLabel } from "./glossary";
+import { fullPropMarket } from "./pick-label";
 import { findGameFromMatchup } from "./pick-legs";
 import { choosePlayerStat, requestedStat, resolveRole, shortStatLabel, withDerivedStats } from "./player-stats";
 import { getProps } from "./props";
@@ -410,13 +412,13 @@ async function answerTeam(league: LeagueId, question: string, hits: AskAnswer["h
   if (wantsAts) {
     answer =
       atsWins + atsLosses + atsPush
-        ? `${team.name} are ${atsWins}-${atsLosses}${atsPush ? `-${atsPush}` : ""} against the spread on completed games from the current slate.`
-        : `${team.name} do not have a completed against-the-spread result on the current slate yet. Their recent straight-up record is ${record}${place}.`;
+        ? `${team.name} are ${atsWins}-${atsLosses}${atsPush ? `-${atsPush}` : ""} against the spread on completed games from this week.`
+        : `${team.name} do not have a completed against-the-spread result from this week yet. Their recent straight-up record is ${record}${place}.`;
   } else if (wantsOu) {
     answer =
       overs + unders
-        ? `${team.name} games on the current completed slate went Over ${overs} and Under ${unders}.`
-        : `${team.name} do not have a completed Over/Under result on the current slate yet.`;
+        ? `${team.name} games from this week's completed slate went Over ${overs} and Under ${unders}.`
+        : `${team.name} do not have a completed Over/Under result from this week yet.`;
   }
   return nowAnswer(league, question, "ESPN schedule", answer, {
     emblem: { name: team.name, logo: team.logo, color: team.color },
@@ -524,7 +526,7 @@ async function answerMatchup(league: LeagueId, question: string, hits: AskAnswer
       ...keyPlayers.map((row) => ({
         id: row.id,
         label: row.playerName,
-        sublabel: `${row.market} ${row.over.line ?? row.under.line ?? ""}`.trim(),
+        sublabel: `${fullPropMarket(row.market, row.marketKey)} ${row.over.line ?? row.under.line ?? ""}`.trim(),
         kind: "player" as const,
         href: row.espnPlayerId ? `/props/${league}/${row.espnPlayerId}` : `/props?league=${league}&q=${encodeURIComponent(row.playerName)}`,
         cells: { team: row.market, record: row.over.line == null ? "—" : String(row.over.line), score: row.over.odds == null ? "—" : String(row.over.odds) },
@@ -602,7 +604,7 @@ async function answerProps(league: LeagueId, question: string, hits: AskAnswer["
             .map((side) => ({
               id: `${game.sourceGameId}-${market.market}-${side.side}`,
               label: `${game.awayAbbr ?? game.away} @ ${game.homeAbbr ?? game.home}`,
-              sublabel: `${side.label} ${market.market}`,
+              sublabel: `${side.label} ${marketLabel(market.market)}`,
               href: `/splits?league=${league}`,
               cells: {
                 bets: side.betsPct == null ? "—" : `${Math.round(side.betsPct)}%`,
@@ -720,7 +722,7 @@ async function answerProps(league: LeagueId, question: string, hits: AskAnswer["
       rows: scored.map((item) => ({
         id: item.row.id,
         label: item.row.playerName,
-        sublabel: `${item.row.market} ${side} ${item.line}`,
+        sublabel: `${fullPropMarket(item.row.market, item.row.marketKey)} ${side} ${item.line}`,
         headshot: item.log.player.headshot || resolveHeadshot(league, { playerId: item.playerId }),
         playerId: item.playerId,
         kind: "player" as const,

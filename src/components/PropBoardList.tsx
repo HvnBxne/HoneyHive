@@ -11,7 +11,7 @@ import { PlayerHeadshot } from "@/components/PlayerHeadshot";
 import { PregameLock } from "@/components/PregameLock";
 import { gameForMatchup, lockedGameForMatchup } from "@/lib/game-lock";
 import { livePropAnchor } from "@/lib/live-prop-board";
-import { looksLikeAltPropLine } from "@/lib/pick-label";
+import { fullPropMarket, looksLikeAltPropLine } from "@/lib/pick-label";
 import {
   historicalHitRate,
   propHitBadge,
@@ -75,7 +75,7 @@ function SideAnalyticsToggle({
           onClick={() => onChange(item)}
           className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${side === item ? "bg-gold text-bg" : "bg-surface-2 text-muted"}`}
         >
-          {item === "over" ? "Over" : "Under"} analytics
+          {item === "over" ? "Over" : "Under"}
         </button>
       ))}
     </div>
@@ -126,7 +126,7 @@ export function PropBoardList({
               </Link>
               <div className="mt-1 text-xs text-muted">
                 {row.teamHint || row.position ? `${[row.teamHint, row.position].filter(Boolean).join(" · ")} · ` : ""}
-                {row.matchup} · {row.market}
+                {row.matchup} · {fullPropMarket(row.market, row.marketKey)}
               </div>
               {tdNote && <div className="mt-1 text-[11px] text-honey">{tdNote}</div>}
               <div className="mt-1 inline-flex rounded-full bg-gold/15 px-2 py-0.5 text-xs font-semibold tabular-nums text-gold">
@@ -208,7 +208,7 @@ export function PropBoardList({
                     </Link>
                     <div className="text-xs text-muted">
                       {row.teamHint || row.position ? `${[row.teamHint, row.position].filter(Boolean).join(" · ")} · ` : ""}
-                      {row.matchup} · {row.market}
+                      {row.matchup} · {fullPropMarket(row.market, row.marketKey)}
                     </div>
                     {tdNote && <div className="mt-1 text-[11px] text-honey">{tdNote}</div>}
                     <div className="mt-1 inline-flex rounded-full bg-gold/15 px-2 py-0.5 text-xs font-semibold tabular-nums text-gold">
@@ -222,7 +222,7 @@ export function PropBoardList({
                       <div className="mt-1 text-[11px] text-muted">
                         {view.side === "under" ? "Under" : "Over"} · Mean {view.model.mean} · Median {view.model.median} · Middle 80% {view.model.p10}–{view.model.p90} · Model hit {view.model.hitProbability}% · Score {view.model.compositeScore} · {view.marketReferenceLabel}
                         {view.sampleUsed ? ` · ${view.sampleUsed === "l10" ? "Last 10 window" : "Season window"}` : ""}
-                        {!view.model.eligible ? " · Below the workload or injury gate" : ""}
+                        {!view.model.eligible ? " · Held out of ranked picks" : ""}
                       </div>
                     )}
                     <div className="mt-1 flex flex-wrap items-center gap-2">

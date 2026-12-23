@@ -42,7 +42,7 @@ export function HeroAnswer({ answer }: { answer: AskAnswer }) {
         <div className="min-w-0">
           <div className="mb-2 flex flex-wrap items-center gap-2">
             {answer.source === "statmuse" ? (
-              <LineSourceBadge label="LIVE · StatMuse" />
+              <LineSourceBadge label="Live · StatMuse" />
             ) : (
               <ProvenanceBadge provenance={answer.provenance} />
             )}

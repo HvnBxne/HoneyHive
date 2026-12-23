@@ -38,7 +38,7 @@ export default function BreakdownsPage() {
       <div>
         <h1 className="font-[family-name:var(--font-space)] text-2xl font-semibold">Breakdowns</h1>
         <p className="mt-1 text-sm text-muted">
-          Matchup notes for this week&apos;s upcoming games: why the game matters, how the coaching styles change the projection, and the player props underneath.
+          This week&apos;s upcoming matchups, coaching notes, and player props.
         </p>
       </div>
       <FiltersMenu

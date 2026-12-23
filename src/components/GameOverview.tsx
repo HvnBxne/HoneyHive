@@ -94,7 +94,7 @@ export function InsightRankSections({
       <section className="space-y-3">
         <div>
           <h2 className="font-[family-name:var(--font-space)] text-xl font-semibold">Spotlight</h2>
-          <p className="mt-1 text-sm text-muted">Highest hit-rate picks, ranked by model hit probability.</p>
+          <p className="mt-1 text-sm text-muted">Highest hit-rate picks for this week.</p>
         </div>
         {loading && <div className="text-sm text-muted">Loading highest hit-rate picks…</div>}
         {!loading && !spotlight.length && <div className="rounded-2xl bg-surface p-4 text-sm text-muted">No spotlight picks are ready for this filter yet.</div>}
@@ -107,7 +107,7 @@ export function InsightRankSections({
       <section className="space-y-3">
         <div>
           <h2 className="font-[family-name:var(--font-space)] text-xl font-semibold">Highest Value</h2>
-          <p className="mt-1 text-sm text-muted">Best value plays, ranked by model edge and expected value.</p>
+          <p className="mt-1 text-sm text-muted">Best value plays for this week.</p>
         </div>
         {loading && <div className="text-sm text-muted">Loading highest value plays…</div>}
         {!loading && !valuePlays.length && <div className="rounded-2xl bg-surface p-4 text-sm text-muted">No value plays are ready for this filter yet.</div>}
@@ -148,7 +148,7 @@ export function GameOverviewSection({
       <div>
         <h2 className="font-[family-name:var(--font-space)] text-xl font-semibold">Game Overview — Best Picks</h2>
         <p className="mt-1 text-sm text-muted">
-          Top picks for each game, ranked by overall quality. Hit rate still shows how often the same line hit recently.{" "}
+          Top picks for each game. Hit rate shows how often the same line hit recently.{" "}
           <TermLabel term="compositeScore" compact /> · <TermLabel term="hitRate" compact /> · <TermLabel term="modelRange" compact />
         </p>
       </div>
@@ -183,11 +183,7 @@ export function GameOverviewSection({
                     homeAbbr={game.home.abbr}
                     liveOrFinal={game.statusState !== "pre"}
                   />
-                  {card.context ? (
-                    <p className="mt-1 text-[11px] text-muted">
-                      {card.context.modelName} {card.context.modelVersion} · event {card.context.eventId} · {card.context.book} · cutoff {card.context.dataCutoff} · {card.context.fingerprint}
-                    </p>
-                  ) : null}
+                  {card.context?.book ? <p className="mt-1 text-[11px] text-muted">{card.context.book}</p> : null}
                 </div>
               </div>
               {live ? (
@@ -225,7 +221,7 @@ export function GameOverviewSection({
         <div className="rounded-2xl border border-white/5 bg-surface p-4">
           <h3 className="font-semibold">Reserve picks</h3>
           <p className="mt-1 text-sm text-muted">
-            Up to 5 backup picks sit behind the top board. They step in when a listed pick locks at kickoff or is no longer eligible.
+            Up to 5 backup picks wait behind the listed picks. They step in when a listed pick locks at kickoff or is no longer eligible.
           </p>
           {anyLocked && !!stepping.length && (
             <p className="mt-2 text-sm text-honey">A finished game freed a spot, so these still-open backups are ready to step in.</p>

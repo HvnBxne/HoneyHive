@@ -1,3 +1,4 @@
+import { marketLabel } from "./glossary";
 import { LEAGUE_MAP } from "./leagues";
 import { cached, fetchJson, fetchText, normalizeName, nowIso, parseAmerican, parseLine } from "./http";
 import type { Game, LeagueId, SplitGame, SplitMarket, SplitSide, SplitSignal } from "./types";
@@ -336,8 +337,8 @@ export function deriveSignals(game: Game, split?: SplitGame): SplitSignal[] {
           label: "Big Money vs. Crowd",
           detail:
             divergence > 0
-              ? `More of the dollar volume is on ${side.label} than the number of bets — a sign of larger bettors backing this side. ${side.label} ${market.market}: ${side.moneyPct}% of money vs ${side.betsPct}% of bets.`
-              : `More people picked ${side.label} than the share of dollars on that side. Larger bettors are leaning the other way. ${side.label} ${market.market}: ${side.moneyPct}% of money vs ${side.betsPct}% of bets.`,
+              ? `More of the dollar volume is on ${side.label} than the number of bets — a sign of larger bettors backing this side. ${side.label} ${marketLabel(market.market)}: ${side.moneyPct}% of money vs ${side.betsPct}% of bets.`
+              : `More people picked ${side.label} than the share of dollars on that side. Larger bettors are leaning the other way. ${side.label} ${marketLabel(market.market)}: ${side.moneyPct}% of money vs ${side.betsPct}% of bets.`,
         });
       }
     }

@@ -7,6 +7,7 @@ import { ParlayButton } from "@/components/ParlayButton";
 import { PlayerHeadshot } from "@/components/PlayerHeadshot";
 import { api } from "@/lib/client";
 import { MARKET_STAT } from "@/lib/leagues";
+import { fullPropMarket } from "@/lib/pick-label";
 import { formatBookName } from "@/lib/sportsbooks";
 import type { AskAnswer } from "@/lib/ask-types";
 import type { GameBreakdown, BreakdownProp } from "@/lib/breakdown-types";
@@ -32,6 +33,23 @@ function score(value: number | null | undefined) {
   return (Math.round(value * 10) / 10).toFixed(1);
 }
 
+function fallbackLabel(value?: string | null) {
+  if (value === "seasonal_unavailable") return "Season scoring unavailable";
+  if (value === "market_unavailable") return "Market line unavailable";
+  if (value === "unavailable") return "Not enough scoring context";
+  return value ? value.replaceAll("_", " ") : "";
+}
+
+function comparisonCopy(item: GameBreakdown) {
+  if (!item.comparison || !item.insights) return null;
+  const winner = item.comparison.tie
+    ? "Insights has this as a tie."
+    : item.comparison.oppositeWinner
+      ? "The two projections pick different winners."
+      : "Both projections pick the same winner.";
+  return `Insights projects ${item.away.abbr} ${score(item.insights.awayScore)} · ${item.home.abbr} ${score(item.insights.homeScore)}. Spread gap ${item.comparison.disagreement.toFixed(1)} · total gap ${item.comparison.totalDiff.toFixed(1)}. ${winner}`;
+}
+
 function propLeg(item: GameBreakdown, prop: BreakdownProp, side: "over" | "under"): ParlayLeg {
   const odds = side === "over" ? prop.overOdds : prop.underOdds;
   const label = side === "over" ? "Over" : "Under";
@@ -39,9 +57,9 @@ function propLeg(item: GameBreakdown, prop: BreakdownProp, side: "over" | "under
     id: `${prop.id}:${side}`,
     league: item.league,
     kind: "prop",
-    title: `${prop.playerName} ${prop.market}`,
+    title: `${prop.playerName} ${fullPropMarket(prop.market, prop.marketKey)}`,
     matchup: item.matchup,
-    selection: prop.marketKey === "touchdowns" ? "Anytime TD" : `${label} ${prop.line ?? ""} ${prop.market}`.trim(),
+    selection: prop.marketKey === "touchdowns" ? "Anytime TD" : `${label} ${prop.line ?? ""} ${fullPropMarket(prop.market, prop.marketKey)}`.trim(),
     line: prop.line,
     odds,
     book: prop.book,
@@ -72,16 +90,16 @@ function PropRow({ item, prop }: { item: GameBreakdown; prop: BreakdownProp }) {
             <div className="truncate text-sm font-semibold">{prop.playerName}</div>
             {prop.position ? <span className="text-[10px] font-semibold uppercase text-muted">{prop.position}</span> : null}
           </div>
-          <div className="text-xs text-muted">{prop.market}</div>
+          <div className="text-xs text-muted">{fullPropMarket(prop.market, prop.marketKey)}</div>
           <div className="mt-1 text-xs text-text">
             {prop.marketKey === "touchdowns"
-              ? `Live odds ${prop.overOdds != null ? (prop.overOdds > 0 ? `+${prop.overOdds}` : prop.overOdds) : "—"}`
-              : `Live line ${prop.line ?? "—"}`}
+              ? `Odds ${prop.overOdds != null ? (prop.overOdds > 0 ? `+${prop.overOdds}` : prop.overOdds) : "—"}`
+              : `Line ${prop.line ?? "—"}`}
             {prop.book ? ` · ${formatBookName(prop.book) || prop.book}` : ""}
           </div>
           <div className="text-xs text-honey">
             {prop.marketKey === "touchdowns"
-              ? `~${prop.projection ?? "—"} exp. TDs`
+              ? `~${prop.projection ?? "—"} expected TDs`
               : `HoneyHive projection ${prop.projection ?? "—"}`}
             {prop.hitChance != null ? ` · ${prop.hitChance}% hit chance` : ""}
             {prop.lean ? ` · leans ${prop.lean}` : ""}
@@ -136,7 +154,7 @@ function InjuryUsage({ league, query }: { league: string; query: string }) {
     <div className="mt-1">
       {loading ? <p className="text-xs text-muted">Checking usage...</p> : <p className="text-xs leading-5 text-text">{answer}</p>}
       <a href={href} className="mt-1 inline-block text-[11px] font-semibold text-honey">
-        Full StatMuse ↗
+        Full answer ↗
       </a>
     </div>
   );
@@ -205,7 +223,7 @@ export function GameBreakdownCard({
         </div>
       </div>
 
-      <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+      <div className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
         <div className="rounded-xl bg-surface-2 px-3 py-2">
           <div className="font-semibold text-muted">Market line</div>
           <div className="mt-1 text-text">
@@ -213,7 +231,7 @@ export function GameBreakdownCard({
           </div>
         </div>
         <div className="rounded-xl bg-surface-2 px-3 py-2">
-          <div className="font-semibold text-gold">Coaching-adjusted projection</div>
+          <div className="font-semibold text-gold">HoneyHive projection</div>
           <div className="mt-1 text-text">
             {item.away.abbr} {score(item.projection.awayScore)} · {item.home.abbr} {score(item.projection.homeScore)}
           </div>
@@ -225,28 +243,19 @@ export function GameBreakdownCard({
               Win chance {item.away.abbr} {item.projection.winProbAway}% · {item.home.abbr} {item.projection.winProbHome}%
             </div>
           ) : null}
-          {item.context ? (
-            <div className="text-muted">
-              {item.context.modelName} {item.context.modelVersion} · event {item.context.eventId} · {item.context.book} · cutoff {item.context.dataCutoff} · {item.context.fingerprint}
-            </div>
-          ) : null}
+          {item.context?.book ? <div className="text-muted">{item.context.book}</div> : null}
           {item.projection.marketWeight != null ? (
             <div className="text-muted">
-              Market {Math.round((item.projection.marketWeight ?? 0) * 100)}% · Seasonal {Math.round((item.projection.seasonalWeight ?? 0) * 100)}%
-              {item.projection.fallback ? ` · ${item.projection.fallback.replaceAll("_", " ")}` : ""}
+              Blend: {Math.round((item.projection.marketWeight ?? 0) * 100)}% market · {Math.round((item.projection.seasonalWeight ?? 0) * 100)}% season
+              {item.projection.fallback ? ` · ${fallbackLabel(item.projection.fallback)}` : ""}
             </div>
+          ) : item.projection.fallback ? (
+            <div className="text-muted">{fallbackLabel(item.projection.fallback)}</div>
           ) : null}
         </div>
       </div>
-      {item.comparison && item.insights ? (
-        <div className="mt-2 rounded-xl bg-surface-2 px-3 py-2 text-xs text-muted">
-          Insights {item.away.abbr} {score(item.insights.awayScore)} · {item.home.abbr} {score(item.insights.homeScore)}
-          {" · "}
-          Breakdowns margin {signed(item.comparison.marginB)} vs Insights {signed(item.comparison.marginA)}
-          {" · "}
-          disagreement {item.comparison.disagreement.toFixed(1)} · total diff {item.comparison.totalDiff.toFixed(1)}
-          {item.comparison.tie ? " · tie" : item.comparison.oppositeWinner ? " · opposite projected winner" : " · same projected winner"}
-        </div>
+      {comparisonCopy(item) ? (
+        <div className="mt-2 rounded-xl bg-surface-2 px-3 py-2 text-xs leading-5 text-muted">{comparisonCopy(item)}</div>
       ) : null}
 
       <button
@@ -279,7 +288,7 @@ export function GameBreakdownCard({
             <p className="mt-2 text-sm leading-5 text-text">{item.howItCouldGo}</p>
           </section>
           <section>
-            <h3 className="text-sm font-semibold">Coaching DNA and the projection</h3>
+            <h3 className="text-sm font-semibold">Coaching style and the projection</h3>
             <p className="mt-1 text-sm leading-5 text-muted">{item.projection.explanation}</p>
             <div className="mt-2 grid gap-2">
               {[item.coaching.away, item.coaching.home].map((side) => (

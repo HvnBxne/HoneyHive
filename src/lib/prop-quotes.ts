@@ -305,7 +305,17 @@ export function attachIndexQuotes(rows: PropRow[], index: QuoteIndex) {
 }
 
 export function marketReferenceLabel(reference?: "paired" | "single_price_estimate" | "none" | null) {
-  if (reference === "paired") return "Paired";
-  if (reference === "single_price_estimate") return "Single-price estimate";
-  return "Unanchored";
+  if (reference === "paired") return "Both sides priced";
+  if (reference === "single_price_estimate") return "One side priced";
+  return "No market price";
+}
+
+export function fallbackReasonLabel(reason?: string | null) {
+  if (!reason) return "";
+  if (reason === "min_sample") return "Not enough recent games to score this line yet.";
+  if (reason === "unanchored") return "No market price is posted for this line.";
+  if (reason === "single_price_estimate") return "Only one side of this line is priced.";
+  if (reason === "blocked") return "This player is held out of ranked picks until workload and injury status are clear.";
+  if (reason === "hypothetical") return "Research only. This is not a posted sportsbook line.";
+  return reason;
 }

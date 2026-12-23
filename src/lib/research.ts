@@ -168,7 +168,7 @@ function atsFromBoard(games: Game[]): { ats: AtsRow[]; totals: ResearchPayload["
       team: row.team,
       logo: row.logo,
       record: `${row.wins}-${row.losses}${row.pushes ? `-${row.pushes}` : ""}`,
-      note: "ATS on completed games from this slate",
+      note: "Against the spread on completed games from this week",
       wins: row.wins,
       losses: row.losses,
     }))
@@ -177,7 +177,7 @@ function atsFromBoard(games: Game[]): { ats: AtsRow[]; totals: ResearchPayload["
     .map((row) => ({ team: row.team, logo: row.logo, record: row.record, note: row.note }));
   const totals =
     over + under + totalPush
-      ? [{ label: "Over / Under", record: `${over}-${under}${totalPush ? `-${totalPush}` : ""}`, note: "Completed games on this slate versus the posted total" }]
+      ? [{ label: "Over / Under", record: `${over}-${under}${totalPush ? `-${totalPush}` : ""}`, note: "Completed games from this week versus the posted total" }]
       : [];
   return { ats, totals };
 }
@@ -208,7 +208,7 @@ export async function buildResearch(league: LeagueId): Promise<ResearchPayload> 
             stats: [
               { label: leaders[0]?.label ?? market.label, value: seed.value },
               { label: "Last 5 avg", value: average(log.games.slice(0, 5), stat) },
-              { label: "Live line", value: live?.over.line != null ? String(live.over.line) : "—" },
+              { label: "Posted line", value: live?.over.line != null ? String(live.over.line) : "—" },
             ],
             callout: calloutFromLog(log.games, stat, market.label),
           });

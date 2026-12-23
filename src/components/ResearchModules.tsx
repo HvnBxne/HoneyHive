@@ -45,7 +45,7 @@ export function ResearchModules({ league, compact = false, hideHighlights = fals
 
       {!hideHighlights && !!data.trends.length && (
         <section className="space-y-2">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">Trending performances</h2>
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">Recent standouts</h2>
           {data.trends.map((card) => (
             <Link key={card.id} href={card.href} className="block rounded-2xl border border-white/10 bg-surface p-3">
               <div className="flex items-center gap-2 font-semibold">
@@ -108,7 +108,7 @@ export function ResearchModules({ league, compact = false, hideHighlights = fals
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={row.logo} alt="" className="h-4 w-4 object-contain" />
                 ) : null}
-                <span className="flex-1">{row.team} ATS</span>
+                <span className="min-w-0 flex-1 truncate">{row.team} against the spread</span>
                 <span className="tabular-nums font-semibold">{row.record}</span>
               </div>
             ))}
@@ -119,7 +119,7 @@ export function ResearchModules({ league, compact = false, hideHighlights = fals
               </div>
             ))}
           </div>
-          <p className="mt-2 text-[11px] text-muted">Against the spread and totals use completed games on the current slate and the posted line.</p>
+          <p className="mt-2 text-[11px] text-muted">Against the spread and totals use completed games from this week and the posted line.</p>
         </section>
       )}
     </div>

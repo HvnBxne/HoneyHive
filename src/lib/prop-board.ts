@@ -1,5 +1,5 @@
 import { MARKET_STAT } from "./leagues";
-import { shortPropMarket } from "./pick-label";
+import { fullPropMarket, shortPropMarket } from "./pick-label";
 import { gameMatchesMatchup } from "./pick-legs";
 import { propRowSide, propSideView, type SidedPropRow } from "./prop-side";
 import type { ParlayLeg } from "./parlay";
@@ -118,7 +118,7 @@ export function propLeg(row: PropBoardRow, side: "over" | "under", href: string,
     id: `${row.id}:${side}`,
     league: row.league,
     kind: "prop",
-    title: `${row.playerName} ${row.market}`,
+    title: `${row.playerName} ${fullPropMarket(row.market, row.marketKey)}`,
     matchup: row.matchup ?? row.playerName,
     selection: propSelection(row, side),
     line,

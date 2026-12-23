@@ -4,6 +4,7 @@ import { computeHitRates } from "./hit-rates";
 import { nowIso, normalizeName } from "./http";
 import { LEAGUE_MAP, MARKET_STAT } from "./leagues";
 import { choosePlayerStat, resolveRole, statAllowed } from "./player-stats";
+import { fullPropMarket } from "./pick-label";
 import { getProps } from "./props";
 import { deriveSignals, getSplits, matchSplitToGame } from "./splits";
 import type { FavoritePlayer, FavoriteTeam, Favorites, Game, InsightCard, LeagueId } from "./types";
@@ -139,8 +140,8 @@ async function cardsForPlayer(player: FavoritePlayer): Promise<InsightCard[]> {
         cards.push({
           id: `${player.league}-${player.name}-prop`,
           league: player.league,
-          title: `${player.name} ${row.market}`,
-          body: `${player.name} has a live ${row.market} line of ${row.over.line ?? row.under.line ?? "—"}. Open Props to see recent hit rates.`,
+          title: `${player.name} ${fullPropMarket(row.market, row.marketKey)}`,
+          body: `${player.name} has a posted ${fullPropMarket(row.market, row.marketKey)} line of ${row.over.line ?? row.under.line ?? "—"}. Open Props to see recent hit rates.`,
           href: `/props?league=${player.league}&q=${encodeURIComponent(player.name)}`,
           tags: ["prop"],
           provenance: row.provenance,
@@ -161,7 +162,7 @@ async function cardsForPlayer(player: FavoritePlayer): Promise<InsightCard[]> {
         body: `${player.name} has cleared ${line} in ${rates.l10.hits} of the last ${rates.l10.total} games. That is a Last 10 hit rate of ${rates.l10.pct ?? "—"}%.`,
             href: `/props/${player.league}/${playerId}?stat=${encodeURIComponent(stat)}&line=${line}&name=${encodeURIComponent(player.name)}`,
         tags: ["hit-rate", "prop"],
-        provenance: { kind: "MODEL", source: "HoneyHive + ESPN gamelog", fetchedAt: nowIso() },
+        provenance: { kind: "MODEL", source: "HoneyHive + ESPN game log", fetchedAt: nowIso() },
         reason,
         playerName: player.name,
         playerId,

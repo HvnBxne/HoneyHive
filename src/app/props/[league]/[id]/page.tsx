@@ -21,7 +21,7 @@ import { SportsbookFilter } from "@/components/SportsbookFilter";
 import { api } from "@/lib/client";
 import { isPregameLocked } from "@/lib/game-lock";
 import { computeHitRates, seriesStats, valuesFor } from "@/lib/hit-rates";
-import { marketReferenceLabel } from "@/lib/prop-quotes";
+import { fallbackReasonLabel, marketReferenceLabel } from "@/lib/prop-quotes";
 import { findGameFromMatchup } from "@/lib/pick-legs";
 import { normalizeTeamAbbr } from "@/lib/hit-rates";
 import { fullPropMarket, shortPropMarket, statDisplayLabel } from "@/lib/pick-label";
@@ -260,8 +260,8 @@ function PropDetailInner() {
         </>
       )}
       <div className="rounded-2xl border border-white/5 bg-surface p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
             <h1 className="flex items-center gap-2 font-[family-name:var(--font-space)] text-2xl font-semibold">
               <PlayerHeadshot name={data.player.name} league={params.league as LeagueId} playerId={data.player.id} headshot={data.player.headshot} size={32} />
               {data.player.name}
@@ -276,7 +276,7 @@ function PropDetailInner() {
               <DeepStatSearch league={params.league} query={`${data.player.name} last 5 games`} />
             </div>
           </div>
-          <div className="flex flex-col items-end gap-2">
+          <div className="flex flex-row flex-wrap items-center gap-2 sm:flex-col sm:items-end">
             <ProvenanceBadge provenance={reply?.key === activeKey ? reply.payload.lineProvenance : data.lineProvenance} />
             <WatchlistButton
               league={params.league as LeagueId}
@@ -341,7 +341,7 @@ function PropDetailInner() {
             }}
             className="rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-muted"
           >
-            Side: {side}
+            Side: {side === "under" ? "Under" : "Over"}
           </button>
         </div>
         <div className="mt-4">
@@ -372,10 +372,10 @@ function PropDetailInner() {
               {selectedEval.marketReference ? ` · ${marketReferenceLabel(selectedEval.marketReference)}` : ""}
               {selectedEval.sampleUsed ? ` · ${selectedEval.sampleUsed === "l10" ? "Last 10 window" : "Season window"}` : ""}
               {current?.mode === "posted" && current.offer ? ` · ${current.offer.book} ${current.offer.odds}` : ""}
-              {current?.mode === "posted" && !selectedEval.model.eligible ? " This player stays off Top Plays until the workload or injury gate clears." : ""}
+              {current?.mode === "posted" && !selectedEval.model.eligible ? " This player stays off ranked picks until workload and injury status are clear." : ""}
             </p>
           ) : current?.evaluation?.fallbackReason ? (
-            <p className="mt-2 text-xs text-muted">{current.evaluation.fallbackReason}</p>
+            <p className="mt-2 text-xs text-muted">{fallbackReasonLabel(current.evaluation.fallbackReason)}</p>
           ) : null}
         </div>
         <div className="mt-3 flex flex-wrap gap-2">

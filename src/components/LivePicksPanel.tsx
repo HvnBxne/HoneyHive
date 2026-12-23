@@ -108,7 +108,7 @@ export function LivePickCard({ pick }: { pick: LivePick }) {
         {pick.why}{" "}
         <InfoTip compact term={pick.kind === "total" ? "livePace" : pick.kind === "prop" ? "livePicks" : "liveWinChance"} />
       </p>
-      <div className="mt-2 text-[11px] leading-4 text-muted">LIVE · ESPN live scoreboard · MODEL · HoneyHive</div>
+      <div className="mt-2 text-[11px] leading-4 text-muted">Live ESPN scoreboard · HoneyHive model</div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {pick.odds != null && pick.selection ? <ParlayButton compact leg={liveLeg(pick)} /> : null}
         <Link href={`/games/${pick.league}/${pick.eventId}?live=1`} className="text-xs font-semibold text-gold">

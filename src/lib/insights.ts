@@ -6,6 +6,7 @@ import { getPlayerGameLog, findPlayerId } from "./espn";
 import { LEAGUE_MAP, MARKET_STAT } from "./leagues";
 import { americanToImplied, nowIso } from "./http";
 import { noVigPair } from "./odds";
+import { fullPropMarket } from "./pick-label";
 import { findGameFromMatchup } from "./pick-legs";
 import { getProps } from "./props";
 import { deriveSignals, getSplits, matchSplitToGame } from "./splits";
@@ -98,11 +99,11 @@ async function insightsForLeague(lg: LeagueId): Promise<InsightCard[]> {
           const card: InsightCard = {
             id: `${prop.id}-l10`,
             league: lg,
-            title: `${prop.playerName} ${prop.market} Over ${line}`,
+            title: `${prop.playerName} ${fullPropMarket(prop.market, prop.marketKey)} Over ${line}`,
             body: `${prop.playerName} has cleared ${line} in ${rates.l10.hits} of the last ${rates.l10.total} games.`,
             href: `/props/${lg}/${playerId}?stat=${encodeURIComponent(stat)}&line=${line}&name=${encodeURIComponent(prop.playerName)}`,
             tags: ["hit-rate", "prop"],
-            provenance: { kind: "MODEL", source: "HoneyHive + ESPN gamelog", fetchedAt: nowIso() },
+            provenance: { kind: "MODEL", source: "HoneyHive + ESPN game log", fetchedAt: nowIso() },
             playerName: prop.playerName,
             playerId,
             headshot: prop.headshot,

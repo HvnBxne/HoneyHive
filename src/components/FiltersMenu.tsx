@@ -64,7 +64,7 @@ export function FiltersMenu({
         onClick={() => setOpen((value) => !value)}
         className="flex w-full items-center gap-2 rounded-2xl border border-white/10 bg-surface px-3 py-2.5 text-left"
       >
-        <span className="min-w-0 flex-1 text-xs font-semibold leading-4 text-text">{summary}</span>
+        <span className="min-w-0 flex-1 break-words text-xs font-semibold leading-4 text-text">{summary}</span>
         {activeCount > 0 ? (
           <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-gold px-1.5 text-[11px] font-bold text-bg">
             {activeCount}

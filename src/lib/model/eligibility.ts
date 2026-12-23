@@ -48,7 +48,7 @@ function isReceivingMarket(marketKey: string) {
 export function checkEligibility(league: LeagueId, games: GameLogEntry[], marketKey: string): Eligibility {
   const role = inferRole(league, games, marketKey);
   if (games.length < 5) {
-    return { ok: false, role, workload: null, reason: "Fewer than 5 recent games, so this player stays off the top board." };
+    return { ok: false, role, workload: null, reason: "Fewer than 5 recent games, so this player stays off ranked picks." };
   }
 
   if (league === "nfl" || league === "ncaaf") {

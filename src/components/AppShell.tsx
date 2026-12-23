@@ -249,7 +249,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                         {hit.title}
                       </span>
                       <span className="text-xs text-muted">
-                        {hit.type} · {hit.subtitle}
+                        {hitTypeLabel(hit.type)} · {hit.subtitle}
                       </span>
                     </button>
                   ))}
@@ -401,7 +401,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                         {hit.title}
                       </span>
                       <span className="text-xs text-muted">
-                        {hit.type} · {hit.subtitle}
+                        {hitTypeLabel(hit.type)} · {hit.subtitle}
                       </span>
                     </button>
                   ))}
@@ -474,7 +474,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             <CollabBadge />
           </div>
           For research and entertainment only. Not betting advice. 21+. HoneyHive does not offer wagering, deposits, or sportsbook checkout.
-          LIVE means a live public source. MODEL means HoneyHive math. USER means you entered it. Hit rates and public splits describe history and market behavior, not guarantees.{" "}
+          Live means a public source. Model means HoneyHive math. You means a pick you entered. Hit rates and public splits describe history and market behavior, not guarantees.{" "}
           <Link href="/guide" className="text-gold">
             Open the Terms Guide
           </Link>
@@ -489,6 +489,14 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       <PreviewGate />
     </div>
   );
+}
+
+function hitTypeLabel(type: string) {
+  if (type === "player") return "Player";
+  if (type === "prop") return "Prop";
+  if (type === "game") return "Game";
+  if (type === "team") return "Team";
+  return type;
 }
 
 function ParlayNavButton() {
