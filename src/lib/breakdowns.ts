@@ -870,7 +870,7 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
   ]);
   const insights = await buildInsightsLeagueContext(league, bookId);
   const splitsPayload = await getSplits(league).catch(() => ({ games: [] }));
-  const rosterInjuries = await getLeagueRosterInjuries(league).catch(() => [] as InjuryFlag[]);
+  const rosterInjuries = insights.mergedInjuries.length ? [] : await getLeagueRosterInjuries(league).catch(() => [] as InjuryFlag[]);
   const mergedInjuries = insights.mergedInjuries.length
     ? insights.mergedInjuries
     : mergeStatyxInjuries(mergeStatyxInjuries(injuries, rosterInjuries), statyx.injuries);

@@ -44,7 +44,8 @@ export async function getModelRatingsSlate(league: LeagueId): Promise<StatyxSlat
   if (publicEngineUsesStatyx()) return getStatyxSlate(league);
   const cached = await readInhouseRatings(league);
   if (cached) return cached;
-  const refreshed = await refreshOnce(league);
-  if (refreshed) return refreshed;
-  return (await readInhouseRatings(league)) ?? EMPTY;
+  // Do not block a page load on a full ratings rebuild. The scheduled ratings
+  // step saves the slate, and the next request uses that same saved version.
+  void refreshOnce(league);
+  return EMPTY;
 }

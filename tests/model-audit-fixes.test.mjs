@@ -283,6 +283,13 @@ test("batched capture rejects a market-line placeholder and keeps a real model s
   assert.equal(snapshotNeedsRealProjection(real, "early_24h"), false);
 });
 
+test("a missing ratings cache does not block the page on a full rebuild", async () => {
+  const source = readFileSync(new URL("../src/lib/data-engine.ts", import.meta.url), "utf8");
+  assert.match(source, /readInhouseRatings/);
+  assert.match(source, /void refreshOnce/);
+  assert.doesNotMatch(source, /const refreshed = await refreshOnce/);
+});
+
 test("saved ratings load instead of an empty fallback slate", async () => {
   await writeInhouseRatings("nba", {
     injuries: [],
