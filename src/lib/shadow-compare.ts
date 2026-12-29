@@ -144,8 +144,8 @@ export function buildShadowGameCompare(input: {
   };
   const liveProps = capture?.breakdowns?.props ?? capture?.insights?.props ?? input.snapshot.props;
   const props = liveProps.slice(0, 16).map((prop) => {
-    const inUsage = statyxUsageFactor(input.inhouse, prop.playerName, prop.marketKey);
-    const sxUsage = input.statyx ? statyxUsageFactor(input.statyx, prop.playerName, prop.marketKey) : 1;
+    const inUsage = statyxUsageFactor(input.inhouse, prop.playerName, prop.marketKey, [], null, input.snapshot.league);
+    const sxUsage = input.statyx ? statyxUsageFactor(input.statyx, prop.playerName, prop.marketKey, [], null, input.snapshot.league) : 1;
     return {
       playerName: prop.playerName,
       marketKey: prop.marketKey,

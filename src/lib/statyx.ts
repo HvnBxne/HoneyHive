@@ -592,17 +592,30 @@ export function allocateOffensiveSnaps(
     .sort((a, b) => a.playerName.localeCompare(b.playerName));
 }
 
+function basketballUsage(position: string, league?: string | null) {
+  if (league === "nba") return true;
+  const pos = position.toUpperCase();
+  return pos === "PG" || pos === "SG" || pos === "SF" || pos === "PF";
+}
+
 export function statyxUsageFactor(
   slate: Pick<StatyxSlate, "usage" | "depth" | "starters">,
   playerName: string,
   marketKey: string,
   injuries: InjuryFlag[] = [],
   teamAbbr?: string | null,
+  league?: string | null,
 ) {
   const row = slate.usage.find((item) => normalizeName(item.playerName) === normalizeName(playerName));
   if (!row) return null;
   let factor = 1;
-  if (row.snapPct != null) factor += Math.max(-0.05, Math.min(0.05, (snapShare(row.snapPct) - 0.65) * 0.12));
+  if (basketballUsage(row.position, league)) {
+    // NBA snapPct is a minutes share of team minutes, usually near 0.12 for a starter.
+    // The football 65% snap baseline was cutting every NBA prop by about 5%.
+    if (row.snapPct != null) factor += Math.max(-0.02, Math.min(0.02, (snapShare(row.snapPct) - 0.125) * 0.08));
+  } else if (row.snapPct != null) {
+    factor += Math.max(-0.05, Math.min(0.05, (snapShare(row.snapPct) - 0.65) * 0.12));
+  }
   if ((marketKey === "receiving-yards" || marketKey === "receptions") && row.routePct != null) {
     factor += Math.max(-0.04, Math.min(0.04, (row.routePct - 0.7) * 0.1));
   }

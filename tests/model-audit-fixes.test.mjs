@@ -3,7 +3,15 @@ import test from "node:test";
 import { marketAnchor } from "../src/lib/model/sharp.ts";
 import { blendedHitProbability } from "../src/lib/model/distribution.ts";
 import { scorePropModel } from "../src/lib/model/evaluate.ts";
-import { applySymmetricHomeBump, coachingHomeBump, totalDriftCap } from "../src/lib/breakdown-model.ts";
+import { applySymmetricHomeBump, capDefenseShifts, coachingHomeBump, totalDriftCap } from "../src/lib/breakdown-model.ts";
+import { propUsageBump } from "../src/lib/model/sharp.ts";
+import { statyxUsageFactor } from "../src/lib/statyx.ts";
+import { standingRecordFromStats, nbaAbsencePoints } from "../src/lib/breakdowns.ts";
+import { filterAvailablePropRows, injuryForPlayer } from "../src/lib/model/injuries.ts";
+import { snapshotNeedsRealProjection } from "../src/lib/audit-capture.ts";
+import { getModelRatingsSlate } from "../src/lib/data-engine.ts";
+import { writeInhouseRatings } from "../src/lib/inhouse-ratings.ts";
+import { readFileSync } from "node:fs";
 import { uniquePropRows } from "../src/lib/props.ts";
 import { pairedOtherOdds } from "../src/lib/prop-quotes.ts";
 import { pickInsightSignal } from "../src/lib/insights.ts";
@@ -182,4 +190,119 @@ test("Big Money moneyline cards skip extreme underdogs", () => {
     [{ type: "SHARP_DIVERGENCE", market: "moneyline", side: "Raiders" }],
   );
   assert.equal(favorite?.type, "SHARP_DIVERGENCE");
+});
+
+test("NBA props are not cut by the football snap baseline, and the fallback bump stays small", () => {
+  const slate = {
+    usage: [{ playerName: "Star Guard", teamAbbr: "NYK", position: "G", snapPct: 0.14, targets: null, routePct: null, passingEpa: null, yardsPerRoute: null }],
+    depth: [],
+    starters: new Set(),
+  };
+  const factor = statyxUsageFactor(slate, "Star Guard", "points", [], "NYK", "nba");
+  assert.ok(factor != null);
+  assert.ok(factor > 0.98 && factor < 1.03);
+  assert.equal(propUsageBump("nba", 1), 0.01);
+  assert.equal(propUsageBump("nba", 3), 0.02);
+  assert.equal(propUsageBump("nfl", 2), 0);
+});
+
+test("NFL defense shifts cannot swing a spread by more than one point", () => {
+  const capped = capDefenseShifts("nfl", 1.6, -1.6, 1.6);
+  assert.ok(Math.abs(capped.away - capped.home) <= 1.001);
+  assert.ok(Math.abs(capped.away) <= 1);
+  assert.ok(Math.abs(capped.home) <= 1);
+  const nba = capDefenseShifts("nba", 1.4, -0.2, 1.6);
+  assert.equal(nba.away, 1.4);
+});
+
+test("college standings count every game, not just wins", () => {
+  const record = standingRecordFromStats([
+    { name: "wins", value: 11, displayValue: "11" },
+    { name: "overall", displayValue: "11-3" },
+    { name: "pointsFor", value: 425, displayValue: "425" },
+  ]);
+  assert.equal(record.losses, 3);
+  assert.equal(record.games, 14);
+  assert.equal(Math.round((425 / record.games) * 10) / 10, 30.4);
+});
+
+test("NBA injuries use minutes and position, and Out players drop off props across team aliases", () => {
+  const guard = nbaAbsencePoints(
+    { name: "Star Guard", status: "Out", teamAbbr: "NYK", position: "G" },
+    { usage: [{ playerName: "Star Guard", teamAbbr: "NYK", position: "G", snapPct: 0.15 }], depth: [], starters: new Set(["star guard"]) },
+  );
+  const bench = nbaAbsencePoints(
+    { name: "Bench Wing", status: "Out", teamAbbr: "NYK", position: "F" },
+    { usage: [{ playerName: "Bench Wing", teamAbbr: "NYK", position: "F", snapPct: 0.04 }], depth: [{ playerName: "Bench Wing", teamAbbr: "NYK", position: "F", depth: 3 }], starters: new Set() },
+  );
+  assert.ok(guard > bench);
+  assert.ok(guard < 4.3);
+  const injuries = [{ name: "Star Guard", status: "Out", teamAbbr: "NYK", position: "G", playerId: "9" }];
+  assert.equal(injuryForPlayer({ name: "Star Guard", teamAbbr: "NY" }, injuries)?.status, "Out");
+  const kept = filterAvailablePropRows(
+    [
+      { playerName: "Star Guard", teamHint: "NY", marketKey: "points" },
+      { playerName: "Healthy Guard", teamHint: "NY", marketKey: "points" },
+    ],
+    injuries,
+  );
+  assert.deepEqual(kept.map((row) => row.playerName), ["Healthy Guard"]);
+});
+
+test("batched capture rejects a market-line placeholder and keeps a real model snapshot", () => {
+  const market = {
+    league: "nba",
+    date: "2026-12-29",
+    gameId: "1",
+    startUtc: "2026-12-30T00:00:00Z",
+    savedAt: "2026-12-29T00:00:00Z",
+    projection: { awayScore: 110, homeScore: 114, total: 224, spreadHome: -4 },
+    props: [],
+    captures: {
+      early_24h: {
+        window: "early_24h",
+        savedAt: "2026-12-29T00:00:00Z",
+        modelVersion: "audit-capture-v1",
+        sources: ["ESPN"],
+        market: { sportsbook: "DraftKings", spreadHome: -4, spreadHomeOdds: -110, total: 224, overOdds: -110, underOdds: -110, mlHome: -150, mlAway: 130 },
+        splits: null,
+        breakdowns: {
+          modelVersion: "audit-capture-v1",
+          projection: { awayScore: 110, homeScore: 114, total: 224, spreadHome: -4 },
+          props: [{ playerName: "Star Guard", marketKey: "points", line: 24.5, projection: null, hitChance: null, lean: null }],
+        },
+        insights: null,
+      },
+    },
+  };
+  assert.equal(snapshotNeedsRealProjection(market, "early_24h"), true);
+  const real = structuredClone(market);
+  real.captures.early_24h.breakdowns.modelVersion = "breakdowns-v2";
+  real.captures.early_24h.breakdowns.projection = { awayScore: 108.5, homeScore: 116.2, total: 224.7, spreadHome: -7.7 };
+  real.captures.early_24h.breakdowns.props = [{ playerName: "Star Guard", marketKey: "points", line: 24.5, projection: 26.1, hitChance: 57, lean: "over" }];
+  assert.equal(snapshotNeedsRealProjection(real, "early_24h"), false);
+});
+
+test("saved ratings load instead of an empty fallback slate", async () => {
+  await writeInhouseRatings("nba", {
+    injuries: [],
+    depth: [],
+    dvp: [],
+    defense: [{ teamAbbr: "NYK", passEpa: 0.1, rushEpa: null, pressureRate: null, yardsPerCarry: null }],
+    usage: [{ playerName: "Star Guard", teamAbbr: "NYK", position: "G", snapPct: 0.14, targets: null, routePct: null, passingEpa: null, yardsPerRoute: null }],
+    starters: new Set(),
+    board: [],
+    gameOdds: [],
+  });
+  const slate = await getModelRatingsSlate("nba");
+  assert.equal(slate.usage[0]?.playerName, "Star Guard");
+  assert.equal(slate.defense[0]?.teamAbbr, "NYK");
+});
+
+test("the daily Vercel cron drains every private audit step", () => {
+  const cron = readFileSync(new URL("../src/app/api/cron/audit/route.ts", import.meta.url), "utf8");
+  const config = readFileSync(new URL("../vercel.json", import.meta.url), "utf8");
+  assert.match(cron, /runPrivateAuditDrain/);
+  assert.match(config, /\/api\/cron\/audit/);
+  assert.match(config, /0 15 \* \* \*/);
 });

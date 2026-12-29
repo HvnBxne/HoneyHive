@@ -28,9 +28,27 @@ function initialLast(name: string) {
   return `${parts[0][0]} ${parts[parts.length - 1]}`;
 }
 
+const TEAM_ALIAS: Record<string, string> = {
+  JAC: "JAX",
+  WAS: "WSH",
+  NY: "NYK",
+  GS: "GSW",
+  NO: "NOP",
+  SA: "SAS",
+  UTAH: "UTA",
+  PHO: "PHX",
+  BK: "BKN",
+  BRK: "BKN",
+};
+
+export function canonicalTeamAbbr(value?: string | null) {
+  const abbr = (value ?? "").trim().toUpperCase();
+  return TEAM_ALIAS[abbr] ?? abbr;
+}
+
 function sameTeam(flag: InjuryFlag, teamAbbr?: string | null) {
   if (!teamAbbr || !flag.teamAbbr) return true;
-  return flag.teamAbbr.toUpperCase() === teamAbbr.toUpperCase();
+  return canonicalTeamAbbr(flag.teamAbbr) === canonicalTeamAbbr(teamAbbr);
 }
 
 export async function getLeagueInjuries(league: LeagueId): Promise<InjuryFlag[]> {
@@ -86,7 +104,9 @@ export function injuryForPlayer(
     const fuzzy = injuries.find((item) => sameTeam(item, player.teamAbbr) && initialLast(item.name) === initial);
     if (fuzzy) return fuzzy;
   }
-  if (!player.teamAbbr) return injuries.find((item) => normalizeName(item.name) === target) ?? null;
+  const named = injuries.filter((item) => normalizeName(item.name) === target);
+  if (named.length === 1) return named[0];
+  if (!player.teamAbbr) return named[0] ?? null;
   return null;
 }
 
@@ -114,7 +134,8 @@ export function availabilityNote(flag: InjuryFlag | null) {
 
 export function teamInjuryFlags(injuries: InjuryFlag[], abbr: string, name: string) {
   const teamName = normalizeName(name);
-  return injuries.filter((item) => item.teamAbbr === abbr || (item.team && normalizeName(item.team) === teamName));
+  const team = canonicalTeamAbbr(abbr);
+  return injuries.filter((item) => canonicalTeamAbbr(item.teamAbbr) === team || (item.team && normalizeName(item.team) === teamName));
 }
 
 export function keyPlayerUnavailable(league: string, flags: InjuryFlag[]) {

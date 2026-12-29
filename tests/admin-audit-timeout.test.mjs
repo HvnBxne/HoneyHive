@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readApiJson } from "../src/lib/api-json.ts";
 import { AUDIT_STAGE_BUDGET_MS, auditStepPlan, todayEtDate, withBudget } from "../src/lib/audit-steps.ts";
-import { CAPTURE_BATCH_SIZE, GRADE_BATCH_SIZE } from "../src/lib/audit-capture.ts";
+import { CAPTURE_BATCH_SIZE, CAPTURE_STAGE_BUDGET_MS, GRADE_BATCH_SIZE } from "../src/lib/audit-capture.ts";
 import { GET as getAdminAudit, POST as postAdminAudit } from "../src/app/api/admin/audit/route.ts";
 import { GET as getCronAudit } from "../src/app/api/cron/audit/route.ts";
 
@@ -19,6 +19,7 @@ test("audit refresh is split into short named steps", () => {
   assert.equal(nfl.at(-1)?.stage, "tune");
   assert.equal(AUDIT_STAGE_BUDGET_MS, 5500);
   assert.equal(CAPTURE_BATCH_SIZE, 4);
+  assert.equal(CAPTURE_STAGE_BUDGET_MS, 25_000);
   assert.equal(GRADE_BATCH_SIZE, 3);
   assert.match(todayEtDate(new Date("2026-12-24T04:30:00.000Z")), /^\d{4}-\d{2}-\d{2}$/);
 });

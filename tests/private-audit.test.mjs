@@ -73,6 +73,38 @@ test("side-by-side snapshots keep Breakdowns and Insights and preserve early vs 
   assert.equal(projectionSnapshotKey("nfl", "2026-12-25", "side-by-side"), "hh:proj:nfl:2026-12-25:side-by-side");
   assert.equal(saved?.captures?.early_24h?.insights?.projection.awayScore, 21);
   assert.equal(saved?.captures?.early_24h?.breakdowns?.projection.awayScore, 20);
+  await saveProjectionSnapshot({
+    league: "nfl",
+    date: "2026-12-25",
+    gameId: "placeholder-replace",
+    startUtc,
+    window: "early_24h",
+    model: "breakdowns",
+    modelVersion: "audit-capture-v1",
+    sources: ["ESPN"],
+    market: { sportsbook: "DraftKings", spreadHome: -3, spreadHomeOdds: -110, total: 44.5, overOdds: -110, underOdds: -110, mlHome: -150, mlAway: 130 },
+    projection: { awayScore: 20.8, homeScore: 23.7, total: 44.5, spreadHome: -3 },
+    props: [{ playerName: "Active Back", marketKey: "rushing-yards", line: 54.5, projection: null, hitChance: null, lean: null }],
+    now: Date.parse("2026-12-24T18:00:00Z"),
+  });
+  await saveProjectionSnapshot({
+    league: "nfl",
+    date: "2026-12-25",
+    gameId: "placeholder-replace",
+    startUtc,
+    window: "early_24h",
+    model: "breakdowns",
+    modelVersion: "breakdowns-v2",
+    sources: ["ESPN", "HoneyHive"],
+    market: { sportsbook: "DraftKings", spreadHome: -3, spreadHomeOdds: -110, total: 44.5, overOdds: -110, underOdds: -110, mlHome: -150, mlAway: 130 },
+    projection: { awayScore: 19.5, homeScore: 24.5, total: 44, spreadHome: -5 },
+    props: [{ playerName: "Active Back", marketKey: "rushing-yards", line: 54.5, projection: 61, hitChance: 58, lean: "over" }],
+    now: Date.parse("2026-12-24T18:10:00Z"),
+  });
+  const replaced = await readProjectionSnapshot("nfl", "2026-12-25", "placeholder-replace");
+  assert.equal(replaced?.captures?.early_24h?.breakdowns?.modelVersion, "breakdowns-v2");
+  assert.equal(replaced?.captures?.early_24h?.breakdowns?.props[0]?.projection, 61);
+  assert.equal(replaced?.captures?.early_24h?.market.spreadHome, -3);
   assert.equal(saved?.captures?.early_24h?.insights?.props[0]?.line, 54.5);
   assert.equal(saved?.captures?.closing?.insights?.props[0]?.line, 56.5);
   assert.equal(saved?.captures?.early_24h?.market.total, 44.5);

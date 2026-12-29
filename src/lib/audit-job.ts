@@ -4,7 +4,7 @@ import { readInhouseRatings, refreshInhouseRatings } from "./inhouse-ratings";
 import { gradeShadowGame, listShadowCompares, summarizeShadowGrades, type ShadowGrade } from "./shadow-compare";
 import { readAskBenchmark, runAskBenchmarkStep } from "./ask-benchmark";
 import { applyAutoTunePass, loadAutoTuneView } from "./auto-tune";
-import { CAPTURE_BATCH_SIZE, GRADE_BATCH_SIZE, captureLeagueBatch, gradeLeagueBatch } from "./audit-capture";
+import { CAPTURE_BATCH_SIZE, CAPTURE_STAGE_BUDGET_MS, GRADE_BATCH_SIZE, captureLeagueBatch, gradeLeagueBatch } from "./audit-capture";
 import { AUDIT_LEAGUES, auditStepPlan, withBudget, type AuditStageName } from "./audit-steps";
 import { listTuningHistory, loadTuning } from "./tuning";
 import { cloudStoreEnabled, redisCommand } from "./account-store";
@@ -121,7 +121,7 @@ export async function runPrivateAuditStage(options: {
       done: false,
       nextCursor: cursor + CAPTURE_BATCH_SIZE,
       total: 0,
-    });
+    }, CAPTURE_STAGE_BUDGET_MS);
     return {
       ...emptyResult(full, "capture", league),
       captured: result.captured,
@@ -251,6 +251,74 @@ export async function runPrivateAuditJob(options?: {
   });
   await writeCursor((cursor + 1) % plan.length);
   return { ...result, note: result.note ?? step.label };
+}
+
+export async function runPrivateAuditDrain(options?: {
+  full?: boolean;
+  trigger?: "cron" | "owner";
+  budgetMs?: number;
+}): Promise<AuditJobResult> {
+  const full = Boolean(options?.full);
+  const started = Date.now();
+  const budgetMs = options?.budgetMs ?? 110_000;
+  const plan = auditStepPlan(full);
+  let captured = 0;
+  let graded = 0;
+  let skipped = 0;
+  let early = 0;
+  let closing = 0;
+  const notes: string[] = [];
+  for (const step of plan) {
+    if (Date.now() - started > budgetMs) {
+      notes.push("Stopped before the Hobby time limit.");
+      break;
+    }
+    if ((step.stage === "capture" || step.stage === "grade") && step.league) {
+      let cursor = 0;
+      for (let guard = 0; guard < 24; guard += 1) {
+        if (Date.now() - started > budgetMs) break;
+        const result = await runPrivateAuditStage({
+          stage: step.stage,
+          league: step.league,
+          index: cursor,
+          full,
+          trigger: options?.trigger,
+        });
+        captured += result.captured;
+        graded += result.graded;
+        skipped += result.skipped;
+        early += result.windows.early;
+        closing += result.windows.closing;
+        if (result.note) notes.push(result.note);
+        if (result.done !== false) break;
+        const next = result.nextCursor ?? cursor;
+        if (next <= cursor) break;
+        cursor = next;
+      }
+      continue;
+    }
+    const result = await runPrivateAuditStage({
+      stage: step.stage,
+      league: step.league,
+      index: step.index,
+      full,
+      trigger: options?.trigger,
+    });
+    captured += result.captured;
+    graded += result.graded;
+    skipped += result.skipped;
+    if (result.note) notes.push(result.note);
+  }
+  return {
+    captured,
+    graded,
+    skipped,
+    leagues: ACTIVE,
+    windows: { early, closing },
+    full,
+    done: Date.now() - started <= budgetMs,
+    note: notes.slice(-4).join(" ") || "Finished the private refresh steps.",
+  };
 }
 
 export async function loadPrivateAuditView(league: LeagueId, date: string) {

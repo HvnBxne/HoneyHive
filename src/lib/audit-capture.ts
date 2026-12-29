@@ -1,5 +1,6 @@
+import { getBreakdowns } from "./breakdowns";
+import { BREAKDOWNS_MODEL_VERSION } from "./breakdown-model";
 import { getScoreboard } from "./espn";
-import { getProps } from "./props";
 import { etDateStamp } from "./upcoming-slate";
 import {
   classifyCaptureWindow,
@@ -7,15 +8,18 @@ import {
   readProjectionSnapshot,
   saveProjectionSnapshot,
   snapshotDateForGame,
+  type ProjectionSnapshot,
 } from "./projection-snapshots";
 import { captureShadowForSnapshot } from "./shadow-compare";
 import { datesAround, gradeFinishedSnapshot } from "./audit-grade";
 import { listProjectionSnapshots } from "./projection-snapshots";
 import { AUDIT_EXTERNAL_TIMEOUT_MS, AUDIT_STAGE_BUDGET_MS } from "./audit-steps";
-import type { Game, LeagueId, PropRow } from "./types";
+import type { Game, LeagueId } from "./types";
+import type { GameBreakdown } from "./breakdown-types";
 
 export const CAPTURE_BATCH_SIZE = 4;
 export const GRADE_BATCH_SIZE = 3;
+export const CAPTURE_STAGE_BUDGET_MS = 25_000;
 
 function marketProjection(game: Game) {
   const total = game.odds?.total ?? null;
@@ -26,6 +30,31 @@ function marketProjection(game: Game) {
   const homeScore = Math.round(((total - spreadHome) / 2) * 10) / 10;
   const awayScore = Math.round((total - homeScore) * 10) / 10;
   return { awayScore, homeScore, total, spreadHome };
+}
+
+export function snapshotNeedsRealProjection(snapshot: ProjectionSnapshot | null, window: "early_24h" | "closing" | "pageview") {
+  if (!snapshot) return true;
+  const slice = snapshot.captures?.[window] ?? snapshot.captures?.pageview;
+  const model = slice?.breakdowns;
+  if (!model) return true;
+  if (model.modelVersion === "audit-capture-v1" || model.modelVersion !== BREAKDOWNS_MODEL_VERSION) return true;
+  if (model.projection.awayScore == null || model.projection.homeScore == null || model.projection.spreadHome == null) return true;
+  if (model.props.length > 0 && model.props.every((prop) => prop.projection == null)) return true;
+  const market = marketProjection({
+    odds: {
+      total: slice?.market.total ?? null,
+      spreadHome: slice?.market.spreadHome == null ? undefined : { line: slice.market.spreadHome },
+    },
+  } as Game);
+  if (
+    market.awayScore != null &&
+    model.projection.awayScore === market.awayScore &&
+    model.projection.homeScore === market.homeScore &&
+    model.projection.spreadHome === market.spreadHome
+  ) {
+    return true;
+  }
+  return false;
 }
 
 async function withTimeout<T>(work: Promise<T>, fallback: T, ms = AUDIT_EXTERNAL_TIMEOUT_MS): Promise<T> {
@@ -63,69 +92,85 @@ function captureWindowGames(games: Game[]) {
     });
 }
 
-function propsForGame(rows: PropRow[], game: Game) {
-  const away = game.away.abbr.toUpperCase();
-  const home = game.home.abbr.toUpperCase();
-  return rows
-    .filter((row) => {
-      if (row.eventId && row.eventId === game.id) return true;
-      const hint = `${row.teamHint ?? ""} ${row.matchup ?? ""}`.toUpperCase();
-      return hint.includes(away) || hint.includes(home);
-    })
-    .slice(0, 12)
-    .map((row) => ({
-      playerName: row.playerName,
-      playerId: row.espnPlayerId,
-      marketKey: row.marketKey,
-      line: row.over.line ?? row.under.line ?? null,
-      overOdds: row.over.odds ?? null,
-      underOdds: row.under.odds ?? null,
-      book: row.over.book ?? row.under.book ?? null,
-      projection: null,
-      hitChance: null,
-      lean: null,
-    }));
+function snapshotFromBreakdown(game: Game, item: GameBreakdown, window: "early_24h" | "closing") {
+  return {
+    league: game.league,
+    date: snapshotDateForGame(game.startUtc),
+    gameId: game.id,
+    startUtc: game.startUtc,
+    window,
+    model: "breakdowns" as const,
+    modelVersion: item.context?.modelVersion || BREAKDOWNS_MODEL_VERSION,
+    sources: ["ESPN", "HoneyHive"],
+    market: marketFromGame(game),
+    projection: {
+      awayScore: item.projection.awayScore,
+      homeScore: item.projection.homeScore,
+      total: item.projection.total,
+      spreadHome: item.projection.spreadHome,
+    },
+    props: item.props.map((prop) => ({
+      playerName: prop.playerName,
+      playerId: prop.playerId,
+      marketKey: prop.marketKey,
+      line: prop.line,
+      overOdds: prop.overOdds,
+      underOdds: prop.underOdds,
+      book: prop.book,
+      projection: prop.projection,
+      hitChance: prop.hitChance,
+      lean: prop.lean,
+    })),
+  };
+}
+
+let breakdownCache: { league: LeagueId; at: number; games: GameBreakdown[] } | null = null;
+
+async function leagueBreakdowns(league: LeagueId) {
+  if (breakdownCache && breakdownCache.league === league && Date.now() - breakdownCache.at < 30_000 && breakdownCache.games.length) {
+    return breakdownCache.games;
+  }
+  const built = await withTimeout(
+    getBreakdowns({ league, persist: "await" }).catch(() => ({ games: [] as GameBreakdown[] })),
+    { games: [] as GameBreakdown[] },
+    CAPTURE_STAGE_BUDGET_MS - 1500,
+  );
+  if (built.games.length) breakdownCache = { league, at: Date.now(), games: built.games };
+  return built.games;
 }
 
 export async function captureLeagueBatch(league: LeagueId, cursor = 0, started = Date.now()) {
   const games = captureWindowGames(await loadAuditGames(league));
   const slice = games.slice(cursor, cursor + CAPTURE_BATCH_SIZE);
-  const props = await withTimeout(
-    getProps(league, "all").then((payload) => payload.rows).catch(() => [] as PropRow[]),
-    [] as PropRow[],
-  );
   let captured = 0;
   let early = 0;
   let closing = 0;
+  const pending: Game[] = [];
   for (const game of slice) {
-    if (Date.now() - started > AUDIT_STAGE_BUDGET_MS - 400) break;
     const window = classifyCaptureWindow(game.startUtc);
+    if (window !== "early_24h" && window !== "closing") continue;
+    const existing = await readProjectionSnapshot(league, snapshotDateForGame(game.startUtc), game.id).catch(() => null);
+    if (window === "closing" || snapshotNeedsRealProjection(existing, window)) pending.push(game);
+    else captured += 1;
+  }
+  const builtGames = pending.length ? await leagueBreakdowns(league) : [];
+  for (const game of pending) {
+    if (Date.now() - started > CAPTURE_STAGE_BUDGET_MS - 400) break;
+    const window = classifyCaptureWindow(game.startUtc);
+    if (window !== "early_24h" && window !== "closing") continue;
     if (window === "early_24h") early += 1;
     if (window === "closing") closing += 1;
-    const date = snapshotDateForGame(game.startUtc);
-    const existing = await readProjectionSnapshot(league, date, game.id).catch(() => null);
-    if (!existing) {
-      await saveProjectionSnapshot({
-        league,
-        date,
-        gameId: game.id,
-        startUtc: game.startUtc,
-        window: window === "pageview" ? "early_24h" : window,
-        model: "breakdowns",
-        modelVersion: "audit-capture-v1",
-        sources: ["ESPN"],
-        market: marketFromGame(game),
-        projection: marketProjection(game),
-        props: propsForGame(props, game),
-      }).catch(() => null);
-    }
-    const snapshot = existing ?? (await readProjectionSnapshot(league, date, game.id).catch(() => null));
-    if (snapshot && Date.now() - started < AUDIT_STAGE_BUDGET_MS - 800) {
+    const item = builtGames.find((row) => row.id === game.id);
+    if (!item || item.projection.awayScore == null || item.projection.homeScore == null || item.projection.spreadHome == null) continue;
+    if (item.props.length > 0 && item.props.every((prop) => prop.projection == null)) continue;
+    await saveProjectionSnapshot(snapshotFromBreakdown(game, item, window)).catch(() => null);
+    const snapshot = await readProjectionSnapshot(league, snapshotDateForGame(game.startUtc), game.id).catch(() => null);
+    if (snapshot && Date.now() - started < CAPTURE_STAGE_BUDGET_MS - 800) {
       await withTimeout(captureShadowForSnapshot(snapshot, game.home.abbr, game.away.abbr).then(() => true), false);
     }
     captured += 1;
   }
-  const nextCursor = cursor + captured;
+  const nextCursor = cursor + slice.length;
   return {
     captured,
     early,

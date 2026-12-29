@@ -525,7 +525,8 @@ export function situationalScore(profile: TeamProfile | null, homeSide: boolean,
 
 export function propUsageBump(league: LeagueId, teammateOuts: number) {
   if (league !== "nba" || teammateOuts <= 0) return 0;
-  return Math.min(0.15, teammateOuts * 0.08);
+  // Fallback only. Keep this small so a missing usage feed cannot lean every prop Over.
+  return Math.min(0.02, teammateOuts * 0.01);
 }
 
 export function propShrinkK(marketKey: string) {

@@ -158,7 +158,7 @@ export async function GET(request: NextRequest) {
               opponentAbbr: oppAbbr ? normalizeTeamAbbr(oppAbbr) : undefined,
               teamHint: row.teamHint ?? undefined,
               playerId,
-              usageFactor: statyxUsageFactor(statyx, row.playerName, row.marketKey, mergedInjuries, row.teamHint),
+              usageFactor: statyxUsageFactor(statyx, row.playerName, row.marketKey, mergedInjuries, row.teamHint, league),
               snapshotId: index.snapshotId,
               modelVersion: PROP_MODEL_VERSION,
               memoKey: `prop:${league}:${playerId}:${stat}`,

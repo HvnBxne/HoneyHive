@@ -16,7 +16,7 @@ const EMPTY: StatyxSlate = {
   gameOdds: [],
 };
 
-const refreshing = new Set<string>();
+const refreshing = new Map<string, Promise<StatyxSlate | null>>();
 
 export function dataEngineMode(): DataEngineMode {
   const raw = process.env.DATA_ENGINE?.trim().toLowerCase();
@@ -28,16 +28,23 @@ export function publicEngineUsesStatyx() {
   return dataEngineMode() === "statyx";
 }
 
+async function refreshOnce(league: LeagueId) {
+  const pending = refreshing.get(league);
+  if (pending) return pending;
+  const work = refreshInhouseRatings(league)
+    .then((slate) => slate)
+    .catch(() => null)
+    .finally(() => refreshing.delete(league));
+  refreshing.set(league, work);
+  return work;
+}
+
 export async function getModelRatingsSlate(league: LeagueId): Promise<StatyxSlate> {
   await loadTuning().catch(() => null);
   if (publicEngineUsesStatyx()) return getStatyxSlate(league);
   const cached = await readInhouseRatings(league);
   if (cached) return cached;
-  if (!refreshing.has(league)) {
-    refreshing.add(league);
-    void refreshInhouseRatings(league)
-      .catch(() => null)
-      .finally(() => refreshing.delete(league));
-  }
-  return EMPTY;
+  const refreshed = await refreshOnce(league);
+  if (refreshed) return refreshed;
+  return (await readInhouseRatings(league)) ?? EMPTY;
 }

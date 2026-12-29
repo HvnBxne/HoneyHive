@@ -251,14 +251,27 @@ export function mergeSnapshotCapture(existing: ProjectionSnapshot | null, input:
   const captures = { ...(base.captures ?? {}) };
   const previous = captures[window] ?? emptySlice(window, savedAt);
   const keepEarly = window === "early_24h" && Boolean(captures.early_24h);
+  const replaceEarlyModel = (slice: ModelSlice | null | undefined) =>
+    !slice ||
+    slice.modelVersion === "audit-capture-v1" ||
+    slice.modelVersion === "legacy" ||
+    slice.modelVersion !== input.modelVersion ||
+    !slice.props.length ||
+    slice.props.every((prop) => prop.projection == null);
   const nextSlice: CaptureSlice = keepEarly
     ? {
         ...previous,
         sources: [...new Set([...(previous.sources ?? []), ...(input.sources ?? [])])],
         market: previous.market?.total != null || previous.market?.spreadHome != null ? previous.market : input.market ?? previous.market,
         splits: previous.splits ?? input.splits ?? null,
-        breakdowns: previous.breakdowns ?? (input.model === "breakdowns" ? { modelVersion: input.modelVersion, projection: input.projection, props: input.props } : null),
-        insights: previous.insights ?? (input.model === "insights" ? { modelVersion: input.modelVersion, projection: input.projection, props: input.props } : null),
+        breakdowns:
+          input.model === "breakdowns" && replaceEarlyModel(previous.breakdowns)
+            ? { modelVersion: input.modelVersion, projection: input.projection, props: input.props }
+            : previous.breakdowns ?? (input.model === "breakdowns" ? { modelVersion: input.modelVersion, projection: input.projection, props: input.props } : null),
+        insights:
+          input.model === "insights" && replaceEarlyModel(previous.insights)
+            ? { modelVersion: input.modelVersion, projection: input.projection, props: input.props }
+            : previous.insights ?? (input.model === "insights" ? { modelVersion: input.modelVersion, projection: input.projection, props: input.props } : null),
         modelVersion: previous.modelVersion || input.modelVersion,
       }
     : {

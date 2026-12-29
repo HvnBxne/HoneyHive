@@ -497,7 +497,7 @@ function propPick(
   const opponentAbbr = teamHint && normalizeTeamAbbr(game.home.abbr) === teamHint ? normalizeTeamAbbr(game.away.abbr) : teamHint && normalizeTeamAbbr(game.away.abbr) === teamHint ? normalizeTeamAbbr(game.home.abbr) : "";
   const dvpAllowed = statyx && opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, row.position, row.marketKey) : null;
   const opponentAllowed = dvpAllowed ?? opponentAllowedForProp(game, row, awayAllowed, homeAllowed);
-  const usageFactor = statyx ? statyxUsageFactor(statyx, row.playerName, row.marketKey, injuries, row.teamHint) : null;
+  const usageFactor = statyx ? statyxUsageFactor(statyx, row.playerName, row.marketKey, injuries, row.teamHint, game.league) : null;
   const dvpLeague = statyx ? statyxLeagueAllowed(statyx, row.marketKey, row.position) : null;
   const sides = evaluateRowSides(
     { ...row, espnPlayerId: playerId ?? row.espnPlayerId, eventId: row.eventId || game.id },
@@ -710,7 +710,12 @@ async function overviewForLeague(league: LeagueId, bookId: PreferredBookId): Pro
           awayScore: projection?.displayAway ?? projection?.awayMean ?? null,
           homeScore: projection?.displayHome ?? projection?.homeMean ?? null,
           total: projection?.totalMean ?? null,
-          spreadHome: game.odds?.spreadHome?.line ?? null,
+          spreadHome:
+            projection?.displayAway != null && projection?.displayHome != null
+              ? Math.round((projection.displayAway - projection.displayHome) * 10) / 10
+              : projection?.awayMean != null && projection?.homeMean != null
+                ? Math.round((projection.awayMean - projection.homeMean) * 10) / 10
+                : null,
         },
         props: ranked
           .filter((pick) => pick.kind === "prop")

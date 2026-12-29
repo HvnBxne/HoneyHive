@@ -47,6 +47,24 @@ export function propShift(
   return clamp(shift, -0.06, 0.06);
 }
 
+export const NFL_DEFENSE_SPREAD_CAP = 1;
+export const BREAKDOWNS_MODEL_VERSION = "breakdowns-v2";
+
+export function capDefenseShifts(league: LeagueId, awayShift: number, homeShift: number, cap: number) {
+  const limit = league === "nfl" ? Math.min(cap, NFL_DEFENSE_SPREAD_CAP) : cap;
+  let away = Math.max(-limit, Math.min(limit, awayShift));
+  let home = Math.max(-limit, Math.min(limit, homeShift));
+  if (league === "nfl") {
+    const swing = away - home;
+    if (Math.abs(swing) > NFL_DEFENSE_SPREAD_CAP) {
+      const scale = NFL_DEFENSE_SPREAD_CAP / Math.abs(swing);
+      away *= scale;
+      home *= scale;
+    }
+  }
+  return { away, home };
+}
+
 export function splitPropLean(projection: number, overLine: number | null | undefined, underLine: number | null | undefined) {
   if (overLine != null && projection > overLine) return { side: "over" as const, line: overLine };
   if (underLine != null && projection < underLine) return { side: "under" as const, line: underLine };

@@ -1,5 +1,5 @@
 import { cached, fetchJson, normalizeName, nowIso } from "./http";
-import { getLeaguePlayerIndex } from "./espn";
+import { getLeaguePlayerIndex, getLeagueRosterInjuries } from "./espn";
 import { resolveHeadshot } from "./headshots";
 import { formatBookName } from "./sportsbooks";
 import { LEAGUE_MAP, LEAGUES } from "./leagues";
@@ -22,11 +22,12 @@ import {
   classifyCaptureWindow,
   marketFromGame,
   queueProjectionSnapshot,
+  saveProjectionSnapshot,
   shouldSavePregameSnapshot,
   snapshotDateForGame,
   splitsFromGame,
 } from "./projection-snapshots";
-import { applySymmetricHomeBump, coachingHomeBump, propShift, splitPropLean, totalDriftCap } from "./breakdown-model";
+import { BREAKDOWNS_MODEL_VERSION, applySymmetricHomeBump, capDefenseShifts, coachingHomeBump, propShift, splitPropLean, totalDriftCap } from "./breakdown-model";
 import { marketAnchor } from "./model/sharp";
 import { currentTuning } from "./tuning";
 import { inferPositionFromMarket } from "./player-stats";
@@ -105,15 +106,26 @@ function statValue(stats: { name?: string; value?: number; displayValue?: string
   return null;
 }
 
+export function standingRecordFromStats(stats: { name?: string; value?: number; displayValue?: string }[] | undefined) {
+  const overall = stats?.find((stat) => stat.name === "overall" || stat.name === "record");
+  const parsed = String(overall?.displayValue ?? "").match(/(\d+)\s*-\s*(\d+)(?:\s*-\s*(\d+))?/);
+  const wins = statValue(stats, ["wins"]) ?? (parsed ? Number(parsed[1]) : 0);
+  const losses = statValue(stats, ["losses"]) ?? (parsed ? Number(parsed[2]) : 0);
+  const ties = statValue(stats, ["ties"]) ?? (parsed?.[3] ? Number(parsed[3]) : 0);
+  const games = statValue(stats, ["gamesPlayed"]) ?? wins + losses + ties;
+  return { wins, losses, ties, games };
+}
+
 function walkStandings(node: StatNode, conference: string, group: string, out: Standing[]) {
   const nextConference = node.children?.length && !conference ? node.name || node.abbreviation || conference : conference;
   const nextGroup = node.standings?.entries?.length ? node.name || node.abbreviation || group : group;
   for (const entry of node.standings?.entries ?? []) {
     const team = entry.team ?? {};
-    const wins = statValue(entry.stats, ["wins"]) ?? 0;
-    const losses = statValue(entry.stats, ["losses"]) ?? 0;
-    const ties = statValue(entry.stats, ["ties"]) ?? 0;
-    const games = statValue(entry.stats, ["gamesPlayed"]) ?? wins + losses + ties;
+    const record = standingRecordFromStats(entry.stats);
+    const wins = record.wins;
+    const losses = record.losses;
+    const ties = record.ties;
+    const games = record.games;
     const pointsFor = statValue(entry.stats, ["pointsFor", "points"]);
     const pointsAgainst = statValue(entry.stats, ["pointsAgainst"]);
     out.push({
@@ -204,7 +216,7 @@ function readTeamStats(payload: Byteam, league: LeagueId) {
       takeaways: values.totalTakeaways != null && games ? values.totalTakeaways / games : values.avgSteals ?? null,
       giveaways: values.totalGiveaways != null && games ? values.totalGiveaways / games : values.avgTurnovers ?? null,
       pointsFor: values.avgPoints ?? (values.runs != null && games ? values.runs / games : values.totalPointsPerGame ?? null),
-      pointsAgainst: values["opp:avgPoints"] ?? null,
+      pointsAgainst: values["opp:avgPoints"] ?? values["opp:totalPointsPerGame"] ?? null,
       threeRate:
         values.avgThreePointFieldGoalsAttempted != null && values.avgFieldGoalsAttempted
           ? values.avgThreePointFieldGoalsAttempted / values.avgFieldGoalsAttempted
@@ -249,7 +261,8 @@ function recordText(row: Standing | undefined, fallback?: string) {
 }
 
 function findStanding(rows: Standing[], team: { id: string; abbr: string }) {
-  return rows.find((row) => row.teamId && row.teamId === team.id) ?? rows.find((row) => row.abbr === team.abbr);
+  const matches = rows.filter((row) => (row.teamId && row.teamId === team.id) || row.abbr === team.abbr);
+  return matches.sort((a, b) => b.games - a.games || b.wins - a.wins)[0];
 }
 
 function sameGroup(a?: Standing, b?: Standing) {
@@ -542,7 +555,7 @@ function buildProps(game: Game, rows: PropRow[], shapes: Map<string, TeamShape>,
       const allowed = opponentAbbr ? statyxOpponentAllowed(statyx, opponentAbbr, row.position, row.marketKey) : null;
       const leagueAllowed = statyxLeagueAllowed(statyx, row.marketKey, row.position);
       if (allowed != null && leagueAllowed) shift += Math.max(-0.025, Math.min(0.025, ((allowed - leagueAllowed) / leagueAllowed) * 0.08));
-      const usage = statyxUsageFactor(statyx, row.playerName, row.marketKey, injuries, teamHint);
+      const usage = statyxUsageFactor(statyx, row.playerName, row.marketKey, injuries, teamHint, game.league);
       if (usage != null) shift += usage - 1;
       shift = clamp(shift, -0.06, 0.06);
     }
@@ -615,10 +628,17 @@ function withStanding(shape: TeamShape | undefined, standing: Standing | undefin
 function leagueAverages(standings: Standing[], shapes: Map<string, TeamShape>) {
   const unique = [...new Map([...shapes.entries()].filter(([key]) => /^\d+$/.test(key)).map(([, shape]) => [shape, shape])).values()];
   const pool = unique.length ? unique : [...shapes.values()];
+  const fullest = standings.reduce<Standing[]>((rows, row) => {
+    const key = row.teamId || row.abbr;
+    const current = rows.find((item) => (item.teamId || item.abbr) === key);
+    if (!current) return [...rows, row];
+    if (row.games > current.games) return rows.map((item) => ((item.teamId || item.abbr) === key ? row : item));
+    return rows;
+  }, []);
   return {
     pace: average(pool.map((shape) => shape.pace)),
     passRate: average(pool.map((shape) => shape.passRate)),
-    pointsAgainst: average(standings.map((row) => row.avgAgainst)) ?? average(pool.map((shape) => shape.pointsAgainst)),
+    pointsAgainst: average(fullest.map((row) => row.avgAgainst)) ?? average(pool.map((shape) => shape.pointsAgainst)),
     takeaways: average(pool.map((shape) => shape.takeaways)),
     era: average(pool.map((shape) => shape.era)),
   };
@@ -701,6 +721,28 @@ function usageQuery(flag: InjuryFlag) {
   return `${flag.name} stats this season`;
 }
 
+function basketballGroup(position?: string) {
+  const pos = (position ?? "").toUpperCase();
+  if (pos === "PG" || pos === "SG" || pos === "G") return "guard";
+  if (pos === "SF" || pos === "PF" || pos === "F") return "wing";
+  if (pos === "C") return "center";
+  return "other";
+}
+
+export function nbaAbsencePoints(flag: InjuryFlag, statyx?: Pick<StatyxSlate, "usage" | "depth" | "starters">) {
+  const usage = statyx?.usage.find((row) => normalizeName(row.playerName) === normalizeName(flag.name));
+  const share = usage?.snapPct == null ? null : usage.snapPct > 1 ? Math.min(1, usage.snapPct / 100) : usage.snapPct;
+  const starter = Boolean(
+    statyx &&
+      (statyx.starters.has(normalizeName(flag.name)) ||
+        statyx.depth.some((row) => normalizeName(row.playerName) === normalizeName(flag.name) && row.depth === 1)),
+  );
+  const group = basketballGroup(flag.position);
+  const minutesShare = share ?? (starter ? 0.13 : 0.06);
+  const positionBump = group === "center" ? 0.35 : group === "guard" ? 0.2 : 0.1;
+  return Math.max(0.25, Math.min(4.2, minutesShare * 22 + positionBump));
+}
+
 function injuryContext(game: Game, injuries: InjuryFlag[], props: PropRow[], usage: UsageIndex, awayShape: TeamShape | undefined, homeShape: TeamShape | undefined, statyx?: StatyxSlate) {
   const notes: InjuryImpact[] = [];
   let awayDelta = 0;
@@ -711,6 +753,32 @@ function injuryContext(game: Game, injuries: InjuryFlag[], props: PropRow[], usa
   ];
   for (const side of sides) {
     const flags = teamInjuryFlags(injuries, side.team.abbr, side.team.name).filter((flag) => listedOut(flag.status));
+    if (game.league === "nba") {
+      const ranked = flags
+        .map((flag) => ({ flag, group: basketballGroup(flag.position) }))
+        .filter((item) => item.group !== "other")
+        .slice(0, 6);
+      for (const { flag, group } of ranked) {
+        const status = flag.status;
+        const uncertain = /questionable/i.test(status);
+        const weight = uncertain ? 0.45 : 1;
+        const impact = nbaAbsencePoints(flag, statyx) * weight;
+        const share = statyx?.usage.find((row) => normalizeName(row.playerName) === normalizeName(flag.name))?.snapPct;
+        const minutesBit = share != null ? ` His recent minutes share is about ${Math.round((share > 1 ? share : share * 100))}% of the team.` : "";
+        const note = `${flag.name} (${flag.position || group}, ${status}) is a ${group} absence. The hit is based on his basketball role and minutes, not a football position group.${minutesBit}`;
+        notes.push({
+          teamAbbr: side.team.abbr,
+          playerName: flag.name,
+          position: flag.position ?? "",
+          status,
+          note,
+          askQuery: `${flag.name} minutes usage and points this season`,
+        });
+        if (side.sign === "away") awayDelta -= impact;
+        else homeDelta -= impact;
+      }
+      continue;
+    }
     const ranked = flags
       .map((flag) => ({ flag, role: roleOf(flag.position) }))
       .filter((item) => item.role !== "other")
@@ -783,12 +851,14 @@ function injuryContext(game: Game, injuries: InjuryFlag[], props: PropRow[], usa
     }
   }
   const summary = notes.length
-    ? "Key injuries are folded into the coaching-adjusted projection by role: coverage, skill usage, pass protection, and pass rush."
+    ? game.league === "nba"
+      ? "NBA injuries are folded into the projection by role, minutes share, and position."
+      : "Key injuries are folded into the coaching-adjusted projection by role: coverage, skill usage, pass protection, and pass rush."
     : "No key Out, Doubtful, Questionable, or Injured Reserve roles are listed for these teams on the current injury report.";
   return { notes: notes.slice(0, 8), awayDelta: clamp(awayDelta, -3.5, 2.5), homeDelta: clamp(homeDelta, -3.5, 2.5), summary };
 }
 
-async function breakdownLeague(league: LeagueId, eventId?: string, bookId: PreferredBookId = "all") {
+async function breakdownLeague(league: LeagueId, eventId?: string, bookId: PreferredBookId = "all", persist: "queue" | "await" = "queue") {
   const [board, standings, shapes, props, injuries, players, statyx] = await Promise.all([
     getBoardWithLines(league).catch(() => null),
     loadStandings(league).catch(() => [] as Standing[]),
@@ -800,7 +870,10 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
   ]);
   const insights = await buildInsightsLeagueContext(league, bookId);
   const splitsPayload = await getSplits(league).catch(() => ({ games: [] }));
-  const mergedInjuries = insights.mergedInjuries.length ? insights.mergedInjuries : mergeStatyxInjuries(injuries, statyx.injuries);
+  const rosterInjuries = await getLeagueRosterInjuries(league).catch(() => [] as InjuryFlag[]);
+  const mergedInjuries = insights.mergedInjuries.length
+    ? insights.mergedInjuries
+    : mergeStatyxInjuries(mergeStatyxInjuries(injuries, rosterInjuries), statyx.injuries);
   const usage = await loadUsage(league, props.rows).catch(() => ({ leaders: new Map<string, Set<string>>(), props: new Set<string>() }));
   const avgs = leagueAverages(standings, shapes);
   const booked = insights.games.length ? insights.games : board?.games ?? [];
@@ -823,8 +896,14 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
     const injuriesForGame = injuryContext(game, mergedInjuries, props.rows, usage, awayShape, homeShape, statyx);
     if (projection.awayScore != null && projection.homeScore != null) {
       const cap = currentTuning().model.teamDefenseCap;
-      const awayShift = Math.max(-cap, Math.min(cap, statyxScoreShift(statyx, game.away.abbr, game.home.abbr)));
-      const homeShift = Math.max(-cap, Math.min(cap, statyxScoreShift(statyx, game.home.abbr, game.away.abbr)));
+      const shifts = capDefenseShifts(
+        game.league,
+        statyxScoreShift(statyx, game.away.abbr, game.home.abbr),
+        statyxScoreShift(statyx, game.home.abbr, game.away.abbr),
+        cap,
+      );
+      const awayShift = shifts.away;
+      const homeShift = shifts.home;
       projection.awayScore = round1(Math.max(0, projection.awayScore + injuriesForGame.awayDelta + awayShift));
       projection.homeScore = round1(Math.max(0, projection.homeScore + injuriesForGame.homeDelta + homeShift));
       const total = round1(projection.awayScore + projection.homeScore);
@@ -905,7 +984,7 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
       props: buildProps(game, props.rows, shapes, avgs, players, statyx, mergedInjuries),
       context: {
         modelName: "HoneyHive Game Breakdowns",
-        modelVersion: "breakdowns-v1",
+        modelVersion: BREAKDOWNS_MODEL_VERSION,
         eventId: game.id,
         book: bookLabel,
         dataCutoff,
@@ -918,13 +997,13 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
       const game = games[index];
       if (!game || !shouldSavePregameSnapshot(game.statusState, game.completed, game.startUtc)) return;
       const split = matchSplitToGame(game, splitsPayload.games) ?? null;
-      queueProjectionSnapshot({
+      const payload = {
         league,
         date: snapshotDateForGame(game.startUtc),
         gameId: game.id,
         startUtc: game.startUtc,
         window: classifyCaptureWindow(game.startUtc),
-        model: "breakdowns",
+        model: "breakdowns" as const,
         modelVersion: item.context.modelVersion,
         sources: activeDataSources({
           espn: true,
@@ -952,15 +1031,17 @@ async function breakdownLeague(league: LeagueId, eventId?: string, bookId: Prefe
           hitChance: prop.hitChance,
           lean: prop.lean,
         })),
-      });
+      };
+      if (persist === "await") await saveProjectionSnapshot(payload).catch(() => null);
+      else queueProjectionSnapshot(payload);
     }),
   );
   return built;
 }
 
-export async function getBreakdowns(input: { league?: LeagueId | "all"; eventId?: string; book?: PreferredBookId }) {
+export async function getBreakdowns(input: { league?: LeagueId | "all"; eventId?: string; book?: PreferredBookId; persist?: "queue" | "await" }) {
   const leagues = !input.league || input.league === "all" ? LEAGUES.map((league) => league.id) : [input.league];
-  const groups = await Promise.all(leagues.map((league) => breakdownLeague(league, input.eventId, input.book ?? "all").catch(() => [] as GameBreakdown[])));
+  const groups = await Promise.all(leagues.map((league) => breakdownLeague(league, input.eventId, input.book ?? "all", input.persist ?? "queue").catch(() => [] as GameBreakdown[])));
   const games = groups.flat().sort((a, b) => Number(b.stakes) - Number(a.stakes) || Number(b.divisional) - Number(a.divisional) || a.startUtc.localeCompare(b.startUtc));
   return { updatedAt: nowIso(), games };
 }
